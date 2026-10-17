@@ -5,3 +5,5 @@ build
 .env*
 .DS_Store
 npm-debug.log*
+.env.local
+.env.*.local

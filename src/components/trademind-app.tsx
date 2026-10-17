@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ElementType, ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
   ArrowDownRight,
-  ArrowUpRight,
   Bell,
   BookOpen,
   CandlestickChart,
@@ -92,6 +91,29 @@ type Position = {
   stop: string;
   target: string;
   pnl: number;
+};
+
+type MarketCandle = {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+type MarketDataResponse = {
+  symbol: string;
+  interval: string;
+  source: string;
+  updatedAt: string;
+  current: number;
+  candles: MarketCandle[];
+};
+
+type MarketDataState = {
+  data: MarketDataResponse | null;
+  loading: boolean;
+  error: string | null;
 };
 
 const navGroups = [
@@ -275,6 +297,60 @@ const demoMarketData: Record<
   },
 };
 
+const demoPairDetails: Record<string, { label: string; symbol: string }> = {
+  "EUR/USD": { label: "Euro / US Dollar", symbol: "€" },
+  "GBP/USD": { label: "British Pound / US Dollar", symbol: "£" },
+  "USD/JPY": { label: "US Dollar / Japanese Yen", symbol: "¥" },
+  "AUD/USD": { label: "Australian Dollar / US Dollar", symbol: "A$" },
+};
+
+function formatPrice(pair: string, value: number) {
+  return value.toFixed(pair.endsWith("JPY") ? 3 : 5);
+}
+
+function getDemoOrderDefaults(pair: string, side: "BUY" | "SELL") {
+  const market = demoMarketData[pair] ?? demoMarketData["EUR/USD"];
+  const entry = Number(market.current);
+  const stopDistance =
+    pair === "USD/JPY"
+      ? 0.3
+      : pair === "GBP/USD"
+        ? 0.0025
+        : pair === "AUD/USD"
+          ? 0.0015
+          : 0.002;
+  const targetDistance =
+    pair === "USD/JPY"
+      ? 0.6
+      : pair === "GBP/USD"
+        ? 0.005
+        : pair === "AUD/USD"
+          ? 0.003
+          : 0.004;
+  const stop = entry + (side === "BUY" ? -stopDistance : stopDistance);
+  const target = entry + (side === "BUY" ? targetDistance : -targetDistance);
+
+  return {
+    entry: formatPrice(pair, entry),
+    stop: formatPrice(pair, stop),
+    target: formatPrice(pair, target),
+  };
+}
+
+function estimateFxRiskUsd(
+  pair: string,
+  entry: number,
+  level: number,
+  lots: number,
+) {
+  const valueInQuoteCurrency = Math.abs(entry - level) * lots * 100000;
+  // EUR/USD, GBP/USD and AUD/USD have USD as the quote currency.
+  // USD/JPY risk is converted approximately from JPY to USD at the entry rate.
+  return pair === "USD/JPY"
+    ? valueInQuoteCurrency / entry
+    : valueInQuoteCurrency;
+}
+
 function money(value: number) {
   return `${value < 0 ? "−" : "+"}$${Math.abs(value).toFixed(2)}`;
 }
@@ -350,56 +426,67 @@ export default function TradeMindApp() {
       );
       return;
     }
+
+    const defaults = getDemoOrderDefaults(signal.pair, signal.direction);
     setSelectedSignal(null);
     setTradePair(signal.pair);
     setTradeSide(signal.direction);
-    setTradeEntry(
-      signal.pair === "EUR/USD"
-        ? "1.08426"
-        : signal.pair === "GBP/USD"
-          ? "1.27120"
-          : "149.820",
-    );
+    setTradeEntry(defaults.entry);
+    setTradeStop(defaults.stop);
+    setTradeTarget(defaults.target);
     go("paper-trading");
-    notify(`${signal.pair} candidate loaded into the paper order ticket.`);
+    notify(
+      signal.pair +
+        " candidate loaded with illustrative order levels. No live quote was requested.",
+    );
   }
+
   function placePaperTrade() {
-    const entry = Number(tradeEntry),
-      stop = Number(tradeStop),
-      target = Number(tradeTarget),
-      size = Number(tradeSize);
+    const entry = Number(tradeEntry);
+    const stop = Number(tradeStop);
+    const target = Number(tradeTarget);
+    const size = Number(tradeSize);
+
     if (
       ![entry, stop, target, size].every(Number.isFinite) ||
       entry <= 0 ||
+      stop <= 0 ||
+      target <= 0 ||
       size <= 0
     ) {
       notify("Enter valid positive order values.");
       return;
     }
+
     if (
       tradeSide === "BUY"
         ? !(stop < entry && target > entry)
         : !(stop > entry && target < entry)
     ) {
       notify(
-        "Check the order levels: stop loss and take profit are on the wrong side of entry.",
+        "Check the order levels: stop loss and take profit must be on the correct side of entry.",
       );
       return;
     }
-    setPositions((p) => [
+
+    setPositions((current) => [
       {
         pair: tradePair,
         side: tradeSide === "BUY" ? "Long" : "Short",
-        entry: entry.toFixed(5),
-        current: entry.toFixed(5),
-        stop: stop.toFixed(5),
-        target: target.toFixed(5),
+        entry: formatPrice(tradePair, entry),
+        current: formatPrice(tradePair, entry),
+        stop: formatPrice(tradePair, stop),
+        target: formatPrice(tradePair, target),
         pnl: 0,
       },
-      ...p,
+      ...current,
     ]);
     notify(
-      `Simulated ${tradeSide} order created for ${tradePair}. No real order was sent.`,
+      "Simulated " +
+        tradeSide +
+        " order created for " +
+        tradePair +
+        ". No real order was sent.",
     );
   }
 
@@ -795,6 +882,8 @@ function Dashboard({
   period: string;
   setPeriod: (v: string) => void;
 }) {
+  const market = demoMarketData[pair] ?? demoMarketData["EUR/USD"];
+  const marketSignal = signals.find((signal) => signal.pair === pair);
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid">
@@ -835,7 +924,9 @@ function Dashboard({
         <section className="panel chart-panel">
           <div className="chart-panel-head">
             <div className="pair-title">
-              <div className="pair-icon">€</div>
+              <div className="pair-icon">
+                {demoPairDetails[pair]?.symbol ?? "¤"}
+              </div>
               <div>
                 <div className="pair-select-row">
                   <select
@@ -851,22 +942,14 @@ function Dashboard({
                   <span className="market-tag">SPOT FX</span>
                 </div>
                 <span className="muted small">
-                  Euro / US Dollar · illustrative quote
+                  {demoPairDetails[pair]?.label ?? pair} · illustrative quote
                 </span>
               </div>
             </div>
             <div className="quote">
-              <strong>
-                {pair === "EUR/USD"
-                  ? "1.08426"
-                  : pair === "GBP/USD"
-                    ? "1.27120"
-                    : pair === "USD/JPY"
-                      ? "149.820"
-                      : "0.66142"}
-              </strong>
-              <span className="positive">
-                <ArrowUpRight size={14} /> +0.29%
+              <strong>{market.current}</strong>
+              <span className="muted small">
+                <CircleHelp size={13} /> Demo quote
               </span>
             </div>
           </div>
@@ -914,7 +997,7 @@ function Dashboard({
         <section className="panel intelligence-panel">
           <PanelTitle
             title="AI market intelligence"
-            subtitle="EUR/USD · Model interpretation"
+            subtitle={`${pair} · Illustrative model interpretation`}
             action={
               <span className="live-indicator">
                 <span className="status-dot" /> DEMO
@@ -925,16 +1008,33 @@ function Dashboard({
             <div>
               <span className="label-muted">CURRENT BIAS</span>
               <div className="bias-value">
-                <TrendingUp size={18} /> Bullish
+                {marketSignal?.direction === "SELL" ? (
+                  <>
+                    <TrendingDown size={18} /> Bearish
+                  </>
+                ) : marketSignal?.direction === "WAIT" ? (
+                  <>
+                    <Clock3 size={18} /> Await confirmation
+                  </>
+                ) : (
+                  <>
+                    <TrendingUp size={18} /> Bullish
+                  </>
+                )}
               </div>
             </div>
             <div
               className="probability-ring"
-              style={{ "--progress": "72%" } as CSSProperties}
+              style={
+                {
+                  "--progress": `${marketSignal?.probability ?? 0}%`,
+                } as CSSProperties
+              }
             >
               <div>
                 <strong>
-                  72<span>%</span>
+                  {marketSignal?.probability ?? "—"}
+                  <span>%</span>
                 </strong>
                 <small>MODEL EST.</small>
               </div>
@@ -943,19 +1043,33 @@ function Dashboard({
           <div className="intelligence-facts">
             <div>
               <span>Market regime</span>
-              <strong>Trending</strong>
+              <strong>{marketSignal?.regime ?? "Unavailable"}</strong>
             </div>
             <div>
               <span>Momentum</span>
-              <strong className="green">Positive</strong>
+              <strong
+                className={
+                  marketSignal?.direction === "SELL"
+                    ? "red"
+                    : marketSignal?.direction === "WAIT"
+                      ? "amber"
+                      : "green"
+                }
+              >
+                {marketSignal?.direction === "SELL"
+                  ? "Negative"
+                  : marketSignal?.direction === "WAIT"
+                    ? "Mixed"
+                    : "Positive"}
+              </strong>
             </div>
             <div>
               <span>Volatility</span>
-              <strong>Moderate</strong>
+              <strong>Not calculated</strong>
             </div>
             <div>
               <span>News risk</span>
-              <strong className="amber">Moderate</strong>
+              <strong className="amber">Not connected</strong>
             </div>
           </div>
           <div className="ai-explanation">
@@ -963,21 +1077,29 @@ function Dashboard({
               <Sparkles size={14} /> MODEL SUMMARY
             </div>
             <p>
-              Higher-timeframe structure is bullish with positive momentum.
-              Price is approaching a resistance area; wait for confirmation
-              before considering a long setup.
+              {marketSignal?.note ??
+                "No illustrative signal is configured for this pair."}
             </p>
           </div>
           <div className="strategy-alignment">
             <div className="alignment-head">
               <span>Human strategy alignment</span>
-              <strong>4/5 passed</strong>
+              <strong>
+                {marketSignal
+                  ? `${marketSignal.passed}/${marketSignal.total} passed`
+                  : "No signal"}
+              </strong>
             </div>
             <div className="alignment-track">
-              <span style={{ width: "80%" }} />
+              <span
+                style={{
+                  width: `${marketSignal && marketSignal.total > 0 ? (marketSignal.passed / marketSignal.total) * 100 : 0}%`,
+                }}
+              />
             </div>
             <span className="muted tiny">
-              One confirmation condition remains unresolved.
+              Illustrative rule counts only; live rule evaluation is not
+              connected.
             </span>
           </div>
           <button
@@ -1110,6 +1232,7 @@ function Dashboard({
   );
 }
 
+
 function CandlestickChartView({
   pair,
   timeframe,
@@ -1117,158 +1240,538 @@ function CandlestickChartView({
   pair: string;
   timeframe: string;
 }) {
-  const market = demoMarketData[pair] ?? demoMarketData["EUR/USD"];
+  const [data, setData] = useState<MarketDataResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [hoveredCandle, setHoveredCandle] =
+    useState<MarketCandle | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadMarketData() {
+      setLoading(true);
+      setError(null);
+      setHoveredCandle(null);
+
+      try {
+        const params = new URLSearchParams({
+          symbol: pair,
+          timeframe,
+        });
+
+        const response = await fetch(
+          `/api/market?${params.toString()}`,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          },
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ?? "Unable to load market data.",
+          );
+        }
+
+        if (
+          !Array.isArray(result.candles) ||
+          result.candles.length === 0
+        ) {
+          throw new Error("No candlestick data is available.");
+        }
+
+        const candles: MarketCandle[] = result.candles;
+
+        const validCandles = candles.every(
+          (candle: MarketCandle) =>
+            [
+              candle.open,
+              candle.high,
+              candle.low,
+              candle.close,
+            ].every(Number.isFinite) &&
+            candle.high >= candle.low &&
+            candle.high >= candle.open &&
+            candle.high >= candle.close &&
+            candle.low <= candle.open &&
+            candle.low <= candle.close &&
+            typeof candle.time === "string",
+        );
+
+        if (
+          !validCandles ||
+          !Number.isFinite(result.current)
+        ) {
+          throw new Error(
+            "The provider returned invalid candle values.",
+          );
+        }
+
+        setData({
+          ...result,
+          candles: [...candles].sort(
+            (a, b) => a.time.localeCompare(b.time),
+          ),
+        });
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "An unexpected market data error occurred.",
+        );
+
+        setData(null);
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadMarketData();
+
+    return () => controller.abort();
+  }, [pair, timeframe, retry]);
+
+  const chart = useMemo(() => {
+    if (!data?.candles.length) {
+      return null;
+    }
+
+    const candles = data.candles;
+    const width = 770;
+    const height = 280;
+    const topPadding = 24;
+    const bottomPadding = 18;
+
+    const highest = Math.max(
+      ...candles.map((candle) => candle.high),
+    );
+
+    const lowest = Math.min(
+      ...candles.map((candle) => candle.low),
+    );
+
+    const rawRange = highest - lowest;
+
+    const range =
+      rawRange || Math.abs(highest) * 0.0001 || 1;
+
+    const min = lowest - range * 0.06;
+    const max = highest + range * 0.06;
+    const paddedRange = max - min;
+
+    const y = (price: number) =>
+      topPadding +
+      ((max - price) / paddedRange) *
+        (height - topPadding - bottomPadding);
+
+    const slotWidth = width / candles.length;
+
+    return {
+      candles,
+      width,
+      height,
+      highest,
+      lowest,
+      y,
+      slotWidth,
+      bodyWidth: Math.max(
+        2,
+        Math.min(9, slotWidth * 0.62),
+      ),
+      currentY: y(data.current),
+    };
+  }, [data]);
+
+  const digits = pair.endsWith("JPY") ? 3 : 5;
+
+  const formatPrice = (price: number) =>
+    price.toFixed(digits);
+
+  const formatCandleTime = (time: string) => {
+    const normalizedTime = time.includes("T")
+      ? time
+      : `${time.replace(" ", "T")}Z`;
+
+    const parsed = new Date(normalizedTime);
+
+    if (Number.isNaN(parsed.getTime())) {
+      return time;
+    }
+
+    return parsed.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "UTC",
+      timeZoneName: "short",
+    });
+  };
+
+  if (loading && !data) {
+    return (
+      <div className="candle-chart flex min-h-[310px] items-center justify-center">
+        <p className="text-sm text-slate-400">
+          <span className="mr-2 inline-block animate-pulse">
+            ●
+          </span>
+          Loading {pair} market candles...
+        </p>
+      </div>
+    );
+  }
+
+  if (error || !chart || !data) {
+    return (
+      <div className="candle-chart flex min-h-[310px] flex-col items-center justify-center gap-3 p-6">
+        <AlertTriangle
+          size={24}
+          className="text-amber-400"
+        />
+
+        <p className="text-center text-sm text-slate-300">
+          {error ?? "Market data is currently unavailable."}
+        </p>
+
+        <button
+          type="button"
+          className="button secondary-button"
+          onClick={() => setRetry((value) => value + 1)}
+        >
+          <RotateCcw size={14} />
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  const activeCandle = hoveredCandle;
+
   return (
-    <div className="candle-chart">
+    <div
+      className="candle-chart relative"
+      onMouseLeave={() => setHoveredCandle(null)}
+    >
       <div className="chart-watermark">
         TRADEMIND <span>AI</span>
       </div>
+
+      {/* Chart identification */}
+      <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-semibold text-slate-200">
+          {pair}
+        </span>
+
+        <span className="text-slate-400">
+          {timeframe}
+        </span>
+
+        <span className="rounded bg-emerald-500/10 px-2 py-1 text-emerald-400">
+          Twelve Data · OHLC
+        </span>
+      </div>
+
+      {/* Hover information tooltip */}
+      {activeCandle && (
+        <div className="pointer-events-none absolute left-3 top-12 z-20 rounded-lg border border-slate-700 bg-slate-950/95 p-3 text-xs shadow-xl">
+          <div className="mb-2 font-medium text-slate-200">
+            {formatCandleTime(activeCandle.time)}
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-5 gap-y-1.5">
+            <span className="text-slate-400">
+              Open
+            </span>
+
+            <span className="text-right font-mono text-slate-100">
+              {formatPrice(activeCandle.open)}
+            </span>
+
+            <span className="text-slate-400">
+              High
+            </span>
+
+            <span className="text-right font-mono text-emerald-400">
+              {formatPrice(activeCandle.high)}
+            </span>
+
+            <span className="text-slate-400">
+              Low
+            </span>
+
+            <span className="text-right font-mono text-rose-400">
+              {formatPrice(activeCandle.low)}
+            </span>
+
+            <span className="text-slate-400">
+              Close
+            </span>
+
+            <span
+              className={`text-right font-mono ${
+                activeCandle.close >= activeCandle.open
+                  ? "text-emerald-400"
+                  : "text-rose-400"
+              }`}
+            >
+              {formatPrice(activeCandle.close)}
+            </span>
+
+            <span className="text-slate-400">
+              Direction
+            </span>
+
+            <span
+              className={`text-right font-semibold ${
+                activeCandle.close >= activeCandle.open
+                  ? "text-emerald-400"
+                  : "text-rose-400"
+              }`}
+            >
+              {activeCandle.close >= activeCandle.open
+                ? "BULLISH"
+                : "BEARISH"}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive candlestick chart */}
       <svg
-        viewBox="0 0 820 310"
+        viewBox={`0 0 ${chart.width + 50} ${chart.height + 30}`}
         role="img"
-        aria-label={`Illustrative ${pair} candlestick chart on ${timeframe} timeframe`}
+        aria-label={`${pair} interactive historical OHLC candlestick chart on ${timeframe}`}
         preserveAspectRatio="none"
+        className="block w-full"
       >
         <defs>
-          <linearGradient id="resistance" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#f87171" stopOpacity=".12" />
-            <stop offset="1" stopColor="#f87171" stopOpacity=".02" />
-          </linearGradient>
-          <linearGradient id="support" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#36d6b0" stopOpacity=".02" />
-            <stop offset="1" stopColor="#36d6b0" stopOpacity=".12" />
+          <linearGradient
+            id="marketChartBg"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2="1"
+          >
+            <stop
+              offset="0%"
+              stopColor="#142235"
+              stopOpacity=".18"
+            />
+
+            <stop
+              offset="100%"
+              stopColor="#0b1220"
+              stopOpacity=".02"
+            />
           </linearGradient>
         </defs>
-        {[38, 86, 134, 182, 230, 278].map((y) => (
-          <line
-            key={y}
-            x1="0"
-            x2="770"
-            y1={y}
-            y2={y}
-            stroke="#1e2d40"
-            strokeDasharray="3 5"
-          />
-        ))}
-        {[100, 200, 300, 400, 500, 600, 700].map((x) => (
-          <line
-            key={x}
-            x1={x}
-            x2={x}
-            y1="0"
-            y2="280"
-            stroke="#1e2d40"
-            strokeDasharray="3 5"
-          />
-        ))}
-        <rect x="0" y="40" width="770" height="27" fill="url(#resistance)" />
-        <rect x="0" y="225" width="770" height="25" fill="url(#support)" />
-        <text x="635" y="33" fill="#fca5a5" fontSize="10">
-          RESISTANCE {market.resistance}
-        </text>
-        <text x="650" y="267" fill="#36d6b0" fontSize="10">
-          SUPPORT {market.support}
-        </text>
-        <path
-          d="M20 244 C110 232 150 208 225 196 S350 165 425 147 S560 120 760 94"
-          fill="none"
-          stroke="#4e91ff"
-          strokeWidth="1.6"
-          opacity=".8"
+
+        <rect
+          x="0"
+          y="0"
+          width={chart.width}
+          height={chart.height}
+          fill="url(#marketChartBg)"
         />
-        <path
-          d="M20 256 C100 235 150 224 225 202 S355 173 425 157 S560 135 760 111"
-          fill="none"
-          stroke="#4bd5f2"
-          strokeWidth="1.8"
-        />
-        {candles.map(([x, high, low, open, close], i) => {
-          const up = close < open;
-          const color = up ? "#36d6b0" : "#f87171";
+
+        {/* Price grid and labels */}
+        {[0, 1, 2, 3, 4].map((step) => {
+          const gridY = 24 + (step / 4) * 238;
+
+          const price =
+            chart.highest -
+            (step / 4) *
+              (chart.highest - chart.lowest);
+
           return (
-            <g key={x}>
+            <g key={step}>
+              <line
+                x1="0"
+                x2={chart.width}
+                y1={gridY}
+                y2={gridY}
+                stroke="#1e2d40"
+                strokeDasharray="3 5"
+              />
+
+              <text
+                x={chart.width + 5}
+                y={gridY + 4}
+                fill="#94a3b8"
+                fontSize="10"
+              >
+                {formatPrice(price)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Candles with hover targets */}
+        {chart.candles.map((candle, index) => {
+          const x =
+            index * chart.slotWidth +
+            chart.slotWidth / 2;
+
+          const openY = chart.y(candle.open);
+          const closeY = chart.y(candle.close);
+          const highY = chart.y(candle.high);
+          const lowY = chart.y(candle.low);
+
+          const bullish = candle.close >= candle.open;
+
+          const color = bullish
+            ? "#36d6b0"
+            : "#f87171";
+
+          const isActive =
+            activeCandle?.time === candle.time;
+
+          return (
+            <g
+              key={`${candle.time}-${index}`}
+              onMouseEnter={() =>
+                setHoveredCandle(candle)
+              }
+              style={{ cursor: "crosshair" }}
+            >
+              {/* Wide invisible hit area for easier hovering */}
+              <rect
+                x={index * chart.slotWidth}
+                y="0"
+                width={chart.slotWidth}
+                height={chart.height}
+                fill={
+                  isActive
+                    ? "rgba(148, 163, 184, 0.08)"
+                    : "transparent"
+                }
+              />
+
+              {/* Candle wick */}
               <line
                 x1={x}
                 x2={x}
-                y1={high}
-                y2={low}
+                y1={highY}
+                y2={lowY}
                 stroke={color}
-                strokeWidth="1.3"
+                strokeWidth={isActive ? 2 : 1.2}
+                pointerEvents="none"
               />
+
+              {/* Candle body */}
               <rect
-                x={x - 5}
-                y={Math.min(open, close)}
-                width="10"
-                height={Math.max(4, Math.abs(close - open))}
-                rx="1"
+                x={x - chart.bodyWidth / 2}
+                y={Math.min(openY, closeY)}
+                width={chart.bodyWidth}
+                height={Math.max(
+                  1.5,
+                  Math.abs(closeY - openY),
+                )}
+                rx="0.7"
                 fill={color}
-                opacity=".92"
+                stroke={isActive ? "#ffffff" : color}
+                strokeWidth={isActive ? 1 : 0}
+                pointerEvents="none"
               />
             </g>
           );
         })}
+
+        {/* Selected candle price line */}
+        {activeCandle && (
+          <line
+            x1="0"
+            x2={chart.width}
+            y1={chart.y(activeCandle.close)}
+            y2={chart.y(activeCandle.close)}
+            stroke={
+              activeCandle.close >= activeCandle.open
+                ? "#36d6b0"
+                : "#f87171"
+            }
+            strokeDasharray="4 4"
+            strokeWidth="1.3"
+            pointerEvents="none"
+          />
+        )}
+
+        {/* Current market price line */}
         <line
           x1="0"
-          x2="770"
-          y1="120"
-          y2="120"
-          stroke="#36d6b0"
-          strokeDasharray="4 4"
-          strokeWidth="1"
-        />
-        <rect x="771" y="111" width="49" height="18" rx="2" fill="#36d6b0" />
-        <text x="774" y="123" fontSize="9" fill="#04131c" fontWeight="700">
-          {market.current}
-        </text>
-        <line
-          x1="350"
-          x2="770"
-          y1="70"
-          y2="70"
-          stroke="#36d6b0"
+          x2={chart.width}
+          y1={chart.currentY}
+          y2={chart.currentY}
+          stroke="#60a5fa"
           strokeDasharray="4 4"
           strokeWidth="1.2"
+          pointerEvents="none"
         />
-        <line
-          x1="350"
-          x2="770"
-          y1="202"
-          y2="202"
-          stroke="#f87171"
-          strokeDasharray="4 4"
-          strokeWidth="1.2"
-        />
+
+        {/* Current market price label */}
         <rect
-          x="355"
-          y="75"
-          width="144"
-          height="20"
+          x={chart.width - 72}
+          y={chart.currentY - 10}
+          width="72"
+          height="19"
           rx="3"
-          fill="#132b36"
-          stroke="#245e5c"
+          fill="#2563eb"
+          pointerEvents="none"
         />
-        <text x="363" y="88" fill="#6ee7c4" fontSize="9">
-          AI SETUP ZONE · DEMO
+
+        <text
+          x={chart.width - 36}
+          y={chart.currentY + 3}
+          fill="#ffffff"
+          fontSize="10"
+          textAnchor="middle"
+          pointerEvents="none"
+        >
+          {formatPrice(data.current)}
         </text>
-        {[
-          ["09:00", 20],
-          ["11:00", 180],
-          ["13:00", 340],
-          ["15:00", 500],
-          ["17:00", 660],
-        ].map(([label, x]) => (
-          <text key={label} x={Number(x)} y="300" fill="#6f8199" fontSize="10">
-            {label}
-          </text>
-        ))}
       </svg>
-      <div className="chart-overlay-note">
-        <span className="status-dot" /> ILLUSTRATIVE PRICE SERIES
+
+      {/* Chart footer */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3 text-xs text-slate-400">
+        <span>
+          {activeCandle
+            ? "Selected candle close: "
+            : "Latest candle close: "}
+
+          <strong className="text-slate-200">
+            {formatPrice(
+              activeCandle?.close ?? data.current,
+            )}
+          </strong>
+        </span>
+
+        <span>
+          {chart.candles[0]?.time} –{" "}
+          {chart.candles[chart.candles.length - 1]?.time}
+        </span>
       </div>
+
+      {loading && (
+        <p className="px-3 pb-2 text-xs text-slate-400">
+          Updating chart...
+        </p>
+      )}
     </div>
   );
 }
-
 function SignalRow({
   signal,
   onClick,
@@ -1415,7 +1918,10 @@ function MarketAnalysis({
       </div>
       <div className="three-col-grid">
         <div className="panel analysis-card">
-          <PanelTitle title="Trend structure" />
+          <PanelTitle
+            title="Trend structure"
+            subtitle="Illustrative classification · not computed from history"
+          />
           <div className="analysis-stat">
             <span>Higher timeframe</span>
             <strong className="green">Bullish</strong>
@@ -1430,7 +1936,10 @@ function MarketAnalysis({
           </div>
         </div>
         <div className="panel analysis-card">
-          <PanelTitle title="Momentum & volatility" />
+          <PanelTitle
+            title="Momentum & volatility"
+            subtitle="Sample indicators · not calculated from historical candles"
+          />
           <div className="analysis-stat">
             <span>RSI (14)</span>
             <strong>61.4</strong>
@@ -2056,10 +2565,39 @@ function PaperTrading({
   onPlace: () => void;
   notify: (v: string) => void;
 }) {
-  const risk =
-    Math.abs(Number(entry) - Number(stop)) * Number(size || 0) * 100000;
-  const reward =
-    Math.abs(Number(target) - Number(entry)) * Number(size || 0) * 100000;
+  function updateOrderDefaults(nextPair: string, nextSide: "BUY" | "SELL") {
+    const defaults = getDemoOrderDefaults(nextPair, nextSide);
+    setEntry(defaults.entry);
+    setStop(defaults.stop);
+    setTarget(defaults.target);
+  }
+
+  function handlePairChange(nextPair: string) {
+    setPair(nextPair);
+    updateOrderDefaults(nextPair, side);
+  }
+
+  function handleSideChange(nextSide: "BUY" | "SELL") {
+    setSide(nextSide);
+    updateOrderDefaults(pair, nextSide);
+  }
+
+  const entryValue = Number(entry);
+  const stopValue = Number(stop);
+  const targetValue = Number(target);
+  const sizeValue = Number(size);
+  const estimatesValid =
+    [entryValue, stopValue, targetValue, sizeValue].every(Number.isFinite) &&
+    entryValue > 0 &&
+    stopValue > 0 &&
+    targetValue > 0 &&
+    sizeValue > 0;
+  const risk = estimatesValid
+    ? estimateFxRiskUsd(pair, entryValue, stopValue, sizeValue)
+    : null;
+  const reward = estimatesValid
+    ? estimateFxRiskUsd(pair, entryValue, targetValue, sizeValue)
+    : null;
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid">
@@ -2101,13 +2639,13 @@ function PaperTrading({
           <div className="side-selector">
             <button
               className={side === "BUY" ? "buy-selected" : ""}
-              onClick={() => setSide("BUY")}
+              onClick={() => handleSideChange("BUY")}
             >
               <TrendingUp size={16} /> Buy / Long
             </button>
             <button
               className={side === "SELL" ? "sell-selected" : ""}
-              onClick={() => setSide("SELL")}
+              onClick={() => handleSideChange("SELL")}
             >
               <TrendingDown size={16} /> Sell / Short
             </button>
@@ -2116,7 +2654,7 @@ function PaperTrading({
           <select
             className="input-control full-input"
             value={pair}
-            onChange={(e) => setPair(e.target.value)}
+            onChange={(e) => handlePairChange(e.target.value)}
           >
             <option>EUR/USD</option>
             <option>GBP/USD</option>
@@ -2140,7 +2678,7 @@ function PaperTrading({
               <input
                 className="input-control"
                 type="number"
-                step="0.00001"
+                step={pair.endsWith("JPY") ? "0.001" : "0.00001"}
                 value={entry}
                 onChange={(e) => setEntry(e.target.value)}
               />
@@ -2150,7 +2688,7 @@ function PaperTrading({
               <input
                 className="input-control"
                 type="number"
-                step="0.00001"
+                step={pair.endsWith("JPY") ? "0.001" : "0.00001"}
                 value={stop}
                 onChange={(e) => setStop(e.target.value)}
               />
@@ -2160,7 +2698,7 @@ function PaperTrading({
               <input
                 className="input-control"
                 type="number"
-                step="0.00001"
+                step={pair.endsWith("JPY") ? "0.001" : "0.00001"}
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
               />
@@ -2169,20 +2707,29 @@ function PaperTrading({
           <div className="order-estimates">
             <div>
               <span>Estimated risk*</span>
-              <strong className="red">${risk.toFixed(2)}</strong>
+              <strong className="red">
+                {risk === null ? "—" : `${risk.toFixed(2)}`}
+              </strong>
             </div>
             <div>
               <span>Potential reward*</span>
-              <strong className="green">${reward.toFixed(2)}</strong>
+              <strong className="green">
+                {reward === null ? "—" : `${reward.toFixed(2)}`}
+              </strong>
             </div>
             <div>
               <span>Reward / risk</span>
-              <strong>{risk > 0 ? (reward / risk).toFixed(2) : "—"} : 1</strong>
+              <strong>
+                {risk !== null && reward !== null && risk > 0
+                  ? (reward / risk).toFixed(2)
+                  : "—"}{" "}
+                : 1
+              </strong>
             </div>
           </div>
           <p className="micro-disclaimer">
-            *Simplified estimates for major FX pairs; not margin or pip-value
-            accurate across all instruments.
+            *Approximate demo estimates. USD/JPY converts JPY exposure at the
+            entry rate; spreads, swaps, margin and slippage are excluded.
           </p>
           <button
             className="button primary-button full-width"
@@ -2223,7 +2770,8 @@ function PaperTrading({
 }
 
 function TradeHistory({ positions }: { positions: Position[] }) {
-  const [filter, setFilter] = useState("ALL");
+  const [filter, setFilter] = useState<"ALL" | "OPEN" | "CLOSED">("ALL");
+  const visiblePositions = filter === "CLOSED" ? [] : positions;
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid">
@@ -2261,24 +2809,43 @@ function TradeHistory({ positions }: { positions: Position[] }) {
           title="Trade journal"
           subtitle="Local simulated positions for this session"
           action={
-            <button
-              className="button secondary-button"
-              onClick={() => setFilter(filter === "ALL" ? "OPEN" : "ALL")}
-            >
-              <ListFilter size={14} />
-              {filter === "ALL" ? "All records" : "Open only"}
-            </button>
+            <div className="filter-pills" aria-label="Trade history filter">
+              {(["ALL", "OPEN", "CLOSED"] as const).map((value) => (
+                <button
+                  key={value}
+                  className={filter === value ? "selected" : ""}
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                >
+                  {value === "ALL"
+                    ? "All"
+                    : value === "OPEN"
+                      ? "Open"
+                      : "Closed"}
+                </button>
+              ))}
+            </div>
           }
         />
-        {positions.length ? (
-          <PositionsTable
-            positions={filter === "OPEN" ? positions : positions}
-          />
+        {visiblePositions.length ? (
+          <PositionsTable positions={visiblePositions} />
         ) : (
           <div className="empty-state">
-            <BookOpen size={24} />
-            <strong>No trade records yet</strong>
-            <span>Your simulated trade activity will appear here.</span>
+            {filter === "CLOSED" ? (
+              <CheckCircle2 size={24} />
+            ) : (
+              <BookOpen size={24} />
+            )}
+            <strong>
+              {filter === "CLOSED"
+                ? "No closed trades yet"
+                : "No trade records yet"}
+            </strong>
+            <span>
+              {filter === "CLOSED"
+                ? "This demo does not have a close-trade action yet, so no completed trades are recorded."
+                : "Your simulated open positions will appear here."}
+            </span>
           </div>
         )}
         <div className="notice-box compact-notice">
