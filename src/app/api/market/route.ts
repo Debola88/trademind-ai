@@ -1,41 +1,16 @@
-
 import { NextRequest, NextResponse } from "next/server";
+import {
+  getCandles,
+  marketSymbols,
+  marketTimeframes,
+  type MarketSymbol,
+  type MarketTimeframe,
+} from "@/lib/market-data-store";
 
-const ALLOWED_SYMBOLS = [
-  "EUR/USD",
-  "GBP/USD",
-  "USD/JPY",
-  "AUD/USD",
-] as const;
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-const ALLOWED_INTERVALS = ["15min", "1h", "4h", "1day"] as const;
-
-type MarketSymbol = (typeof ALLOWED_SYMBOLS)[number];
-type MarketInterval = (typeof ALLOWED_INTERVALS)[number];
-
-interface TwelveDataCandle {
-  datetime: string;
-  open: string;
-  high: string;
-  low: string;
-  close: string;
-  volume?: string;
-}
-
-interface TwelveDataResponse {
-  status?: string;
-  message?: string;
-  code?: number;
-  values?: TwelveDataCandle[];
-  meta?: {
-    symbol?: string;
-    interval?: string;
-    currency_base?: string;
-    currency_quote?: string;
-  };
-}
-
-const timeframeMap: Record<string, MarketInterval> = {
+const timeframeMap: Record<string, MarketTimeframe> = {
   "15m": "15min",
   "15min": "15min",
   "1H": "1h",
@@ -47,125 +22,88 @@ const timeframeMap: Record<string, MarketInterval> = {
   "1day": "1day",
 };
 
+const candlesPerDay: Record<MarketTimeframe, number> = {
+  "15min": 96,
+  "1h": 24,
+  "4h": 6,
+  "1day": 1,
+};
+
 export async function GET(request: NextRequest) {
-  const apiKey = process.env.TWELVE_DATA_API_KEY;
-
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "Market data API key is not configured on the server." },
-      { status: 500 },
-    );
-  }
-
   const { searchParams } = request.nextUrl;
   const symbol = searchParams.get("symbol") ?? "EUR/USD";
-  const timeframe = searchParams.get("timeframe") ?? "1H";
-  const interval = timeframeMap[timeframe];
+  const requestedTimeframe = searchParams.get("timeframe") ?? "1H";
+  const timeframe = timeframeMap[requestedTimeframe];
+  const daysValue = searchParams.get("days");
 
-  if (!ALLOWED_SYMBOLS.includes(symbol as MarketSymbol)) {
+  if (!marketSymbols.includes(symbol as MarketSymbol)) {
     return NextResponse.json(
       { error: "Unsupported currency pair." },
       { status: 400 },
     );
   }
-
-  if (!interval || !ALLOWED_INTERVALS.includes(interval)) {
+  if (!timeframe || !marketTimeframes.includes(timeframe)) {
     return NextResponse.json(
       { error: "Unsupported timeframe." },
       { status: 400 },
     );
   }
+  if (daysValue !== null && !["7", "30", "90"].includes(daysValue)) {
+    return NextResponse.json(
+      { error: "Historical period must be 7, 30, or 90 days." },
+      { status: 400 },
+    );
+  }
+
+  const days = daysValue === null ? undefined : Number(daysValue);
+  const limit = days
+    ? Math.min(days * candlesPerDay[timeframe] + 100, 20_000)
+    : 500;
 
   try {
-    const url = new URL("https://api.twelvedata.com/time_series");
-
-    url.searchParams.set("symbol", symbol);
-    url.searchParams.set("interval", interval);
-    url.searchParams.set("outputsize", "100");
-    url.searchParams.set("apikey", apiKey);
-
-    const response = await fetch(url.toString(), {
-      next: { revalidate: 30 },
+    const stored = await getCandles({
+      symbol: symbol as MarketSymbol,
+      timeframe,
+      days,
+      limit,
     });
-
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: "The market data provider could not fulfil the request." },
-        { status: 502 },
-      );
-    }
-
-    const data = (await response.json()) as TwelveDataResponse;
-
-    if (!data.values?.length) {
+    if (stored.candles.length === 0) {
       return NextResponse.json(
         {
-          error:
-            data.message ?? "No candle data was returned by the provider.",
+          error: `No ${symbol} ${timeframe} candles are stored yet. Run the protected market-data ingestion endpoint first.`,
         },
-        { status: 502 },
+        { status: 503 },
       );
     }
-
-    const candles = data.values
-      .map((candle) => ({
-        time: candle.datetime,
-        open: Number(candle.open),
-        high: Number(candle.high),
-        low: Number(candle.low),
-        close: Number(candle.close),
-      }))
-      .sort((a, b) => a.time.localeCompare(b.time));
-
-    const hasInvalidCandle = candles.some((candle) => {
-      const { open, high, low, close, time } = candle;
-
-      const hasInvalidNumbers = [
-        open,
-        high,
-        low,
-        close,
-      ].some((value) => !Number.isFinite(value));
-
-      const hasInvalidRange =
-        high < Math.max(open, close, low) ||
-        low > Math.min(open, close, high);
-
-      return !time || hasInvalidNumbers || hasInvalidRange;
-    });
-
-    if (hasInvalidCandle) {
-      return NextResponse.json(
-        {
-          error:
-            "The provider returned inconsistent or invalid candle data.",
-        },
-        { status: 502 },
-      );
-    }
-
-    const latestCandle = candles[candles.length - 1];
+    const latestCandle = stored.candles[stored.candles.length - 1];
 
     return NextResponse.json(
       {
         symbol,
-        interval,
-        source: "Twelve Data",
-        updatedAt: new Date().toISOString(),
+        interval: timeframe,
+        source: `${stored.source ?? "Unknown provider"} · PostgreSQL`,
+        updatedAt: stored.updatedAt,
         latestCandleAt: latestCandle.time,
         current: latestCandle.close,
-        candles,
+        candles: stored.candles,
       },
       {
         headers: {
-          "Cache-Control": "private, max-age=30",
+          "Cache-Control": "private, no-store",
         },
       },
     );
-  } catch {
+  } catch (error) {
+    console.error("Unable to read stored market candles.", error);
     return NextResponse.json(
-      { error: "Unable to retrieve market data. Please try again." },
-      { status: 502 },
+      {
+        error:
+          error instanceof Error &&
+          error.message === "DATABASE_URL is not configured on the server."
+            ? error.message
+            : "PostgreSQL market data is unavailable. Check DATABASE_URL and apply database/migrations/001_market_candles.sql.",
+      },
+      { status: 503 },
     );
   }
 }

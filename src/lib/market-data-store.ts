@@ -1,0 +1,304 @@
+import { Pool } from "pg";
+import type { PoolClient } from "pg";
+
+export const marketSymbols = [
+  "EUR/USD",
+  "GBP/USD",
+  "USD/JPY",
+  "AUD/USD",
+] as const;
+
+export const marketTimeframes = ["15min", "1h", "4h", "1day"] as const;
+
+export type MarketSymbol = (typeof marketSymbols)[number];
+export type MarketTimeframe = (typeof marketTimeframes)[number];
+
+export type StoredCandle = {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+type StoredCandleRow = {
+  candle_time: Date;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  source: string;
+  updated_at: Date;
+};
+
+type PoolGlobal = typeof globalThis & {
+  marketDataPool?: Pool;
+};
+
+function getPool() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not configured on the server.");
+  }
+
+  const sharedGlobal = globalThis as PoolGlobal;
+  sharedGlobal.marketDataPool ??= new Pool({
+    connectionString,
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+  });
+  return sharedGlobal.marketDataPool;
+}
+
+export async function saveCandles(
+  symbol: MarketSymbol,
+  timeframe: MarketTimeframe,
+  candles: StoredCandle[],
+  source: string,
+) {
+  if (candles.length === 0) {
+    return 0;
+  }
+
+  const pool = getPool();
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const saved = await client.query(
+      `INSERT INTO market_candles
+        (symbol, timeframe, candle_time, open, high, low, close, source)
+       SELECT candle.symbol, candle.timeframe, candle.candle_time,
+              candle.open, candle.high, candle.low, candle.close, $8
+       FROM UNNEST(
+         $1::text[], $2::text[], $3::timestamptz[],
+         $4::numeric[], $5::numeric[], $6::numeric[], $7::numeric[]
+       ) AS candle(symbol, timeframe, candle_time, open, high, low, close)
+       ON CONFLICT (symbol, timeframe, candle_time) DO UPDATE SET
+         open = EXCLUDED.open,
+         high = EXCLUDED.high,
+         low = EXCLUDED.low,
+         close = EXCLUDED.close,
+         source = EXCLUDED.source,
+         updated_at = now()`,
+      [
+        candles.map(() => symbol),
+        candles.map(() => timeframe),
+        candles.map((candle) => candle.time),
+        candles.map((candle) => candle.open),
+        candles.map((candle) => candle.high),
+        candles.map((candle) => candle.low),
+        candles.map((candle) => candle.close),
+        source,
+      ],
+    );
+
+    await client.query(
+      `INSERT INTO market_candle_syncs
+         (symbol, timeframe, latest_candle_time, candles_stored, source)
+       SELECT $1, $2, MAX(candle_time),
+              COUNT(*)::bigint, $3
+       FROM market_candles
+       WHERE symbol = $1 AND timeframe = $2
+       ON CONFLICT (symbol, timeframe) DO UPDATE SET
+         latest_candle_time = EXCLUDED.latest_candle_time,
+         candles_stored = EXCLUDED.candles_stored,
+         source = EXCLUDED.source,
+         synced_at = now()`,
+      [symbol, timeframe, source],
+    );
+    await client.query("COMMIT");
+    return saved.rowCount ?? candles.length;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getCandles(options: {
+  symbol: MarketSymbol;
+  timeframe: MarketTimeframe;
+  days?: number;
+  limit?: number;
+}) {
+  const { symbol, timeframe, days, limit = 500 } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 20_000) {
+    throw new Error("Candle query limit is outside the supported range.");
+  }
+  if (days !== undefined && ![7, 30, 90].includes(days)) {
+    throw new Error("Historical period must be 7, 30, or 90 days.");
+  }
+
+  const result = await getPool().query<StoredCandleRow>(
+    `SELECT candle_time, open::text, high::text, low::text, close::text,
+            source, updated_at
+     FROM market_candles
+     WHERE symbol = $1
+       AND timeframe = $2
+       AND ($3::integer IS NULL OR candle_time >= now() - ($3::integer * interval '1 day'))
+     ORDER BY candle_time DESC
+     LIMIT $4`,
+    [symbol, timeframe, days ?? null, limit],
+  );
+  const rows = result.rows.reverse();
+  const candles = rows.map((row) => ({
+    time: row.candle_time.toISOString(),
+    open: Number(row.open),
+    high: Number(row.high),
+    low: Number(row.low),
+    close: Number(row.close),
+  }));
+
+  return {
+    candles,
+    source: rows.at(-1)?.source ?? null,
+    updatedAt: rows.at(-1)?.updated_at.toISOString() ?? null,
+  };
+}
+
+export async function ingestProviderCandles(options: {
+  symbol: MarketSymbol;
+  timeframe: MarketTimeframe;
+  count: number;
+}) {
+  const apiKey = process.env.TWELVE_DATA_API_KEY;
+  if (!apiKey) {
+    throw new Error("TWELVE_DATA_API_KEY is not configured on the server.");
+  }
+
+  const collected = new Map<string, StoredCandle>();
+  let endDate: string | undefined;
+  let earliestSeen: string | undefined;
+
+  while (collected.size < options.count) {
+    const batchSize = Math.min(5000, options.count - collected.size);
+    const url = new URL("https://api.twelvedata.com/time_series");
+    url.searchParams.set("symbol", options.symbol);
+    url.searchParams.set("interval", options.timeframe);
+    url.searchParams.set("outputsize", String(batchSize));
+    url.searchParams.set("order", "DESC");
+    url.searchParams.set("timezone", "UTC");
+    url.searchParams.set("apikey", apiKey);
+    if (endDate) {
+      url.searchParams.set("end_date", endDate);
+    }
+
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(30_000),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new Error(
+        `Twelve Data could not fetch ${options.symbol} ${options.timeframe} candles (HTTP ${response.status}).`,
+      );
+    }
+
+    const payload: unknown = await response.json();
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      !("values" in payload) ||
+      !Array.isArray(payload.values)
+    ) {
+      const message =
+        payload &&
+        typeof payload === "object" &&
+        "message" in payload &&
+        typeof payload.message === "string"
+          ? payload.message
+          : "The provider returned no candle values.";
+      throw new Error(`Twelve Data history request failed: ${message}`);
+    }
+
+    const candles = payload.values.map(parseProviderCandle);
+    if (candles.length === 0) {
+      break;
+    }
+    const batchEarliest = candles.reduce((earliest, candle) =>
+      candle.time < earliest ? candle.time : earliest,
+    candles[0].time);
+    if (earliestSeen && batchEarliest >= earliestSeen) {
+      throw new Error(
+        "Twelve Data pagination did not advance to older candles; ingestion stopped to avoid storing duplicate pages.",
+      );
+    }
+    earliestSeen = batchEarliest;
+    for (const candle of candles) {
+      collected.set(candle.time, candle);
+    }
+
+    if (candles.length < batchSize) {
+      break;
+    }
+
+    const nextEnd = new Date(Date.parse(batchEarliest) - 1000);
+    endDate = nextEnd.toISOString().replace("T", " ").slice(0, 19);
+  }
+
+  const candles = [...collected.values()]
+    .sort((left, right) => left.time.localeCompare(right.time))
+    .slice(-options.count);
+  if (candles.length === 0) {
+    throw new Error("Twelve Data returned no historical candles to store.");
+  }
+  if (candles.length < options.count) {
+    throw new Error(
+      `Twelve Data returned only ${candles.length} of ${options.count} requested candles. Check your data plan and requested history.`,
+    );
+  }
+
+  const storedCount = await saveCandles(
+    options.symbol,
+    options.timeframe,
+    candles,
+    "Twelve Data",
+  );
+  return {
+    candlesStored: storedCount,
+    requestedCandles: options.count,
+    firstCandleAt: candles[0].time,
+    lastCandleAt: candles[candles.length - 1].time,
+  };
+}
+
+function parseProviderCandle(value: unknown): StoredCandle {
+  if (!value || typeof value !== "object") {
+    throw new Error("Twelve Data returned an invalid candle.");
+  }
+  const candle = value as Record<string, unknown>;
+  const time = candle.datetime;
+  if (
+    typeof time !== "string" ||
+    typeof candle.open !== "string" ||
+    typeof candle.high !== "string" ||
+    typeof candle.low !== "string" ||
+    typeof candle.close !== "string"
+  ) {
+    throw new Error("Twelve Data returned a candle with invalid fields.");
+  }
+  const isoTime = time.replace(" ", "T");
+  const normalizedTime =
+    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime) ? isoTime : `${isoTime}Z`;
+  const timestamp = Date.parse(normalizedTime);
+  const open = Number(candle.open);
+  const high = Number(candle.high);
+  const low = Number(candle.low);
+  const close = Number(candle.close);
+  if (
+    !Number.isFinite(timestamp) ||
+    ![open, high, low, close].every((price) => Number.isFinite(price) && price > 0) ||
+    high < Math.max(open, close, low) ||
+    low > Math.min(open, close, high)
+  ) {
+    throw new Error(`Twelve Data returned invalid OHLC values for ${time}.`);
+  }
+  return {
+    time: new Date(timestamp).toISOString(),
+    open,
+    high,
+    low,
+    close,
+  };
+}
