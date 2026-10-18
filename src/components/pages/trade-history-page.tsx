@@ -5,9 +5,22 @@ import { MetricCard, PanelTitle, PositionsTable, money } from "./shared";
 import type { Position } from "@/lib/trademind-types";
 import { useState } from "react";
 
-export function TradeHistory({ positions }: { positions: Position[] }) {
+export function TradeHistory({
+  positions,
+  onJournal,
+}: {
+  positions: Position[];
+  onJournal: (id: string, journal: string) => void;
+}) {
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "CLOSED">("ALL");
-  const visiblePositions = filter === "CLOSED" ? [] : positions;
+  const openPositions = positions.filter((position) => position.status === "OPEN");
+  const closedPositions = positions.filter((position) => position.status === "CLOSED");
+  const visiblePositions =
+    filter === "OPEN"
+      ? openPositions
+      : filter === "CLOSED"
+        ? closedPositions
+        : positions;
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid">
@@ -15,35 +28,35 @@ export function TradeHistory({ positions }: { positions: Position[] }) {
           label="Trades logged"
           value={String(positions.length).padStart(2, "0")}
           icon={History}
-          foot="Current demo session"
+          foot="Persisted paper trades"
           tone="blue"
         />
         <MetricCard
           label="Open positions"
-          value={String(positions.length).padStart(2, "0")}
+          value={String(openPositions.length).padStart(2, "0")}
           icon={Activity}
           foot="Not yet closed"
           tone="purple"
         />
         <MetricCard
           label="Closed trades"
-          value="00"
+          value={String(closedPositions.length).padStart(2, "0")}
           icon={CheckCircle2}
-          foot="No closed demo trades yet"
+          foot="Manually or automatically closed"
           tone="green"
         />
         <MetricCard
-          label="Session P&L"
+          label="Ledger P&L"
           value={money(positions.reduce((a, p) => a + p.pnl, 0))}
           icon={CircleDollarSign}
-          foot="Illustrative unrealized value"
+          foot="Realized plus open marked P&L"
           tone="cyan"
         />
       </div>
       <section className="panel">
         <PanelTitle
           title="Trade journal"
-          subtitle="Local simulated positions for this session"
+          subtitle="Persisted paper-trade journal for this browser session"
           action={
             <div className="filter-pills" aria-label="Trade history filter">
               {(["ALL", "OPEN", "CLOSED"] as const).map((value) => (
@@ -64,7 +77,7 @@ export function TradeHistory({ positions }: { positions: Position[] }) {
           }
         />
         {visiblePositions.length ? (
-          <PositionsTable positions={visiblePositions} />
+          <PositionsTable positions={visiblePositions} onJournal={onJournal} />
         ) : (
           <div className="empty-state">
             {filter === "CLOSED" ? (
@@ -79,16 +92,16 @@ export function TradeHistory({ positions }: { positions: Position[] }) {
             </strong>
             <span>
               {filter === "CLOSED"
-                ? "This demo does not have a close-trade action yet, so no completed trades are recorded."
-                : "Your simulated open positions will appear here."}
+                ? "Closed trades will appear here after you close a position or its stored candle hits a stop or target."
+                : "Paper trades saved to PostgreSQL will appear here."}
             </span>
           </div>
         )}
         <div className="notice-box compact-notice">
           <AlertTriangle size={16} />
           <p>
-            This journal is session-only. Trades are not persisted and do not
-            represent verified historical performance.
+            Forward paper results are not independently validated. This journal
+            is not evidence of an edge and does not authorize live trading.
           </p>
         </div>
       </section>

@@ -1,20 +1,20 @@
 "use client";
 
-import { Check, SlidersHorizontal } from "lucide-react";
-import { PanelTitle, CandlestickChartView, demoMarketData, cx } from "./shared";
+import { PanelTitle, CandlestickChartView } from "./shared";
+import type { Signal } from "@/lib/trademind-types";
 
 export function MarketAnalysis({
   pair,
   setPair,
   timeframe,
   setTimeframe,
-  notify,
+  signal,
 }: {
   pair: string;
   setPair: (v: string) => void;
   timeframe: string;
   setTimeframe: (v: string) => void;
-  notify: (v: string) => void;
+  signal: Signal | undefined;
 }) {
   return (
     <div className="dashboard-stack">
@@ -46,19 +46,11 @@ export function MarketAnalysis({
             ))}
           </div>
         </div>
-        <button
-          className="button secondary-button"
-          onClick={() =>
-            notify("Technical overlays updated for the demo chart.")
-          }
-        >
-          <SlidersHorizontal size={14} /> Indicators
-        </button>
       </div>
       <div className="panel analysis-chart">
         <PanelTitle
           title={`${pair} technical analysis`}
-          subtitle={`Historical market data · ${timeframe} timeframe`}
+          subtitle={`Stored ${timeframe} candles · strategy indicators shown below use ${signal?.timeframe ?? "1H"} data`}
         />
         <CandlestickChartView pair={pair} timeframe={timeframe} />
       </div>
@@ -66,102 +58,71 @@ export function MarketAnalysis({
         <div className="panel analysis-card">
           <PanelTitle
             title="Trend structure"
-            subtitle="Illustrative classification · not computed from history"
+            subtitle="Calculated from stored hourly candles"
           />
           <div className="analysis-stat">
-            <span>Higher timeframe</span>
-            <strong className="green">Bullish</strong>
+            <span>EMA 20</span>
+            <strong>{signal?.ema20.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
           </div>
           <div className="analysis-stat">
-            <span>Short-term trend</span>
-            <strong className="green">Bullish</strong>
+            <span>EMA 50</span>
+            <strong>{signal?.ema50.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
           </div>
           <div className="analysis-stat">
-            <span>Market structure</span>
-            <strong>Higher highs</strong>
+            <span>Market regime</span>
+            <strong>{signal?.regime ?? "Unavailable"}</strong>
           </div>
         </div>
         <div className="panel analysis-card">
           <PanelTitle
             title="Momentum & volatility"
-            subtitle="Sample indicators · not calculated from historical candles"
+            subtitle="Calculated from stored hourly candles"
           />
           <div className="analysis-stat">
             <span>RSI (14)</span>
-            <strong>61.4</strong>
-          </div>
-          <div className="analysis-stat">
-            <span>ADX (14)</span>
-            <strong>27.8</strong>
+            <strong>{signal?.rsi14.toFixed(1) ?? "Unavailable"}</strong>
           </div>
           <div className="analysis-stat">
             <span>ATR (14)</span>
-            <strong>0.00124</strong>
+            <strong>{signal?.atr14.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
+          </div>
+          <div className="analysis-stat">
+            <span>Last closed price</span>
+            <strong>{signal?.price.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
           </div>
         </div>
         <div className="panel analysis-card">
-          <PanelTitle title="Key price levels" />
+          <PanelTitle
+            title="Strategy levels"
+            subtitle="Candidate levels are not orders or forecasts"
+          />
           <div className="analysis-stat">
-            <span>Resistance</span>
+            <span>Direction</span>
             <strong className="red">
-              {(demoMarketData[pair] ?? demoMarketData["EUR/USD"]).resistance}
+              {signal?.direction ?? "Unavailable"}
             </strong>
           </div>
           <div className="analysis-stat">
-            <span>Current price</span>
-            <strong>
-              {(demoMarketData[pair] ?? demoMarketData["EUR/USD"]).current}
-            </strong>
+            <span>Candidate stop</span>
+            <strong>{signal && signal.direction !== "WAIT" ? signal.stop.toFixed(pair.endsWith("JPY") ? 3 : 5) : "Unavailable"}</strong>
           </div>
           <div className="analysis-stat">
-            <span>Support</span>
+            <span>Candidate target</span>
             <strong className="green">
-              {(demoMarketData[pair] ?? demoMarketData["EUR/USD"]).support}
+              {signal && signal.direction !== "WAIT" ? signal.target.toFixed(pair.endsWith("JPY") ? 3 : 5) : "Unavailable"}
             </strong>
           </div>
         </div>
       </div>
       <div className="panel">
         <PanelTitle
-          title="Analysis breakdown"
-          subtitle="Observations are illustrative and require live-data validation"
+          title="London Momentum Pullback evidence"
+          subtitle={signal ? `Latest completed signal candle: ${signal.time}` : "No stored hourly signal data is available for this pair"}
         />
-        <div className="breakdown-list">
-          {[
-            [
-              "Technical indicators",
-              "EMA 20 is above EMA 50; momentum remains positive.",
-            ],
-            ["Price action", "Price is holding above the recent support zone."],
-            [
-              "Cross-timeframe alignment",
-              "Higher timeframes currently agree with the bullish bias.",
-            ],
-            [
-              "Market regime",
-              "The example model classifies conditions as trending.",
-            ],
-            [
-              "Event risk",
-              "Check a trusted economic calendar before any real decision.",
-            ],
-            [
-              "Human strategy",
-              "4 of 5 configured conditions pass; confirmation remains outstanding.",
-            ],
-          ].map(([a, b], i) => (
-            <div className="breakdown-item" key={a}>
-              <span className="breakdown-number">0{i + 1}</span>
-              <div>
-                <strong>{a}</strong>
-                <p>{b}</p>
-              </div>
-              <span className={cx("status-chip", i === 5 ? "amber" : "green")}>
-                {i === 5 ? "Pending" : "Demo observation"}
-              </span>
-            </div>
-          ))}
-        </div>
+        <p>{signal?.note ?? "Ingest stored market candles before evaluating this strategy."}</p>
+        <p className="micro-disclaimer">
+          These are deterministic technical rules over historical candles, not predictions. No news or higher-timeframe data is evaluated.
+        </p>
       </div>
     </div>
   );

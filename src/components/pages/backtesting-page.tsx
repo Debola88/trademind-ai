@@ -27,6 +27,7 @@ export function Backtesting({
   const [balance, setBalance] = useState("10000");
   const [spread, setSpread] = useState("0.4");
   const [slippage, setSlippage] = useState("0.2");
+  const [commission, setCommission] = useState("3.5");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,13 +35,16 @@ export function Backtesting({
     const startingBalance = Number(balance);
     const spreadPips = Number(spread);
     const slippagePips = Number(slippage);
+    const commissionPerLotPerSideUsd = Number(commission);
     if (
       !Number.isFinite(startingBalance) ||
       startingBalance <= 0 ||
       !Number.isFinite(spreadPips) ||
       spreadPips < 0 ||
       !Number.isFinite(slippagePips) ||
-      slippagePips < 0
+      slippagePips < 0 ||
+      !Number.isFinite(commissionPerLotPerSideUsd) ||
+      commissionPerLotPerSideUsd < 0
     ) {
       setError("Enter a positive starting balance and valid non-negative trading costs.");
       return;
@@ -112,16 +116,20 @@ export function Backtesting({
         (left, right) =>
           toUtcTimestamp(left.time) - toUtcTimestamp(right.time),
       );
-      const lastCandleTime = orderedCandles.at(-1)?.time;
+      const now = Date.now();
+      const closedCandles = orderedCandles.filter(
+        (candle) => toUtcTimestamp(candle.time) + 60 * 60 * 1000 <= now,
+      );
+      const lastCandleTime = closedCandles.at(-1)?.time;
       if (!lastCandleTime) {
-        throw new Error("The market data provider returned no historical candles.");
+        throw new Error("No completed hourly candles are available for backtesting.");
       }
       const latestTimestamp = toUtcTimestamp(lastCandleTime);
       if (!Number.isFinite(latestTimestamp)) {
         throw new Error("The market data provider returned an invalid timestamp.");
       }
       const cutoff = latestTimestamp - days * 24 * 60 * 60 * 1000;
-      const periodCandles = orderedCandles.filter(
+      const periodCandles = closedCandles.filter(
         (candle) => toUtcTimestamp(candle.time) >= cutoff,
       );
       const firstTimestamp = periodCandles[0]
@@ -142,6 +150,7 @@ export function Backtesting({
         startingBalance,
         spreadPips,
         slippagePips,
+        commissionPerLotPerSideUsd,
         enabledRules: rules,
       });
       setRun(result);
@@ -160,6 +169,10 @@ export function Backtesting({
     ? `${run.totalReturnPct >= 0 ? "+" : ""}${run.totalReturnPct.toFixed(2)}%`
     : "—";
   const tradeRows = run ? [...run.trades].reverse().slice(0, 10) : [];
+  const closedTradeCount =
+    run?.trades.filter((trade) => trade.result !== "Open").length ?? 0;
+  const openTradeCount =
+    run?.trades.filter((trade) => trade.result === "Open").length ?? 0;
 
   return (
     <div className="dashboard-stack">
@@ -197,7 +210,6 @@ export function Backtesting({
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
             >
-              <option value="7D">7 days</option>
               <option value="30D">30 days</option>
               <option value="90D">90 days</option>
             </select>
@@ -234,11 +246,23 @@ export function Backtesting({
               onChange={(event) => setSlippage(event.target.value)}
             />
           </div>
+          <div>
+            <label className="field-label">COMMISSION (USD / LOT / SIDE)</label>
+            <input
+              className="input-control"
+              type="number"
+              min="0"
+              step="0.1"
+              value={commission}
+              onChange={(event) => setCommission(event.target.value)}
+            />
+          </div>
         </div>
         <div className="backtest-actions">
           <span className="muted tiny">
-            <AlertTriangle size={13} /> Risk is fixed at 1% of current equity per
-            trade. Combined spread and round-trip slippage are charged.
+            <AlertTriangle size={13} /> 70% is indicator warm-up only; reported
+            metrics use the final 30% holdout. Costs include spread, two-sided
+            slippage and two-sided commission. Risk is 1% per trade.
           </span>
           <button
             className="button primary-button"
@@ -259,7 +283,7 @@ export function Backtesting({
         <MetricCard
           label="Total return"
           value={formattedReturn}
-          change={run ? `${run.trades.length} trades` : undefined}
+          change={run ? `${closedTradeCount} closed` : undefined}
           icon={TrendingUp}
           foot={run ? `Historical ${run.interval} data` : "Run a backtest to calculate"}
           tone="green"
@@ -268,7 +292,11 @@ export function Backtesting({
           label="Win rate"
           value={run ? `${run.winRatePct.toFixed(1)}%` : "—"}
           icon={Target}
-          foot={run ? `${run.trades.length} completed trades` : "No run yet"}
+          foot={
+            run
+              ? `${closedTradeCount} closed${openTradeCount ? ` · ${openTradeCount} open` : ""}`
+              : "No run yet"
+          }
           tone="blue"
         />
         <MetricCard
@@ -284,7 +312,7 @@ export function Backtesting({
           label="Max drawdown"
           value={run ? `−${run.maxDrawdownPct.toFixed(2)}%` : "—"}
           icon={TrendingDown}
-          foot={run ? "Peak-to-trough equity drawdown" : "No run yet"}
+          foot={run ? "Candle-close peak-to-trough drawdown" : "No run yet"}
           tone="red"
         />
       </div>
@@ -293,11 +321,11 @@ export function Backtesting({
           title="Equity curve"
           subtitle={
             run
-              ? `${run.symbol} · ${run.startTime.slice(0, 16)} to ${run.endTime.slice(0, 16)} · ${run.candleCount} hourly candles · ${run.source}`
+              ? `OUT OF SAMPLE · ${run.outOfSampleStartTime.slice(0, 16)} to ${run.endTime.slice(0, 16)} · ${run.outOfSampleCandleCount} candles (${run.inSampleCandleCount} warm-up excluded) · ${run.source}`
               : "The curve will use the actual results of your next run"
           }
           action={
-            run ? <span className="status-chip green">Historical simulation</span> : undefined
+            run ? <span className="status-chip green">30% holdout · OOS</span> : undefined
           }
         />
         <div className="backtest-chart">
@@ -360,7 +388,7 @@ export function Backtesting({
         <section className="panel">
           <PanelTitle
             title="Recent trades"
-            subtitle={`Starting balance $${run.startingBalance.toFixed(2)} · ending balance $${run.endingBalance.toFixed(2)}`}
+            subtitle={`Starting $${run.startingBalance.toFixed(2)} · realized balance $${run.endingBalance.toFixed(2)} · ending equity $${run.endingEquity.toFixed(2)} · commission $${run.commissionPaidUsd.toFixed(2)} · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side`}
           />
           {tradeRows.length > 0 ? (
             <div className="table-wrap">
@@ -370,9 +398,9 @@ export function Backtesting({
                     <th>Entry time</th>
                     <th>Side</th>
                     <th>Entry</th>
-                    <th>Exit</th>
+                    <th>Exit / mark</th>
                     <th>Outcome</th>
-                    <th className="align-right">Net P&L</th>
+                    <th className="align-right">P&L / unrealized</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -382,9 +410,15 @@ export function Backtesting({
                       <td>{trade.side}</td>
                       <td className="mono">{trade.entry.toFixed(symbol.endsWith("JPY") ? 3 : 5)}</td>
                       <td className="mono">{trade.exit.toFixed(symbol.endsWith("JPY") ? 3 : 5)}</td>
-                      <td>{trade.result} ({trade.netR.toFixed(2)}R)</td>
-                      <td className={cx("align-right mono", trade.pnl >= 0 ? "green" : "red")}>
-                        {money(trade.pnl)}
+                      <td>
+                        {trade.result === "Open"
+                          ? `Open · ${trade.netR.toFixed(2)}R`
+                          : `${trade.result} · ${trade.netR.toFixed(2)}R`}
+                      </td>
+                      <td className={cx("align-right mono", (trade.result === "Open" ? trade.unrealizedPnl : trade.pnl) >= 0 ? "green" : "red")}>
+                        {trade.result === "Open"
+                          ? `Unrealized ${money(trade.unrealizedPnl)}`
+                          : money(trade.pnl)}
                       </td>
                     </tr>
                   ))}

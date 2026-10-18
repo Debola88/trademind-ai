@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History } from "lucide-react";
 import type { BacktestResult } from "@/lib/backtest-engine";
@@ -14,8 +14,9 @@ import { Backtesting } from "@/components/pages/backtesting-page";
 import { PaperTrading } from "@/components/pages/paper-trading-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
-import { cx, formatPrice, getDemoOrderDefaults } from "@/components/pages/shared";
-import type { PageId, Position, Signal } from "@/lib/trademind-types";
+import { cx, formatPrice } from "@/components/pages/shared";
+import { buildTechnicalSignals } from "@/lib/technical-signals";
+import type { MarketCandle, PageId, Position, Signal } from "@/lib/trademind-types";
 
 
 type SavedStrategy = {
@@ -34,7 +35,7 @@ function isSavedStrategy(value: unknown): value is SavedStrategy {
     typeof strategy.pair === "string" &&
     ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(strategy.pair) &&
     Array.isArray(strategy.rules) &&
-    strategy.rules.length === 6 &&
+    strategy.rules.length === 5 &&
     strategy.rules.every((rule) => typeof rule === "boolean")
   );
 }
@@ -46,6 +47,7 @@ function isPositionList(value: unknown): value is Position[] {
       (position) =>
         position &&
         typeof position === "object" &&
+        typeof position.id === "string" &&
         typeof position.pair === "string" &&
         (position.side === "Long" || position.side === "Short") &&
         typeof position.entry === "string" &&
@@ -53,7 +55,30 @@ function isPositionList(value: unknown): value is Position[] {
         typeof position.stop === "string" &&
         typeof position.target === "string" &&
         typeof position.pnl === "number" &&
-        Number.isFinite(position.pnl),
+        Number.isFinite(position.pnl) &&
+        typeof position.sizeLots === "number" &&
+        Number.isFinite(position.sizeLots) &&
+        (position.status === "OPEN" || position.status === "CLOSED") &&
+        typeof position.openedAt === "string" &&
+        (position.closedAt === null || typeof position.closedAt === "string") &&
+        typeof position.journal === "string",
+    )
+  );
+}
+
+function isMarketCandleList(value: unknown): value is MarketCandle[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (candle) =>
+        candle &&
+        typeof candle === "object" &&
+        typeof candle.time === "string" &&
+        [candle.open, candle.high, candle.low, candle.close].every(
+          (price) => typeof price === "number" && Number.isFinite(price) && price > 0,
+        ) &&
+        candle.high >= Math.max(candle.open, candle.close, candle.low) &&
+        candle.low <= Math.min(candle.open, candle.close, candle.high),
     )
   );
 }
@@ -73,10 +98,27 @@ function isBacktestResult(value: unknown): value is BacktestResult {
     typeof result.endTime === "string" &&
     typeof result.candleCount === "number" &&
     Number.isFinite(result.candleCount) &&
+    typeof result.inSampleCandleCount === "number" &&
+    Number.isFinite(result.inSampleCandleCount) &&
+    typeof result.outOfSampleStartTime === "string" &&
+    typeof result.outOfSampleCandleCount === "number" &&
+    Number.isFinite(result.outOfSampleCandleCount) &&
     typeof result.startingBalance === "number" &&
     Number.isFinite(result.startingBalance) &&
     typeof result.endingBalance === "number" &&
     Number.isFinite(result.endingBalance) &&
+    typeof result.endingEquity === "number" &&
+    Number.isFinite(result.endingEquity) &&
+    typeof result.commissionPaidUsd === "number" &&
+    Number.isFinite(result.commissionPaidUsd) &&
+    typeof result.commissionPerLotPerSideUsd === "number" &&
+    Number.isFinite(result.commissionPerLotPerSideUsd) &&
+    typeof result.spreadPips === "number" &&
+    Number.isFinite(result.spreadPips) &&
+    result.spreadPips >= 0 &&
+    typeof result.slippagePips === "number" &&
+    Number.isFinite(result.slippagePips) &&
+    result.slippagePips >= 0 &&
     typeof result.totalReturnPct === "number" &&
     Number.isFinite(result.totalReturnPct) &&
     typeof result.winRatePct === "number" &&
@@ -96,11 +138,17 @@ function isBacktestResult(value: unknown): value is BacktestResult {
         Number.isFinite(trade.entry) &&
         typeof trade.exit === "number" &&
         Number.isFinite(trade.exit) &&
+        typeof trade.lots === "number" &&
+        Number.isFinite(trade.lots) &&
+        typeof trade.commissionUsd === "number" &&
+        Number.isFinite(trade.commissionUsd) &&
         typeof trade.netR === "number" &&
         Number.isFinite(trade.netR) &&
         typeof trade.pnl === "number" &&
         Number.isFinite(trade.pnl) &&
-        ["Target", "Stop", "End of data"].includes(trade.result),
+        typeof trade.unrealizedPnl === "number" &&
+        Number.isFinite(trade.unrealizedPnl) &&
+        ["Target", "Stop", "Open"].includes(trade.result),
     ) &&
     Array.isArray(result.equityCurve) &&
     result.equityCurve.every(
@@ -129,7 +177,7 @@ const navGroups = [
         label: "Market Analysis",
         icon: CandlestickChart,
       },
-      { id: "ai-signals" as const, label: "AI Signals", icon: BrainCircuit },
+      { id: "ai-signals" as const,       label: "Technical Signals", icon: BrainCircuit },
     ],
   },
   {
@@ -155,106 +203,32 @@ const navGroups = [
   },
 ];
 
-const initialSignals: Signal[] = [
-  {
-    pair: "EUR/USD",
-    direction: "BUY",
-    probability: 72,
-    timeframe: "1H",
-    passed: 4,
-    total: 5,
-    rr: "1:2.0",
-    regime: "Trending",
-    note: "Bullish higher-timeframe structure with positive momentum. Price is approaching a resistance area; confirmation is still required.",
-    time: "2 min ago",
-  },
-  {
-    pair: "GBP/USD",
-    direction: "WAIT",
-    probability: 58,
-    timeframe: "15m",
-    passed: 2,
-    total: 5,
-    rr: "—",
-    regime: "Ranging",
-    note: "Mixed short-term momentum. Wait for a confirmed break from the current range.",
-    time: "8 min ago",
-  },
-  {
-    pair: "USD/JPY",
-    direction: "SELL",
-    probability: 67,
-    timeframe: "4H",
-    passed: 3,
-    total: 5,
-    rr: "1:2.2",
-    regime: "Trending",
-    note: "Bearish momentum is building, but the entry condition has not fully confirmed.",
-    time: "14 min ago",
-  },
-  {
-    pair: "AUD/USD",
-    direction: "WAIT",
-    probability: 54,
-    timeframe: "1H",
-    passed: 2,
-    total: 5,
-    rr: "—",
-    regime: "Volatile",
-    note: "Volatility is elevated. Avoid forcing an entry until price structure becomes clearer.",
-    time: "21 min ago",
-  },
-];
-
-const initialPositions: Position[] = [
-  {
-    pair: "EUR/USD",
-    side: "Long",
-    entry: "1.08380",
-    current: "1.08426",
-    stop: "1.08150",
-    target: "1.08840",
-    pnl: 46.2,
-  },
-  {
-    pair: "GBP/USD",
-    side: "Short",
-    entry: "1.27140",
-    current: "1.27082",
-    stop: "1.27400",
-    target: "1.26620",
-    pnl: 78.3,
-  },
-];
-
 export default function TradeMindApp() {
   const [page, setPage] = useState<PageId>("overview");
   const [mobileNav, setMobileNav] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [timeframe, setTimeframe] = useState("1H");
   const [pair, setPair] = useState("EUR/USD");
-  const [signals, setSignals] = useState(initialSignals);
+  const [signals, setSignals] = useState<Signal[]>([]);
+  const [signalsLoading, setSignalsLoading] = useState(true);
+  const [signalsError, setSignalsError] = useState<string | null>(null);
   const [signalFilter, setSignalFilter] = useState("ALL");
   const [selectedSignal, setSelectedSignal] = useState<Signal | null>(null);
-  const [positions, setPositions, positionsStorageError] =
-    useLocalStorageState<Position[]>(
-      "trademind.paper-positions.v1",
-      initialPositions,
-      isPositionList,
-    );
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [paperTradesError, setPaperTradesError] = useState<string | null>(null);
   const [savedStrategy, setSavedStrategy, strategyStorageError] =
     useLocalStorageState<SavedStrategy>(
-      "trademind.strategy.v1",
+      "trademind.strategy.v2",
       {
         name: "London Momentum Pullback",
         pair: "EUR/USD",
-        rules: [true, true, true, false, true, true],
+        rules: [true, true, true, false, true],
       },
       isSavedStrategy,
     );
   const [backtestRun, setBacktestRun, backtestStorageError] =
     useLocalStorageState<BacktestResult | null>(
-      "trademind.latest-backtest.v1",
+      "trademind.latest-backtest.v4",
       null,
       isOptionalBacktestResult,
     );
@@ -263,12 +237,11 @@ export default function TradeMindApp() {
   const [tradeSide, setTradeSide] = useState<"BUY" | "SELL">("BUY");
   const [tradePair, setTradePair] = useState("EUR/USD");
   const [tradeSize, setTradeSize] = useState("0.10");
-  const [tradeEntry, setTradeEntry] = useState("1.08426");
-  const [tradeStop, setTradeStop] = useState("1.08150");
-  const [tradeTarget, setTradeTarget] = useState("1.08840");
+  const [tradeEntry, setTradeEntry] = useState("");
+  const [tradeStop, setTradeStop] = useState("");
+  const [tradeTarget, setTradeTarget] = useState("");
   const [notice, setNotice] = useState("");
-  const persistenceError =
-    positionsStorageError ?? strategyStorageError ?? backtestStorageError;
+  const persistenceError = strategyStorageError ?? backtestStorageError;
 
   const filteredSignals = useMemo(
     () =>
@@ -280,10 +253,85 @@ export default function TradeMindApp() {
     [signals, signalFilter, search],
   );
 
+  useEffect(() => {
+    let active = true;
+    async function refreshSignals() {
+      const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+      const candleSets: Record<string, MarketCandle[]> = {};
+      const errors: string[] = [];
+      await Promise.all(pairs.map(async (symbol) => {
+        try {
+          const response = await fetch(
+            `/api/market?${new URLSearchParams({ symbol, timeframe: "1H" })}`,
+            { cache: "no-store" },
+          );
+          const payload: unknown = await response.json();
+          if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+            const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+              ? payload.error
+              : `Unable to load ${symbol} candles.`;
+            throw new Error(message);
+          }
+          candleSets[symbol] = payload.candles;
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message : `Unable to load ${symbol} candles.`);
+        }
+      }));
+      if (active) {
+        setSignals(buildTechnicalSignals(candleSets, savedStrategy.rules));
+        setSignalsError(Object.keys(candleSets).length === 0 ? errors.join(" ") : null);
+        setSignalsLoading(false);
+      }
+    }
+    void refreshSignals();
+    const interval = window.setInterval(() => void refreshSignals(), 15 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [savedStrategy.rules]);
+
+  useEffect(() => {
+    let active = true;
+    async function refreshPaperTrades() {
+      try {
+        const response = await fetch("/api/paper-trades", { cache: "no-store" });
+        const payload: unknown = await response.json();
+        if (
+          !response.ok ||
+          !payload ||
+          typeof payload !== "object" ||
+          !("trades" in payload) ||
+          !isPositionList(payload.trades)
+        ) {
+          const message =
+            payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+              ? payload.error
+              : "Paper-trade storage returned an invalid response.";
+          throw new Error(message);
+        }
+        if (active) {
+          setPositions(payload.trades);
+          setPaperTradesError(null);
+        }
+      } catch (error) {
+        if (active) {
+          setPaperTradesError(error instanceof Error ? error.message : "Paper-trade storage is unavailable.");
+        }
+      }
+    }
+    void refreshPaperTrades();
+    const interval = window.setInterval(() => void refreshPaperTrades(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, []);
+
   const pageTitle: Record<PageId, string> = {
     overview: "Overview",
     "market-analysis": "Market Analysis",
-    "ai-signals": "AI Signals",
+    "ai-signals": "Technical Signals",
     "strategy-builder": "Strategy Builder",
     backtesting: "Backtesting",
     "paper-trading": "Paper Trading",
@@ -309,21 +357,20 @@ export default function TradeMindApp() {
       return;
     }
 
-    const defaults = getDemoOrderDefaults(signal.pair, signal.direction);
     setSelectedSignal(null);
     setTradePair(signal.pair);
     setTradeSide(signal.direction);
-    setTradeEntry(defaults.entry);
-    setTradeStop(defaults.stop);
-    setTradeTarget(defaults.target);
+    setTradeEntry(formatPrice(signal.pair, signal.entry));
+    setTradeStop(formatPrice(signal.pair, signal.stop));
+    setTradeTarget(formatPrice(signal.pair, signal.target));
     go("paper-trading");
     notify(
       signal.pair +
-        " candidate loaded with illustrative order levels. No live quote was requested.",
+        " candidate loaded with levels calculated from the latest stored candle.",
     );
   }
 
-  function placePaperTrade() {
+  async function placePaperTrade() {
     const entry = Number(tradeEntry);
     const stop = Number(tradeStop);
     const target = Number(tradeTarget);
@@ -351,25 +398,50 @@ export default function TradeMindApp() {
       return;
     }
 
-    setPositions((current) => [
-      {
-        pair: tradePair,
-        side: tradeSide === "BUY" ? "Long" : "Short",
-        entry: formatPrice(tradePair, entry),
-        current: formatPrice(tradePair, entry),
-        stop: formatPrice(tradePair, stop),
-        target: formatPrice(tradePair, target),
-        pnl: 0,
-      },
-      ...current,
-    ]);
-    notify(
-      "Simulated " +
-        tradeSide +
-        " order created for " +
-        tradePair +
-        ". No real order was sent.",
-    );
+    try {
+      const response = await fetch("/api/paper-trades", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symbol: tradePair,
+          side: tradeSide === "BUY" ? "Long" : "Short",
+          sizeLots: size,
+          entry,
+          stop,
+          target,
+        }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !payload || typeof payload !== "object" || !("trades" in payload) || !isPositionList(payload.trades)) {
+        throw new Error(payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string" ? payload.error : "Paper trade could not be saved.");
+      }
+      setPositions(payload.trades);
+      notify(`Paper trade saved for ${tradePair}. No real order was sent.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Paper trade could not be saved.");
+    }
+  }
+
+  async function updatePaperTrade(
+    id: string,
+    action: "close" | "journal",
+    journal?: string,
+  ) {
+    try {
+      const response = await fetch("/api/paper-trades", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action, ...(journal === undefined ? {} : { journal }) }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !payload || typeof payload !== "object" || !("trades" in payload) || !isPositionList(payload.trades)) {
+        throw new Error(payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string" ? payload.error : "Paper trade could not be updated.");
+      }
+      setPositions(payload.trades);
+      notify(action === "close" ? "Paper trade closed or settled against the latest completed stored candle." : "Journal entry saved.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Paper trade could not be updated.");
+    }
   }
 
   return (
@@ -445,7 +517,7 @@ export default function TradeMindApp() {
               </div>
               <div className="feed-line">
                 <span>Data source</span>
-                <strong>Illustrative demo</strong>
+                <strong>Stored market candles</strong>
               </div>
               <div className="feed-line">
                 <span>Connection</span>
@@ -493,7 +565,7 @@ export default function TradeMindApp() {
           <div className="topbar-actions">
             <div className="market-open">
               <span className="status-dot" />
-              <span>DEMO SESSION</span>
+              <span>PAPER SESSION</span>
             </div>
             <div className="topbar-divider" />
             <button
@@ -539,13 +611,11 @@ export default function TradeMindApp() {
             </div>
             <div className="heading-actions">
               <span className="demo-pill">
-                <span className="status-dot" /> SIMULATED DATA
+                <span className="status-dot" /> PAPER SIMULATION
               </span>
               <button
                 className="button secondary-button"
-                onClick={() =>
-                  notify("Dashboard data refreshed from local demo fixtures.")
-                }
+                onClick={() => window.location.reload()}
               >
                 <RotateCcw size={14} /> Refresh
               </button>
@@ -569,6 +639,12 @@ export default function TradeMindApp() {
               <p>{persistenceError}</p>
             </div>
           )}
+          {paperTradesError && (
+            <div role="alert" className="notice-box">
+              <AlertTriangle size={17} />
+              <p>{paperTradesError}</p>
+            </div>
+          )}
           {page === "overview" && (
             <Dashboard
               go={go}
@@ -578,9 +654,8 @@ export default function TradeMindApp() {
               setPair={setPair}
               signals={signals}
               setSelectedSignal={setSelectedSignal}
-              positions={positions}
-              period={period}
-              setPeriod={setPeriod}
+              positions={positions.filter((position) => position.status === "OPEN")}
+              backtestRun={backtestRun}
             />
           )}
           {page === "market-analysis" && (
@@ -589,7 +664,7 @@ export default function TradeMindApp() {
               setPair={setPair}
               timeframe={timeframe}
               setTimeframe={setTimeframe}
-              notify={notify}
+              signal={signals.find((item) => item.pair === pair)}
             />
           )}
           {page === "ai-signals" && (
@@ -600,6 +675,8 @@ export default function TradeMindApp() {
               search={search}
               setSearch={setSearch}
               onSelect={setSelectedSignal}
+              loading={signalsLoading}
+              error={signalsError}
             />
           )}
           {page === "strategy-builder" && (
@@ -639,7 +716,7 @@ export default function TradeMindApp() {
           )}
           {page === "paper-trading" && (
             <PaperTrading
-              positions={positions}
+              positions={positions.filter((position) => position.status === "OPEN")}
               side={tradeSide}
               setSide={setTradeSide}
               pair={tradePair}
@@ -653,11 +730,17 @@ export default function TradeMindApp() {
               target={tradeTarget}
               setTarget={setTradeTarget}
               onPlace={placePaperTrade}
-              notify={notify}
+              onClose={(id) => void updatePaperTrade(id, "close")}
+              onJournal={(id, journal) => void updatePaperTrade(id, "journal", journal)}
             />
           )}
-          {page === "trade-history" && <TradeHistory positions={positions} />}
-          {page === "settings" && <SettingsPage notify={notify} />}
+          {page === "trade-history" && (
+            <TradeHistory
+              positions={positions}
+              onJournal={(id, journal) => void updatePaperTrade(id, "journal", journal)}
+            />
+          )}
+          {page === "settings" && <SettingsPage />}
         </main>
         <footer className="app-footer">
           <span>
@@ -748,11 +831,11 @@ function SignalModal({
         </div>
         <div className="modal-prob">
           <div>
-            <span>MODEL PROBABILITY ESTIMATE</span>
-            <strong>{signal.probability}%</strong>
+          <span>REAL CANDLE INDICATORS · RSI (14)</span>
+          <strong>{signal.rsi14.toFixed(1)}</strong>
           </div>
           <div className="modal-progress">
-            <span style={{ width: `${signal.probability}%` }} />
+          <span style={{ width: `${Math.min(signal.rsi14, 100)}%` }} />
           </div>
         </div>
         <p className="modal-note">{signal.note}</p>
@@ -762,22 +845,19 @@ function SignalModal({
             <strong>{signal.regime}</strong>
           </div>
           <div>
-            <span>Strategy rules</span>
-            <strong>
-              {signal.passed} / {signal.total} passed
-            </strong>
+            <span>EMA20 / EMA50</span>
+            <strong>{signal.ema20.toFixed(5)} / {signal.ema50.toFixed(5)}</strong>
           </div>
           <div>
-            <span>Illustrative R:R</span>
-            <strong>{signal.rr}</strong>
+            <span>Price / ATR (14)</span>
+            <strong>{signal.price.toFixed(5)} / {signal.atr14.toFixed(5)}</strong>
           </div>
         </div>
         <div className="notice-box">
           <AlertTriangle size={17} />
           <p>
-            This is a sample signal, not live advice. Model estimates are not
-            verified win probabilities. Review all risk conditions before
-            trading.
+            This rule-based candidate is computed from historical candles, not a
+            forecast or verified probability. Review risk and data freshness.
           </p>
         </div>
         <div className="modal-actions">

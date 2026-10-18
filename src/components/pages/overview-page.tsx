@@ -2,9 +2,9 @@
 
 import { Activity, ChevronRight, CircleHelp, Clock3, SlidersHorizontal, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, demoMarketData, demoPairDetails, equityData } from "./shared";
+import { MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, pairDetails, money } from "./shared";
 import type { PageId, Signal, Position } from "@/lib/trademind-types";
-import type { CSSProperties } from "react";
+import type { BacktestResult } from "@/lib/backtest-engine";
 
 export function Dashboard({
   go,
@@ -15,8 +15,7 @@ export function Dashboard({
   signals,
   setSelectedSignal,
   positions,
-  period,
-  setPeriod,
+  backtestRun,
 }: {
   go: (p: PageId) => void;
   timeframe: string;
@@ -26,45 +25,42 @@ export function Dashboard({
   signals: Signal[];
   setSelectedSignal: (v: Signal) => void;
   positions: Position[];
-  period: string;
-  setPeriod: (v: string) => void;
+  backtestRun: BacktestResult | null;
 }) {
-  const market = demoMarketData[pair] ?? demoMarketData["EUR/USD"];
   const marketSignal = signals.find((signal) => signal.pair === pair);
+  const actionableSignals = signals.filter((signal) => signal.direction !== "WAIT").length;
+  const openPnl = positions.reduce((total, position) => total + position.pnl, 0);
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid">
         <MetricCard
-          label="Paper balance"
-          value="$10,000.00"
-          change="0.0%"
+          label="Open paper positions"
+          value={String(positions.length).padStart(2, "0")}
+          change="Paper only"
           icon={Wallet}
-          foot="Starting simulated balance"
+          foot="Persisted simulated positions"
           tone="blue"
         />
         <MetricCard
-          label="Today's simulated P&L"
-          value="+$124.50"
-          change="+1.24%"
-          icon={TrendingUp}
-          foot="Illustrative daily result"
-          tone="green"
-        />
-        <MetricCard
-          label="Open positions"
-          value={String(positions.length).padStart(2, "0")}
-          change="Paper only"
+          label="Open paper P&L"
+          value={money(openPnl)}
           icon={Activity}
-          foot="No live broker connection"
-          tone="purple"
+          foot="Marked from stored hourly candles"
+          tone={openPnl < 0 ? "red" : "green"}
         />
         <MetricCard
-          label="Strategy win rate"
-          value="64.8%"
-          change="54 demo trades"
+          label="Rule-based candidates"
+          value={String(actionableSignals).padStart(2, "0")}
           icon={Target}
-          foot="Illustrative backtest metric"
+          foot="Calculated from stored candles"
           tone="cyan"
+        />
+        <MetricCard
+          label="Latest OOS return"
+          value={backtestRun ? `${backtestRun.totalReturnPct >= 0 ? "+" : ""}${backtestRun.totalReturnPct.toFixed(2)}%` : "—"}
+          icon={backtestRun && backtestRun.totalReturnPct < 0 ? TrendingDown : TrendingUp}
+          foot={backtestRun ? `${backtestRun.symbol} · ${backtestRun.outOfSampleCandleCount} holdout candles` : "Run an out-of-sample backtest"}
+          tone={backtestRun && backtestRun.totalReturnPct < 0 ? "red" : "purple"}
         />
       </div>
       <div className="dashboard-main-grid">
@@ -72,7 +68,7 @@ export function Dashboard({
           <div className="chart-panel-head">
             <div className="pair-title">
               <div className="pair-icon">
-                {demoPairDetails[pair]?.symbol ?? "¤"}
+                {pairDetails[pair]?.symbol ?? "¤"}
               </div>
               <div>
                 <div className="pair-select-row">
@@ -86,17 +82,17 @@ export function Dashboard({
                     <option>USD/JPY</option>
                     <option>AUD/USD</option>
                   </select>
-                  <span className="market-tag">SPOT FX</span>
+                  <span className="market-tag">STORED FX</span>
                 </div>
                 <span className="muted small">
-                  {demoPairDetails[pair]?.label ?? pair} · illustrative quote
+                  {pairDetails[pair]?.label ?? pair} · stored candle data
                 </span>
               </div>
             </div>
             <div className="quote">
-              <strong>{market.current}</strong>
+              <strong>{marketSignal?.price.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "—"}</strong>
               <span className="muted small">
-                <CircleHelp size={13} /> Demo quote
+                <CircleHelp size={13} /> Latest closed hourly candle
               </span>
             </div>
           </div>
@@ -134,26 +130,26 @@ export function Dashboard({
               <i className="legend-dot red" /> Bearish candle
             </span>
             <span>
-              <i className="legend-dot cyan" /> AI candidate zone
+              <i className="legend-dot cyan" /> Rule-based candidate zone
             </span>
             <span className="chart-note">
-              <CircleHelp size={13} /> Demo chart · not live pricing
+              <CircleHelp size={13} /> Stored historical candles · not live pricing
             </span>
           </div>
         </section>
         <section className="panel intelligence-panel">
           <PanelTitle
-            title="AI market intelligence"
-            subtitle={`${pair} · Illustrative model interpretation`}
+            title="Rule-based market evidence"
+            subtitle={`${pair} · Stored hourly candles`}
             action={
               <span className="live-indicator">
-                <span className="status-dot" /> DEMO
+                <span className="status-dot" /> HISTORICAL
               </span>
             }
           />
           <div className="bias-row">
             <div>
-              <span className="label-muted">CURRENT BIAS</span>
+              <span className="label-muted">LATEST CLOSED-CANDLE BIAS</span>
               <div className="bias-value">
                 {marketSignal?.direction === "SELL" ? (
                   <>
@@ -170,22 +166,7 @@ export function Dashboard({
                 )}
               </div>
             </div>
-            <div
-              className="probability-ring"
-              style={
-                {
-                  "--progress": `${marketSignal?.probability ?? 0}%`,
-                } as CSSProperties
-              }
-            >
-              <div>
-                <strong>
-                  {marketSignal?.probability ?? "—"}
-                  <span>%</span>
-                </strong>
-                <small>MODEL EST.</small>
-              </div>
-            </div>
+            <div className="probability-ring"><div><strong>{marketSignal?.rsi14.toFixed(0) ?? "—"}</strong><small>RSI (14)</small></div></div>
           </div>
           <div className="intelligence-facts">
             <div>
@@ -212,7 +193,7 @@ export function Dashboard({
             </div>
             <div>
               <span>Volatility</span>
-              <strong>Not calculated</strong>
+              <strong>{marketSignal?.atr14.toFixed(5) ?? "—"} ATR</strong>
             </div>
             <div>
               <span>News risk</span>
@@ -221,11 +202,11 @@ export function Dashboard({
           </div>
           <div className="ai-explanation">
             <div className="ai-explanation-title">
-              <Sparkles size={14} /> MODEL SUMMARY
+              <Sparkles size={14} /> RULE SUMMARY
             </div>
             <p>
               {marketSignal?.note ??
-                "No illustrative signal is configured for this pair."}
+                "No stored candle signal is available for this pair."}
             </p>
           </div>
           <div className="strategy-alignment">
@@ -245,8 +226,8 @@ export function Dashboard({
               />
             </div>
             <span className="muted tiny">
-              Illustrative rule counts only; live rule evaluation is not
-              connected.
+              Current-candle strategy checks; historical evidence is not a
+              forecast.
             </span>
           </div>
           <button
@@ -256,15 +237,15 @@ export function Dashboard({
             View full analysis <ChevronRight size={15} />
           </button>
           <p className="micro-disclaimer">
-            Experimental model estimate. Not a verified probability of profit.
+            Technical indicators are not predictions or verified probabilities.
           </p>
         </section>
       </div>
       <div className="lower-grid">
         <section className="panel signal-panel">
           <PanelTitle
-            title="Recent AI signals"
-            subtitle="Candidate setups awaiting review"
+            title="Recent technical signals"
+            subtitle="Rule evidence calculated from real stored candles"
             action={
               <button className="text-button" onClick={() => go("ai-signals")}>
                 View all <ChevronRight size={14} />
@@ -284,31 +265,21 @@ export function Dashboard({
         <section className="panel performance-panel">
           <PanelTitle
             title="Strategy performance"
-            subtitle="Illustrative equity curve"
-            action={
-              <div className="segmented compact">
-                {["7D", "30D", "90D"].map((v) => (
-                  <button
-                    className={period === v ? "selected" : ""}
-                    onClick={() => setPeriod(v)}
-                    key={v}
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
-            }
+            subtitle={backtestRun ? `${backtestRun.symbol} · out-of-sample historical results` : "Run a backtest to display measured results"}
           />
-          <div className="performance-summary">
-            <strong>+$264.00</strong>
-            <span className="positive">
-              <TrendingUp size={13} /> +2.64%
-            </span>
-            <small>Simulated return · {period}</small>
-          </div>
-          <div className="equity-chart">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={equityData}>
+          {backtestRun ? (
+            <>
+              <div className="performance-summary">
+                <strong>{money(backtestRun.endingEquity - backtestRun.startingBalance)}</strong>
+                <span className={backtestRun.totalReturnPct < 0 ? "red" : "positive"}>
+                  {backtestRun.totalReturnPct < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />}
+                  {backtestRun.totalReturnPct >= 0 ? "+" : ""}{backtestRun.totalReturnPct.toFixed(2)}%
+                </span>
+                <small>Out-of-sample · {backtestRun.symbol} · {backtestRun.interval}</small>
+              </div>
+              <div className="equity-chart">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={backtestRun.equityCurve}>
                 <defs>
                   <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#36d6b0" stopOpacity={0.22} />
@@ -321,10 +292,11 @@ export function Dashboard({
                   vertical={false}
                 />
                 <XAxis
-                  dataKey="day"
+                  dataKey="time"
                   tick={{ fill: "#8292a8", fontSize: 10 }}
                   tickLine={false}
                   axisLine={false}
+                  tickFormatter={(time: string) => time.slice(5, 10)}
                 />
                 <YAxis domain={["dataMin - 30", "dataMax + 30"]} hide />
                 <Tooltip
@@ -335,7 +307,7 @@ export function Dashboard({
                     color: "#e7effb",
                     fontSize: 12,
                   }}
-                  formatter={(v) => [`$${Number(v).toFixed(2)}`, "Balance"]}
+                  formatter={(value) => [`$${Number(value).toFixed(2)}`, "Equity"]}
                 />
                 <Area
                   type="monotone"
@@ -344,23 +316,31 @@ export function Dashboard({
                   strokeWidth={2}
                   fill="url(#equityFill)"
                 />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="performance-stats">
-            <div>
-              <span>Profit factor</span>
-              <strong>1.84</strong>
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="performance-stats">
+                <div>
+                  <span>Profit factor</span>
+                  <strong>{backtestRun.profitFactor === null ? "∞" : backtestRun.profitFactor.toFixed(2)}</strong>
+                </div>
+                <div>
+                  <span>Max drawdown</span>
+                  <strong className="red">−{backtestRun.maxDrawdownPct.toFixed(2)}%</strong>
+                </div>
+                <div>
+                  <span>Trades</span>
+                  <strong>{backtestRun.trades.length}</strong>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="empty-state">
+              <Target size={24} />
+              <strong>No out-of-sample results</strong>
+              <span>Run a historical backtest to populate this panel with measured results.</span>
             </div>
-            <div>
-              <span>Max drawdown</span>
-              <strong className="red">−3.2%</strong>
-            </div>
-            <div>
-              <span>Trades</span>
-              <strong>54</strong>
-            </div>
-          </div>
+          )}
         </section>
       </div>
       <section className="panel positions-panel">

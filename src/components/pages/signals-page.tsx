@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ChevronRight, Clock3, Filter, Search, ShieldCheck, TrendingDown } from "lucide-react";
+import { Activity, ChevronRight, Clock3, Database, Filter, Search, ShieldCheck, TrendingDown } from "lucide-react";
 import { MetricCard, PanelTitle, cx } from "./shared";
 import type { Signal } from "@/lib/trademind-types";
 
@@ -11,6 +11,8 @@ export function SignalsPage({
   search,
   setSearch,
   onSelect,
+  loading,
+  error,
 }: {
   signals: Signal[];
   filter: string;
@@ -18,43 +20,45 @@ export function SignalsPage({
   search: string;
   setSearch: (v: string) => void;
   onSelect: (v: Signal) => void;
+  loading: boolean;
+  error: string | null;
 }) {
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid compact-metrics">
         <MetricCard
-          label="Candidates today"
-          value="08"
+          label="Pairs analysed"
+          value={String(signals.length).padStart(2, "0")}
           icon={Activity}
-          foot="Illustrative signal feed"
+          foot="With sufficient stored hourly history"
           tone="blue"
         />
         <MetricCard
           label="Awaiting confirmation"
-          value="03"
+          value={String(signals.filter((signal) => signal.direction === "WAIT").length).padStart(2, "0")}
           icon={Clock3}
-          foot="Not yet eligible"
+          foot="Rules not fully satisfied"
           tone="amber"
         />
         <MetricCard
-          label="Strategy-qualified"
-          value="02"
+          label="Actionable candidates"
+          value={String(signals.filter((signal) => signal.direction !== "WAIT").length).padStart(2, "0")}
           icon={ShieldCheck}
-          foot="Demo rule evaluation"
+          foot="All configured rules pass"
           tone="green"
         />
         <MetricCard
-          label="Rejected setups"
-          value="04"
-          icon={TrendingDown}
-          foot="Filtered by rules"
+          label="Hourly candles used"
+          value={signals.reduce((total, signal) => total + signal.candleCount, 0).toLocaleString()}
+          icon={Database}
+          foot="Across pairs with sufficient stored history"
           tone="purple"
         />
       </div>
       <section className="panel">
         <PanelTitle
           title="Signal candidates"
-          subtitle="Review evidence before accepting any simulated setup"
+          subtitle="Rule-based technical evidence from stored hourly candles; no model probabilities"
         />
         <div className="filters-row">
           <div className="search-field">
@@ -100,7 +104,7 @@ export function SignalsPage({
                 >
                   {s.direction} CANDIDATE
                 </span>
-                <span className="muted tiny">{s.time}</span>
+                <span className="muted tiny">{new Date(s.time).toLocaleString()}</span>
               </div>
               <div className="signal-card-pair">
                 {s.pair}
@@ -108,11 +112,11 @@ export function SignalsPage({
               </div>
               <div className="signal-prob-row">
                 <div>
-                  <strong>{s.probability}%</strong>
-                  <small>Model estimate</small>
+                  <strong>{s.rsi14.toFixed(1)}</strong>
+                  <small>RSI (14)</small>
                 </div>
                 <div className="mini-progress">
-                  <span style={{ width: `${s.probability}%` }} />
+                  <span style={{ width: `${Math.min(s.rsi14, 100)}%` }} />
                 </div>
               </div>
               <div className="signal-card-facts">
@@ -120,7 +124,7 @@ export function SignalsPage({
                 <span>
                   {s.passed}/{s.total} rules passed
                 </span>
-                <span>R:R {s.rr}</span>
+                <span>EMA20 {s.ema20.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</span>
               </div>
               <div className="signal-card-footer">
                 Review signal <ChevronRight size={14} />
@@ -128,18 +132,20 @@ export function SignalsPage({
             </button>
           ))}
         </div>
-        {signals.length === 0 && (
+        {loading && <div className="empty-state"><Activity size={24} /><strong>Loading stored candle data</strong><span>Calculating technical indicators.</span></div>}
+        {!loading && error && (
+          <div role="alert" className="notice-box"><TrendingDown size={17} /><p>{error}</p></div>
+        )}
+        {!loading && !error && signals.length === 0 && (
           <div className="empty-state">
             <Search size={24} />
-            <strong>No matching signals</strong>
-            <span>Change the filters or clear your search.</span>
+            <strong>No stored candles available</strong>
+            <span>Load at least 51 hourly candles per pair to calculate rule evidence.</span>
           </div>
         )}
       </section>
       <p className="micro-disclaimer">
-        Model estimates are experimental demo values, not verified probabilities
-        of a profitable trade. Signal quality can change and losses are
-        possible.
+        Technical indicators describe historical prices. They are not predictions or verified probabilities.
       </p>
     </div>
   );

@@ -11,9 +11,12 @@ export type BacktestTrade = {
   side: "Long" | "Short";
   entry: number;
   exit: number;
+  lots: number;
+  commissionUsd: number;
   netR: number;
   pnl: number;
-  result: "Target" | "Stop" | "End of data";
+  unrealizedPnl: number;
+  result: "Target" | "Stop" | "Open";
 };
 
 export type BacktestResult = {
@@ -24,8 +27,16 @@ export type BacktestResult = {
   startTime: string;
   endTime: string;
   candleCount: number;
+  inSampleCandleCount: number;
+  outOfSampleStartTime: string;
+  outOfSampleCandleCount: number;
   startingBalance: number;
   endingBalance: number;
+  endingEquity: number;
+  commissionPaidUsd: number;
+  commissionPerLotPerSideUsd: number;
+  spreadPips: number;
+  slippagePips: number;
   totalReturnPct: number;
   winRatePct: number;
   profitFactor: number | null;
@@ -42,6 +53,7 @@ export type BacktestOptions = {
   startingBalance: number;
   spreadPips: number;
   slippagePips: number;
+  commissionPerLotPerSideUsd: number;
   enabledRules: boolean[];
 };
 
@@ -104,6 +116,7 @@ export function runLondonMomentumPullback(
     startingBalance,
     spreadPips,
     slippagePips,
+    commissionPerLotPerSideUsd,
     enabledRules,
     requestedDays,
   } = options;
@@ -120,13 +133,16 @@ export function runLondonMomentumPullback(
     !Number.isFinite(spreadPips) ||
     spreadPips < 0 ||
     !Number.isFinite(slippagePips) ||
-    slippagePips < 0
+    slippagePips < 0 ||
+    !Number.isFinite(commissionPerLotPerSideUsd) ||
+    commissionPerLotPerSideUsd < 0
   ) {
     throw new Error("Balance, spread, or slippage assumptions are invalid.");
   }
-  if (candles.length < 60) {
+  const testStartIndex = Math.floor(candles.length * 0.7);
+  if (testStartIndex < 50 || candles.length - testStartIndex < 60) {
     throw new Error(
-      `At least 60 hourly candles are required; received ${candles.length}.`,
+      `At least 200 hourly candles are required for a 70/30 in-sample/out-of-sample split; received ${candles.length}.`,
     );
   }
   if (
@@ -149,11 +165,13 @@ export function runLondonMomentumPullback(
   const pip = pipSize(symbol);
   const transactionCostPips = spreadPips + slippagePips * 2;
   const trades: BacktestTrade[] = [];
-  const equityCurve = [{ time: candles[0].time, value: startingBalance }];
+  const equityCurve = [
+    { time: candles[testStartIndex].time, value: startingBalance },
+  ];
   let balance = startingBalance;
   let peak = startingBalance;
   let maxDrawdownPct = 0;
-  const firstEntryIndex = 50;
+  const firstEntryIndex = testStartIndex;
   const enabled = (index: number) => enabledRules[index] ?? true;
 
   for (let signalIndex = firstEntryIndex; signalIndex < candles.length - 1; ) {
@@ -225,14 +243,24 @@ export function runLondonMomentumPullback(
     }
 
     const riskPips = riskDistance / pip;
-    const rewardMultiple = enabled(5) ? 2 : 1.5;
     const target =
       side === "Long"
-        ? entry + riskDistance * rewardMultiple
-        : entry - riskDistance * rewardMultiple;
+        ? entry + riskDistance * 2
+        : entry - riskDistance * 2;
+    const pipValueUsdPerLot = symbol.endsWith("JPY")
+      ? (100_000 * pip) / entry
+      : 100_000 * pip;
+    const positionRisk = balance * 0.01;
+    const lots = positionRisk / (riskPips * pipValueUsdPerLot);
+    const commissionUsd = commissionPerLotPerSideUsd * 2 * lots;
+    const netRAt = (price: number) =>
+      ((side === "Long" ? price - entry : entry - price) / pip -
+        transactionCostPips -
+        commissionUsd / (lots * pipValueUsdPerLot)) /
+      riskPips;
     let exitIndex = entryIndex;
     let exit = candles[entryIndex].close;
-    let result: BacktestTrade["result"] = "End of data";
+    let result: BacktestTrade["result"] = "Open";
 
     for (let i = entryIndex; i < candles.length; i += 1) {
       const candle = candles[i];
@@ -249,66 +277,95 @@ export function runLondonMomentumPullback(
         exit = stopGapped ? candle.open : stop;
         exitIndex = i;
         result = "Stop";
-        break;
-      }
-      if (targetTouched) {
-        exit = target;
+      } else if (targetTouched) {
+        exit = targetGapped ? candle.open : target;
         exitIndex = i;
         result = "Target";
-        break;
+      } else {
+        exit = candle.close;
+        exitIndex = i;
       }
-      exit = candle.close;
-      exitIndex = i;
+
+      const markedEquity = balance + positionRisk * netRAt(exit);
+      equityCurve.push({ time: candle.time, value: markedEquity });
+      peak = Math.max(peak, markedEquity);
+      maxDrawdownPct = Math.max(
+        maxDrawdownPct,
+        ((peak - markedEquity) / peak) * 100,
+      );
+      if (result !== "Open") break;
     }
 
-    const grossR =
-      ((side === "Long" ? exit - entry : entry - exit) / pip -
-        transactionCostPips) /
-      riskPips;
-    const pnl = balance * 0.01 * grossR;
+    const netR = netRAt(exit);
+    const pnl = result === "Open" ? 0 : positionRisk * netR;
+    const unrealizedPnl =
+      result === "Open" ? positionRisk * netR : 0;
     balance += pnl;
     trades.push({
       time: candles[entryIndex].time,
       side,
       entry,
       exit,
-      netR: grossR,
+      lots,
+      commissionUsd,
+      netR,
       pnl,
+      unrealizedPnl,
       result,
     });
-    equityCurve.push({ time: candles[exitIndex].time, value: balance });
-    peak = Math.max(peak, balance);
-    maxDrawdownPct = Math.max(
-      maxDrawdownPct,
-      ((peak - balance) / peak) * 100,
-    );
     signalIndex = exitIndex + 1;
   }
 
-  const grossProfit = trades
+  const closedTrades = trades.filter((trade) => trade.result !== "Open");
+  const grossProfit = closedTrades
     .filter((trade) => trade.pnl > 0)
     .reduce((sum, trade) => sum + trade.pnl, 0);
   const grossLoss = Math.abs(
-    trades
+    closedTrades
       .filter((trade) => trade.pnl < 0)
       .reduce((sum, trade) => sum + trade.pnl, 0),
   );
+  const endingEquity =
+    balance +
+    trades
+      .filter((trade) => trade.result === "Open")
+      .reduce((sum, trade) => sum + trade.unrealizedPnl, 0);
+  const commissionPaidUsd = trades.reduce(
+    (sum, trade) => sum + trade.commissionUsd,
+    0,
+  );
+  if (equityCurve[equityCurve.length - 1]?.time !== candles[candles.length - 1].time) {
+    equityCurve.push({
+      time: candles[candles.length - 1].time,
+      value: endingEquity,
+    });
+  }
 
   return {
     source,
     symbol,
     interval: "1H",
     requestedDays,
-    startTime: candles[0].time,
+    startTime: candles[testStartIndex].time,
     endTime: candles[candles.length - 1].time,
-    candleCount: candles.length,
+    candleCount: candles.length - testStartIndex,
+    inSampleCandleCount: testStartIndex,
+    outOfSampleStartTime: candles[testStartIndex].time,
+    outOfSampleCandleCount: candles.length - testStartIndex,
     startingBalance,
     endingBalance: balance,
-    totalReturnPct: ((balance - startingBalance) / startingBalance) * 100,
+    endingEquity,
+    commissionPaidUsd,
+    commissionPerLotPerSideUsd,
+    spreadPips,
+    slippagePips,
+    totalReturnPct:
+      ((endingEquity - startingBalance) / startingBalance) * 100,
     winRatePct:
-      trades.length === 0
+      closedTrades.length === 0
         ? 0
-        : (trades.filter((trade) => trade.pnl > 0).length / trades.length) *
+        : (closedTrades.filter((trade) => trade.pnl > 0).length /
+            closedTrades.length) *
           100,
     profitFactor: grossLoss === 0 ? (grossProfit > 0 ? null : 0) : grossProfit / grossLoss,
     maxDrawdownPct,

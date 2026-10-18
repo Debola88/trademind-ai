@@ -11,7 +11,6 @@ export type PageId =
 export type Signal = {
   pair: string;
   direction: "BUY" | "SELL" | "WAIT";
-  probability: number;
   timeframe: string;
   passed: number;
   total: number;
@@ -19,9 +18,19 @@ export type Signal = {
   regime: string;
   note: string;
   time: string;
+  price: number;
+  ema20: number;
+  ema50: number;
+  rsi14: number;
+  atr14: number;
+  candleCount: number;
+  entry: number;
+  stop: number;
+  target: number;
 };
 
 export type Position = {
+  id: string;
   pair: string;
   side: "Long" | "Short";
   entry: string;
@@ -29,6 +38,11 @@ export type Position = {
   stop: string;
   target: string;
   pnl: number;
+  sizeLots: number;
+  status: "OPEN" | "CLOSED";
+  openedAt: string;
+  closedAt: string | null;
+  journal: string;
 };
 
 export type MarketCandle = {

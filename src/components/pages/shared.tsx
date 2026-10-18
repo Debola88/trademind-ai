@@ -5,80 +5,7 @@ import type { ElementType, ReactNode } from "react";
 import type { MarketCandle, MarketDataResponse, Position, Signal } from "@/lib/trademind-types";
 import { AlertTriangle, ChevronRight, Clock3, RotateCcw, TrendingDown, TrendingUp } from "lucide-react";
 
-export const equityData = [
-  { day: "01", value: 10000 },
-  { day: "03", value: 10042 },
-  { day: "05", value: 10018 },
-  { day: "07", value: 10085 },
-  { day: "09", value: 10064 },
-  { day: "11", value: 10120 },
-  { day: "13", value: 10106 },
-  { day: "15", value: 10174 },
-  { day: "17", value: 10152 },
-  { day: "19", value: 10204 },
-  { day: "21", value: 10188 },
-  { day: "23", value: 10246 },
-  { day: "25", value: 10220 },
-  { day: "27", value: 10282 },
-  { day: "29", value: 10264 },
-];
-
-export const candles = [
-  [54, 210, 230, 188, 204],
-  [82, 204, 221, 180, 188],
-  [110, 188, 204, 163, 174],
-  [138, 174, 194, 154, 187],
-  [166, 187, 206, 168, 196],
-  [194, 196, 218, 184, 205],
-  [222, 205, 214, 174, 181],
-  [250, 181, 190, 151, 160],
-  [278, 160, 182, 144, 173],
-  [306, 173, 192, 157, 165],
-  [334, 165, 171, 134, 145],
-  [362, 145, 165, 128, 154],
-  [390, 154, 178, 147, 169],
-  [418, 169, 177, 139, 146],
-  [446, 146, 159, 126, 133],
-  [474, 133, 149, 116, 143],
-  [502, 143, 162, 135, 155],
-  [530, 155, 161, 124, 132],
-  [558, 132, 146, 110, 119],
-  [586, 119, 138, 105, 130],
-  [614, 130, 148, 120, 141],
-  [642, 141, 150, 119, 128],
-  [670, 128, 139, 99, 108],
-  [698, 108, 124, 94, 117],
-  [726, 117, 132, 105, 126],
-  [754, 126, 140, 111, 120],
-];
-
-export const demoMarketData: Record<
-  string,
-  { current: string; resistance: string; support: string }
-> = {
-  "EUR/USD": {
-    current: "1.08426",
-    resistance: "1.08650",
-    support: "1.08200",
-  },
-  "GBP/USD": {
-    current: "1.27120",
-    resistance: "1.27400",
-    support: "1.26800",
-  },
-  "USD/JPY": {
-    current: "149.820",
-    resistance: "150.200",
-    support: "149.400",
-  },
-  "AUD/USD": {
-    current: "0.66142",
-    resistance: "0.66400",
-    support: "0.65900",
-  },
-};
-
-export const demoPairDetails: Record<string, { label: string; symbol: string }> = {
+export const pairDetails: Record<string, { label: string; symbol: string }> = {
   "EUR/USD": { label: "Euro / US Dollar", symbol: "€" },
   "GBP/USD": { label: "British Pound / US Dollar", symbol: "£" },
   "USD/JPY": { label: "US Dollar / Japanese Yen", symbol: "¥" },
@@ -87,35 +14,6 @@ export const demoPairDetails: Record<string, { label: string; symbol: string }> 
 
 export function formatPrice(pair: string, value: number) {
   return value.toFixed(pair.endsWith("JPY") ? 3 : 5);
-}
-
-export function getDemoOrderDefaults(pair: string, side: "BUY" | "SELL") {
-  const market = demoMarketData[pair] ?? demoMarketData["EUR/USD"];
-  const entry = Number(market.current);
-  const stopDistance =
-    pair === "USD/JPY"
-      ? 0.3
-      : pair === "GBP/USD"
-        ? 0.0025
-        : pair === "AUD/USD"
-          ? 0.0015
-          : 0.002;
-  const targetDistance =
-    pair === "USD/JPY"
-      ? 0.6
-      : pair === "GBP/USD"
-        ? 0.005
-        : pair === "AUD/USD"
-          ? 0.003
-          : 0.004;
-  const stop = entry + (side === "BUY" ? -stopDistance : stopDistance);
-  const target = entry + (side === "BUY" ? targetDistance : -targetDistance);
-
-  return {
-    entry: formatPrice(pair, entry),
-    stop: formatPrice(pair, stop),
-    target: formatPrice(pair, target),
-  };
 }
 
 export function estimateFxRiskUsd(
@@ -774,15 +672,23 @@ export function SignalRow({
         </div>
       </div>
       <div className="signal-result">
-        <strong>{signal.probability}%</strong>
-        <span>model est.</span>
+        <strong>{signal.rsi14.toFixed(1)}</strong>
+        <span>RSI (14)</span>
       </div>
       <ChevronRight size={15} className="signal-chevron" />
     </button>
   );
 }
 
-export function PositionsTable({ positions }: { positions: Position[] }) {
+export function PositionsTable({
+  positions,
+  onClose,
+  onJournal,
+}: {
+  positions: Position[];
+  onClose?: (id: string) => void;
+  onJournal?: (id: string, journal: string) => void;
+}) {
   return (
     <div className="table-wrap">
       <table>
@@ -795,14 +701,15 @@ export function PositionsTable({ positions }: { positions: Position[] }) {
             <th>Stop loss</th>
             <th>Take profit</th>
             <th className="align-right">Sim. P&L</th>
+            {(onClose || onJournal) && <th>Journal / action</th>}
           </tr>
         </thead>
         <tbody>
-          {positions.map((p, i) => (
-            <tr key={`${p.pair}-${i}`}>
+          {positions.map((p) => (
+            <tr key={p.id}>
               <td>
                 <strong className="table-pair">{p.pair}</strong>
-                <small>Forex · Demo</small>
+                <small>{p.status === "OPEN" ? "Open paper trade" : `Closed · ${p.closedAt ? new Date(p.closedAt).toLocaleString() : ""}`}</small>
               </td>
               <td>
                 <span className={cx("direction-pill", p.side.toLowerCase())}>
@@ -818,6 +725,26 @@ export function PositionsTable({ positions }: { positions: Position[] }) {
               >
                 {money(p.pnl)}
               </td>
+              {(onClose || onJournal) && (
+                <td>
+                  {onJournal && (
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        const journal = window.prompt("Journal note", p.journal);
+                        if (journal !== null) onJournal(p.id, journal);
+                      }}
+                    >
+                      {p.journal ? "Edit note" : "Add note"}
+                    </button>
+                  )}
+                  {onClose && p.status === "OPEN" && (
+                    <button className="text-button red" onClick={() => onClose(p.id)}>
+                      Close
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

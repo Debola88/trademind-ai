@@ -55,11 +55,10 @@ export function StrategyBuilder({
       ],
     },
     {
-      title: "Entry & risk filters",
-      description: "Use candle confirmation and a fixed reward-to-risk target",
+      title: "Entry confirmation",
+      description: "Require a candle to confirm the trade direction",
       items: [
         ["Directional candle confirmation", "Signal candle closes in the trade direction"],
-        ["Risk/reward minimum", "Potential reward is at least 2× initial risk"],
       ],
     },
   ];
@@ -152,29 +151,33 @@ export function StrategyBuilder({
               className="readiness-ring"
               style={
                 {
-                  "--progress": `${Math.round((passed / 6) * 100)}%`,
+                  "--progress": `${Math.round((passed / 5) * 100)}%`,
                 } as CSSProperties
               }
             >
               <div>
-                <strong>{passed}/6</strong>
+                <strong>{passed}/5</strong>
                 <small>RULES ENABLED</small>
               </div>
             </div>
             <div className="alignment-track">
-              <span style={{ width: `${(passed / 6) * 100}%` }} />
+              <span style={{ width: `${(passed / 5) * 100}%` }} />
             </div>
             <div className="summary-line">
               <span>Enabled rules</span>
-              <strong>{passed} of 6</strong>
+              <strong>{passed} of 5</strong>
             </div>
             <div className="summary-line">
               <span>Risk per trade</span>
               <strong>1.0%</strong>
             </div>
             <div className="summary-line">
-              <span>Maximum daily loss</span>
-              <strong>3.0%</strong>
+              <span>Target</span>
+              <strong>2R</strong>
+            </div>
+            <div className="summary-line">
+              <span>Drawdown stop</span>
+              <strong className="red">Not implemented</strong>
             </div>
             <div className="summary-line">
               <span>Live execution</span>

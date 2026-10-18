@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, Check, ShieldCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import { MetricCard, PanelTitle, PositionsTable, getDemoOrderDefaults, estimateFxRiskUsd, money } from "./shared";
+import { MetricCard, PanelTitle, PositionsTable, estimateFxRiskUsd, money } from "./shared";
 import type { Position } from "@/lib/trademind-types";
 
 export function PaperTrading({
@@ -19,7 +19,8 @@ export function PaperTrading({
   target,
   setTarget,
   onPlace,
-  notify,
+  onClose,
+  onJournal,
 }: {
   positions: Position[];
   side: "BUY" | "SELL";
@@ -35,25 +36,9 @@ export function PaperTrading({
   target: string;
   setTarget: (v: string) => void;
   onPlace: () => void;
-  notify: (v: string) => void;
+  onClose: (id: string) => void;
+  onJournal: (id: string, journal: string) => void;
 }) {
-  function updateOrderDefaults(nextPair: string, nextSide: "BUY" | "SELL") {
-    const defaults = getDemoOrderDefaults(nextPair, nextSide);
-    setEntry(defaults.entry);
-    setStop(defaults.stop);
-    setTarget(defaults.target);
-  }
-
-  function handlePairChange(nextPair: string) {
-    setPair(nextPair);
-    updateOrderDefaults(nextPair, side);
-  }
-
-  function handleSideChange(nextSide: "BUY" | "SELL") {
-    setSide(nextSide);
-    updateOrderDefaults(pair, nextSide);
-  }
-
   const entryValue = Number(entry);
   const stopValue = Number(stop);
   const targetValue = Number(target);
@@ -74,10 +59,10 @@ export function PaperTrading({
     <div className="dashboard-stack">
       <div className="metrics-grid">
         <MetricCard
-          label="Paper balance"
-          value="$10,000.00"
+          label="Paper trade ledger"
+          value="Database-backed"
           icon={Wallet}
-          foot="Simulated starting equity"
+          foot="Trades and journals persisted in PostgreSQL"
           tone="blue"
         />
         <MetricCard
@@ -91,7 +76,7 @@ export function PaperTrading({
           label="Open P&L"
           value={money(positions.reduce((a, p) => a + p.pnl, 0))}
           icon={TrendingUp}
-          foot="Illustrative only"
+          foot="Marked from latest stored hourly candles"
           tone="green"
         />
         <MetricCard
@@ -106,18 +91,18 @@ export function PaperTrading({
         <section className="panel">
           <PanelTitle
             title="Simulated order ticket"
-            subtitle="Validate levels before placing a demo order"
+            subtitle="Validate levels before persisting a simulated order"
           />
           <div className="side-selector">
             <button
               className={side === "BUY" ? "buy-selected" : ""}
-              onClick={() => handleSideChange("BUY")}
+              onClick={() => setSide("BUY")}
             >
               <TrendingUp size={16} /> Buy / Long
             </button>
             <button
               className={side === "SELL" ? "sell-selected" : ""}
-              onClick={() => handleSideChange("SELL")}
+              onClick={() => setSide("SELL")}
             >
               <TrendingDown size={16} /> Sell / Short
             </button>
@@ -126,7 +111,7 @@ export function PaperTrading({
           <select
             className="input-control full-input"
             value={pair}
-            onChange={(e) => handlePairChange(e.target.value)}
+            onChange={(e) => setPair(e.target.value)}
           >
             <option>EUR/USD</option>
             <option>GBP/USD</option>
@@ -145,6 +130,11 @@ export function PaperTrading({
                 onChange={(e) => setSize(e.target.value)}
               />
             </div>
+            <p className="micro-disclaimer">
+              Levels are blank by default. Selecting an actionable candle-based
+              signal fills its historical entry, stop, and target; manual entries
+              are your responsibility.
+            </p>
             <div>
               <label className="field-label">ENTRY PRICE</label>
               <input
@@ -200,7 +190,7 @@ export function PaperTrading({
             </div>
           </div>
           <p className="micro-disclaimer">
-            *Approximate demo estimates. USD/JPY converts JPY exposure at the
+            *Approximate estimates. USD/JPY converts JPY exposure at the
             entry rate; spreads, swaps, margin and slippage are excluded.
           </p>
           <button
@@ -210,8 +200,8 @@ export function PaperTrading({
             <Check size={15} /> Place paper trade
           </button>
           <p className="micro-disclaimer centered">
-            This action only adds a local simulated position. It never contacts
-            a broker.
+            This action persists a paper position in PostgreSQL. It never
+            contacts a broker.
           </p>
         </section>
         <section className="panel">
@@ -220,7 +210,11 @@ export function PaperTrading({
             subtitle={`${positions.length} simulated position${positions.length === 1 ? "" : "s"}`}
           />
           {positions.length ? (
-            <PositionsTable positions={positions} />
+            <PositionsTable
+              positions={positions}
+              onClose={onClose}
+              onJournal={onJournal}
+            />
           ) : (
             <div className="empty-state">
               <Wallet size={24} />
@@ -231,8 +225,9 @@ export function PaperTrading({
           <div className="notice-box compact-notice">
             <ShieldCheck size={17} />
             <p>
-              Paper trading is for interface testing only. Demo positions do not
-              model real spreads, swaps, margin calls, or slippage.
+              Paper positions are isolated to this browser session and update
+              when new hourly candles are stored. Candle-level evaluation
+              assumes a stop fills first if both barriers are hit.
             </p>
           </div>
         </section>
