@@ -127,8 +127,8 @@ export async function getCandles(options: {
   if (!Number.isInteger(limit) || limit < 1 || limit > 20_000) {
     throw new Error("Candle query limit is outside the supported range.");
   }
-  if (days !== undefined && ![7, 30, 90].includes(days)) {
-    throw new Error("Historical period must be 7, 30, or 90 days.");
+  if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 365)) {
+    throw new Error("Historical range must be an integer between 1 and 365 days.");
   }
 
   const result = await getPool().query<StoredCandleRow>(
@@ -169,6 +169,7 @@ export async function ingestProviderCandles(options: {
   }
 
   const collected = new Map<string, StoredCandle>();
+  const skippedTimes = new Set<string>();
   let endDate: string | undefined;
   let earliestSeen: string | undefined;
 
@@ -212,24 +213,31 @@ export async function ingestProviderCandles(options: {
       throw new Error(`Twelve Data history request failed: ${message}`);
     }
 
-    const candles = payload.values.map(parseProviderCandle);
-    if (candles.length === 0) {
+    const rows = payload.values.map(parseProviderCandle);
+    if (rows.length === 0) {
       break;
     }
-    const batchEarliest = candles.reduce((earliest, candle) =>
-      candle.time < earliest ? candle.time : earliest,
-    candles[0].time);
+    const batchEarliest = rows.reduce(
+      (earliest, row) => (row.time < earliest ? row.time : earliest),
+      rows[0].time,
+    );
     if (earliestSeen && batchEarliest >= earliestSeen) {
       throw new Error(
         "Twelve Data pagination did not advance to older candles; ingestion stopped to avoid storing duplicate pages.",
       );
     }
     earliestSeen = batchEarliest;
-    for (const candle of candles) {
-      collected.set(candle.time, candle);
+    for (const row of rows) {
+      if (row.candle) {
+        collected.set(row.time, row.candle);
+      } else {
+        skippedTimes.add(row.time);
+      }
     }
 
-    if (candles.length < batchSize) {
+    // Judge "end of history" by the rows the provider sent, not by how many
+    // survived validation, so a skipped bad candle cannot end the import early.
+    if (rows.length < batchSize) {
       break;
     }
 
@@ -255,15 +263,33 @@ export async function ingestProviderCandles(options: {
     candles,
     "Twelve Data",
   );
+  const skippedInvalidCandleTimes = [...skippedTimes].sort();
+  if (skippedInvalidCandleTimes.length > 0) {
+    console.warn(
+      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from Twelve Data: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
+    );
+  }
   return {
     candlesStored: storedCount,
     requestedCandles: options.count,
     firstCandleAt: candles[0].time,
     lastCandleAt: candles[candles.length - 1].time,
+    skippedInvalidCandles: skippedInvalidCandleTimes.length,
+    skippedInvalidCandleTimes: skippedInvalidCandleTimes.slice(0, 20),
   };
 }
 
-function parseProviderCandle(value: unknown): StoredCandle {
+type ParsedProviderCandle = {
+  time: string;
+  candle: StoredCandle | null;
+};
+
+// A candle whose OHLC values are impossible (for example a high below the close)
+// is a bad bar from the provider, not a reason to abandon a whole import. It is
+// returned with candle: null so the caller can skip it and report it. A response
+// that is not shaped like a candle at all still throws, because that means the
+// provider's format changed and nothing from it can be trusted.
+function parseProviderCandle(value: unknown): ParsedProviderCandle {
   if (!value || typeof value !== "object") {
     throw new Error("Twelve Data returned an invalid candle.");
   }
@@ -282,23 +308,22 @@ function parseProviderCandle(value: unknown): StoredCandle {
   const normalizedTime =
     /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime) ? isoTime : `${isoTime}Z`;
   const timestamp = Date.parse(normalizedTime);
+  if (!Number.isFinite(timestamp)) {
+    throw new Error(`Twelve Data returned an invalid candle time: ${time}.`);
+  }
   const open = Number(candle.open);
   const high = Number(candle.high);
   const low = Number(candle.low);
   const close = Number(candle.close);
-  if (
-    !Number.isFinite(timestamp) ||
-    ![open, high, low, close].every((price) => Number.isFinite(price) && price > 0) ||
-    high < Math.max(open, close, low) ||
-    low > Math.min(open, close, high)
-  ) {
-    throw new Error(`Twelve Data returned invalid OHLC values for ${time}.`);
-  }
+  const isoTimestamp = new Date(timestamp).toISOString();
+  const valid =
+    [open, high, low, close].every(
+      (price) => Number.isFinite(price) && price > 0,
+    ) &&
+    !(high < Math.max(open, close, low)) &&
+    !(low > Math.min(open, close, high));
   return {
-    time: new Date(timestamp).toISOString(),
-    open,
-    high,
-    low,
-    close,
+    time: isoTimestamp,
+    candle: valid ? { time: isoTimestamp, open, high, low, close } : null,
   };
 }
