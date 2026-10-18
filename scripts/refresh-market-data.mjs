@@ -128,6 +128,31 @@ export async function refreshMarketData({
       `${failures.length} market-data refresh/freshness check(s) failed.`,
     );
   }
+
+  // Automate the forward test: synchronize stops, targets, and open new setups
+  try {
+    const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${secret}`,
+        "content-type": "application/json",
+      },
+      signal: AbortSignal.timeout(60_000),
+    });
+    const autoResult = await autoResponse.json();
+    if (autoResponse.ok) {
+      console.log(
+        `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
+      );
+    } else {
+      console.warn(
+        `Forward test sync returned HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
+      );
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`Forward test sync notice: ${message}`);
+  }
 }
 
 const isMain =

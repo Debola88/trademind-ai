@@ -113,7 +113,8 @@ function isBacktestResult(value: unknown): value is BacktestResult {
     typeof result.symbol === "string" &&
     typeof result.interval === "string" &&
     typeof result.requestedDays === "number" &&
-    [7, 30, 90].includes(result.requestedDays) &&
+    Number.isFinite(result.requestedDays) &&
+    result.requestedDays > 0 &&
     typeof result.startTime === "string" &&
     typeof result.endTime === "string" &&
     typeof result.candleCount === "number" &&
@@ -250,7 +251,7 @@ export default function TradeMindApp() {
     );
   const [backtestRun, setBacktestRun, backtestStorageError] =
     useLocalStorageState<BacktestResult | null>(
-      "trademind.latest-backtest.v5",
+      "trademind.latest-backtest.v6",
       null,
       isOptionalBacktestResult,
     );
@@ -573,8 +574,8 @@ export default function TradeMindApp() {
             <div className="profile-row">
               <div className="avatar">AV</div>
               <div className="profile-copy">
-                <strong>Demo Trader</strong>
-                <small>Paper account</small>
+                <strong>Adebola Vance</strong>
+                <small>Quantitative Trader</small>
               </div>
               <button
                 className="icon-button"
@@ -628,7 +629,7 @@ export default function TradeMindApp() {
               <Bell size={17} />
               <i />
             </button>
-            <div className="topbar-avatar">DT</div>
+            <div className="topbar-avatar">AV</div>
           </div>
         </header>
         <main className="content-area">

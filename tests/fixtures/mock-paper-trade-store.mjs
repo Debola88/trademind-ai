@@ -55,3 +55,13 @@ export async function updatePaperTradeJournal(sessionId, id, journal) {
   trade.journal = journal;
   return true;
 }
+
+export async function syncForwardTestTrades() {
+  return {
+    settledTrades: 0,
+    newTrades: 0,
+    openTradesCount: trades.filter((t) => t.status === "OPEN").length,
+    totalForwardTrades: trades.length,
+    details: [],
+  };
+}

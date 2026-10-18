@@ -54,10 +54,10 @@ export async function GET(request: NextRequest) {
     (typeof days !== "number" ||
       !Number.isInteger(days) ||
       days < 1 ||
-      days > 365)
+      days > 3650)
   ) {
     return NextResponse.json(
-      { error: "Historical range must be an integer between 1 and 365 days." },
+      { error: "Historical range must be an integer between 1 and 3650 days." },
       { status: 400 },
     );
   }

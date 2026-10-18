@@ -127,8 +127,8 @@ export async function getCandles(options: {
   if (!Number.isInteger(limit) || limit < 1 || limit > 20_000) {
     throw new Error("Candle query limit is outside the supported range.");
   }
-  if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 365)) {
-    throw new Error("Historical range must be an integer between 1 and 365 days.");
+  if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 3650)) {
+    throw new Error("Historical range must be an integer between 1 and 3650 days.");
   }
 
   const result = await getPool().query<StoredCandleRow>(

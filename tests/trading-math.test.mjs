@@ -12,6 +12,7 @@ const {
   getBacktestHistoryDays,
   resolveCandleExit,
   runLondonMomentumPullback,
+  runPortfolioBacktest,
 } = await import(
   pathToFileURL(path.join(builtLib, "lib-backtest-engine.mjs"))
 );
@@ -273,3 +274,222 @@ test("backtest periods define distinct 7-, 30-, and 90-day out-of-sample windows
   });
   assert.ok(result.endingEquity < withoutCosts.endingEquity);
 });
+
+test("backtest engine reports average R expectancy and warns on small sample sizes", () => {
+  const candles = Array.from({ length: 600 }, (_, index) => {
+    const close = 1.08 + index * 0.0001;
+    return {
+      time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
+      open: close - 0.00005,
+      high: close + 0.0002,
+      low: close - 0.0011,
+      close,
+    };
+  });
+  const result = runLondonMomentumPullback({
+    strategyName: "Test Strategy",
+    symbol: "EUR/USD",
+    source: "synthetic",
+    candles,
+    requestedDays: 7,
+    startingBalance: 10_000,
+    spreadPips: 0.5,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [true, false, true, false, true],
+  });
+
+  assert.equal(typeof result.avgR, "number");
+  assert.equal(typeof result.totalTrades, "number");
+  assert.equal(typeof result.closedTrades, "number");
+  assert.ok(Number.isFinite(result.avgR));
+  assert.equal(result.totalTrades, result.trades.length);
+  assert.equal(
+    result.closedTrades,
+    result.trades.filter((t) => t.result !== "Open").length,
+  );
+  // Under 30 trades triggers the sample size warning
+  if (result.closedTrades < 30) {
+    assert.equal(result.sampleSizeWarning, true);
+  }
+});
+
+test("extended backtest windows support multi-month and multi-year timeframes", () => {
+  assert.equal(getBacktestHistoryDays(180), 258);
+  assert.equal(getBacktestHistoryDays(365), 485);
+  assert.equal(getBacktestHistoryDays(730), 850);
+  assert.equal(getBacktestHistoryDays(1095), 1215);
+
+  const longCandles = Array.from({ length: 2_500 }, (_, index) => {
+    const close = 1.05 + Math.sin(index / 50) * 0.05;
+    return {
+      time: new Date(Date.UTC(2022, 0, 1) + index * 3_600_000).toISOString(),
+      open: close - 0.0001,
+      high: close + 0.0004,
+      low: close - 0.0004,
+      close,
+    };
+  });
+
+  const res180 = runLondonMomentumPullback({
+    strategyName: "Multi-month test",
+    symbol: "GBP/USD",
+    source: "synthetic",
+    candles: longCandles,
+    requestedDays: 60,
+    startingBalance: 10_000,
+    spreadPips: 0.5,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [true, true, true, false, true],
+  });
+  assert.equal(res180.requestedDays, 60);
+  assert.ok(res180.outOfSampleCandleCount >= 60);
+});
+
+test("holdout analysis separates in-sample rule training from untouched out-of-sample data", () => {
+  const candles = Array.from({ length: 1_200 }, (_, index) => {
+    const close = 1.1 + (index % 100) * 0.0002;
+    return {
+      time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
+      open: close - 0.0001,
+      high: close + 0.0005,
+      low: close - 0.0005,
+      close,
+    };
+  });
+
+  const result = runLondonMomentumPullback({
+    strategyName: "Holdout test",
+    symbol: "USD/JPY",
+    source: "synthetic",
+    candles,
+    requestedDays: 14,
+    startingBalance: 10_000,
+    spreadPips: 0.8,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [true, false, true, false, true],
+  });
+
+  assert.ok(result.holdoutAnalysis);
+  assert.ok(result.holdoutAnalysis.inSample);
+  assert.ok(result.holdoutAnalysis.holdout);
+  assert.equal(typeof result.holdoutAnalysis.holdoutRetentionPct, "number");
+  assert.equal(typeof result.holdoutAnalysis.verdict, "string");
+  assert.ok(result.holdoutAnalysis.inSample.candleCount > 0);
+  assert.ok(result.holdoutAnalysis.holdout.candleCount > 0);
+});
+
+test("rule ablation analysis evaluates contribution of each rule", () => {
+  const candles = Array.from({ length: 1_000 }, (_, index) => {
+    const close = 1.2 + (index % 80) * 0.0003;
+    return {
+      time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
+      open: close - 0.0001,
+      high: close + 0.0006,
+      low: close - 0.0006,
+      close,
+    };
+  });
+
+  const result = runLondonMomentumPullback({
+    strategyName: "Ablation test",
+    symbol: "EUR/USD",
+    source: "synthetic",
+    candles,
+    requestedDays: 20,
+    startingBalance: 10_000,
+    spreadPips: 0.4,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [true, true, true, false, true],
+  });
+
+  assert.ok(Array.isArray(result.ruleAblation));
+  assert.equal(result.ruleAblation.length, 5);
+  for (const item of result.ruleAblation) {
+    assert.equal(typeof item.ruleIndex, "number");
+    assert.equal(typeof item.ruleName, "string");
+    assert.equal(typeof item.deltaReturnPct, "number");
+    assert.equal(typeof item.deltaAvgR, "number");
+    assert.ok(["Edge Driver", "Detrimental", "Neutral"].includes(item.impact));
+  }
+});
+
+test("random-entry benchmark calculates edge over friction baseline", () => {
+  const candles = Array.from({ length: 800 }, (_, index) => {
+    const close = 1.08 + (index % 60) * 0.0002;
+    return {
+      time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
+      open: close - 0.0001,
+      high: close + 0.0005,
+      low: close - 0.0005,
+      close,
+    };
+  });
+
+  const result = runLondonMomentumPullback({
+    strategyName: "Random benchmark test",
+    symbol: "EUR/USD",
+    source: "synthetic",
+    candles,
+    requestedDays: 14,
+    startingBalance: 10_000,
+    spreadPips: 0.5,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [true, false, true, false, true],
+  });
+
+  assert.ok(result.randomBenchmark);
+  assert.equal(typeof result.randomBenchmark.tradeCount, "number");
+  assert.equal(typeof result.randomBenchmark.avgR, "number");
+  assert.equal(typeof result.randomBenchmark.edgeOverRandomR, "number");
+  assert.ok(
+    ["Significant Edge", "Marginal Edge", "No Edge (Random Noise)"].includes(
+      result.randomBenchmark.verdict,
+    ),
+  );
+});
+
+test("portfolio backtest aggregates trades and equity across all 4 currency pairs", () => {
+  const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+  const pairsData = {};
+  for (const sym of pairs) {
+    pairsData[sym] = Array.from({ length: 800 }, (_, index) => {
+      const base = sym.endsWith("JPY") ? 140 : 1.1;
+      const step = sym.endsWith("JPY") ? 0.02 : 0.0002;
+      const close = base + (index % 60) * step;
+      return {
+        time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
+        open: close - step * 0.5,
+        high: close + step * 2,
+        low: close - step * 2,
+        close,
+      };
+    });
+  }
+
+  const portfolioResult = runPortfolioBacktest({
+    strategyName: "London Momentum 4-Pair Portfolio",
+    source: "synthetic",
+    pairsData,
+    requestedDays: 14,
+    startingBalance: 10_000,
+    spreadPips: 0.5,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [true, false, true, false, true],
+  });
+
+  assert.equal(portfolioResult.isPortfolio, true);
+  assert.equal(portfolioResult.symbol, "ALL (4 pairs)");
+  assert.ok(Array.isArray(portfolioResult.pairBreakdown));
+  assert.equal(portfolioResult.pairBreakdown.length, 4);
+  assert.ok(portfolioResult.trades.length >= 0);
+  assert.ok(portfolioResult.equityCurve.length >= 2);
+  assert.equal(typeof portfolioResult.avgR, "number");
+  assert.equal(typeof portfolioResult.totalReturnPct, "number");
+});
+

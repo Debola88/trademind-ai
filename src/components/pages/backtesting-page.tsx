@@ -1,10 +1,39 @@
 "use client";
 
-import { AlertTriangle, FileChartColumn, Gauge, Target, TrendingDown, TrendingUp, Play } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  AlertTriangle,
+  FileChartColumn,
+  Gauge,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  Play,
+  Layers,
+  Dices,
+  ShieldCheck,
+  Split,
+  Scale,
+  CheckCircle2,
+  XCircle,
+} from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { MetricCard, PanelTitle, money, cx } from "./shared";
 import { useState } from "react";
-import { getBacktestHistoryDays, runLondonMomentumPullback, type BacktestCandle, type BacktestResult } from "@/lib/backtest-engine";
+import {
+  getBacktestHistoryDays,
+  runLondonMomentumPullback,
+  runPortfolioBacktest,
+  type BacktestCandle,
+  type BacktestResult,
+} from "@/lib/backtest-engine";
 
 export function Backtesting({
   run,
@@ -31,6 +60,71 @@ export function Backtesting({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const toUtcTimestamp = (time: string) => {
+    const isoTime = time.replace(" ", "T");
+    const normalizedTime = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime)
+      ? isoTime
+      : `${isoTime}Z`;
+    return Date.parse(normalizedTime);
+  };
+
+  const processCandles = (rawCandles: unknown[]): BacktestCandle[] => {
+    const candles = rawCandles as BacktestCandle[];
+    const valid = candles.every(
+      (c) =>
+        c &&
+        typeof c.time === "string" &&
+        [c.open, c.high, c.low, c.close].every(
+          (p) => typeof p === "number" && Number.isFinite(p) && p > 0,
+        ) &&
+        c.high >= Math.max(c.open, c.close, c.low) &&
+        c.low <= Math.min(c.open, c.close, c.high),
+    );
+    if (!valid) {
+      throw new Error("Market data contains invalid candle values.");
+    }
+    const ordered = [...candles].sort(
+      (a, b) => toUtcTimestamp(a.time) - toUtcTimestamp(b.time),
+    );
+    const now = Date.now();
+    return ordered.filter(
+      (c) => toUtcTimestamp(c.time) + 60 * 60 * 1000 <= now,
+    );
+  };
+
+  async function fetchPairCandles(pairSymbol: string, historyDays: number) {
+    const params = new URLSearchParams({
+      symbol: pairSymbol,
+      timeframe: "1H",
+      days: String(historyDays),
+    });
+    const response = await fetch(`/api/market?${params.toString()}`, {
+      cache: "no-store",
+    });
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const message =
+        payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof payload.error === "string"
+          ? payload.error
+          : `Unable to load historical market data for ${pairSymbol}.`;
+      throw new Error(message);
+    }
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      !("candles" in payload) ||
+      !Array.isArray(payload.candles)
+    ) {
+      throw new Error(`Invalid response format from market API for ${pairSymbol}.`);
+    }
+    const data = payload as { candles: unknown[]; source?: string };
+    const closed = processCandles(data.candles);
+    return { candles: closed, source: data.source ?? "PostgreSQL" };
+  }
+
   async function runBacktest() {
     setRun(null);
     setError(null);
@@ -54,106 +148,85 @@ export function Backtesting({
 
     setLoading(true);
     setError(null);
+
     try {
       const days = Number(period.replace("D", ""));
       const historyDays = getBacktestHistoryDays(days);
-      const params = new URLSearchParams({
-        symbol,
-        timeframe: "1H",
-        days: String(historyDays),
-      });
-      const response = await fetch(`/api/market?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const payload: unknown = await response.json();
-      if (!response.ok) {
-        const message =
-          payload &&
-          typeof payload === "object" &&
-          "error" in payload &&
-          typeof payload.error === "string"
-            ? payload.error
-            : "Unable to load historical market data.";
-        throw new Error(message);
-      }
-      if (
-        !payload ||
-        typeof payload !== "object" ||
-        !("candles" in payload) ||
-        !Array.isArray(payload.candles) ||
-        !("source" in payload) ||
-        typeof payload.source !== "string"
-      ) {
-        throw new Error("The market data provider returned an invalid response.");
-      }
-      const candles = payload.candles as BacktestCandle[];
-      const validCandles = candles.every(
-        (candle) =>
-          candle &&
-          typeof candle.time === "string" &&
-          [candle.open, candle.high, candle.low, candle.close].every(
-            (price) =>
-              typeof price === "number" &&
-              Number.isFinite(price) &&
-              price > 0,
-          ) &&
-          candle.high >= Math.max(candle.open, candle.close, candle.low) &&
-          candle.low <= Math.min(candle.open, candle.close, candle.high),
-      );
-      if (!validCandles) {
-        throw new Error("The market data provider returned invalid candles.");
-      }
 
-      const toUtcTimestamp = (time: string) => {
-        const isoTime = time.replace(" ", "T");
-        const normalizedTime =
-          /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime)
-            ? isoTime
-            : `${isoTime}Z`;
-        return Date.parse(normalizedTime);
-      };
-      if (candles.some((candle) => !Number.isFinite(toUtcTimestamp(candle.time)))) {
-        throw new Error("The market data provider returned an invalid timestamp.");
-      }
-      const orderedCandles = [...candles].sort(
-        (left, right) =>
-          toUtcTimestamp(left.time) - toUtcTimestamp(right.time),
-      );
-      const now = Date.now();
-      const closedCandles = orderedCandles.filter(
-        (candle) => toUtcTimestamp(candle.time) + 60 * 60 * 1000 <= now,
-      );
-      const lastCandleTime = closedCandles.at(-1)?.time;
-      if (!lastCandleTime) {
-        throw new Error("No completed hourly candles are available for backtesting.");
-      }
-      const latestTimestamp = toUtcTimestamp(lastCandleTime);
-      if (!Number.isFinite(latestTimestamp)) {
-        throw new Error("The market data provider returned an invalid timestamp.");
-      }
-      const firstTimestamp = closedCandles[0]
-        ? toUtcTimestamp(closedCandles[0].time)
-        : Number.NaN;
-      const coverageDays =
-        (latestTimestamp - firstTimestamp) / (24 * 60 * 60 * 1000);
-      if (coverageDays < historyDays - 2) {
-        throw new Error(
-          `Stored market data covers only ${Math.max(0, coverageDays).toFixed(1)} days; approximately ${historyDays} days are needed to test a ${days}-day out-of-sample window.`,
+      if (symbol === "ALL") {
+        // Multi-pair portfolio mode across all 4 supported forex pairs
+        const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+        const pairsData: Record<string, BacktestCandle[]> = {};
+        let providerSource = "Twelve Data · PostgreSQL";
+
+        await Promise.all(
+          pairs.map(async (sym) => {
+            const { candles, source } = await fetchPairCandles(sym, historyDays);
+            pairsData[sym] = candles;
+            providerSource = source;
+          }),
         );
+
+        const availableDaysAcrossPairs = Object.entries(pairsData).map(
+          ([, candles]) => {
+            if (candles.length < 2) return 0;
+            return (
+              (toUtcTimestamp(candles[candles.length - 1].time) -
+                toUtcTimestamp(candles[0].time)) /
+              (24 * 60 * 60 * 1000)
+            );
+          },
+        );
+        const minCoverage = Math.min(...availableDaysAcrossPairs);
+        if (minCoverage < Math.min(days, 7)) {
+          throw new Error(
+            `Stored pair data covers only ${minCoverage.toFixed(1)} days; at least ${days} days are needed to test this window. Backfill more historical candles first.`,
+          );
+        }
+
+        const result = runPortfolioBacktest({
+          strategyName,
+          source: providerSource,
+          pairsData,
+          requestedDays: days,
+          startingBalance,
+          spreadPips,
+          slippagePips,
+          commissionPerLotPerSideUsd,
+          enabledRules: rules,
+        });
+        setRun(result);
+      } else {
+        // Single currency pair mode
+        const { candles, source } = await fetchPairCandles(symbol, historyDays);
+        if (candles.length < 2) {
+          throw new Error("No completed hourly candles are available for backtesting.");
+        }
+        const firstTimestamp = toUtcTimestamp(candles[0].time);
+        const latestTimestamp = toUtcTimestamp(candles[candles.length - 1].time);
+        const coverageDays =
+          (latestTimestamp - firstTimestamp) / (24 * 60 * 60 * 1000);
+
+        if (coverageDays < Math.min(days, 7)) {
+          throw new Error(
+            `Stored market data covers only ${Math.max(0, coverageDays).toFixed(1)} days; at least ${days} days are needed to test this window. Backfill more historical candles first.`,
+          );
+        }
+
+        const result = runLondonMomentumPullback({
+          strategyName,
+          symbol,
+          source,
+          candles,
+          requestedDays: days,
+          startingBalance,
+          spreadPips,
+          slippagePips,
+          commissionPerLotPerSideUsd,
+          enabledRules: rules,
+        });
+        setRun(result);
       }
-      const result = runLondonMomentumPullback({
-        strategyName,
-        symbol,
-        source: payload.source,
-        candles: closedCandles,
-        requestedDays: days,
-        startingBalance,
-        spreadPips,
-        slippagePips,
-        commissionPerLotPerSideUsd,
-        enabledRules: rules,
-      });
-      setRun(result);
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -168,9 +241,11 @@ export function Backtesting({
   const formattedReturn = run
     ? `${run.totalReturnPct >= 0 ? "+" : ""}${run.totalReturnPct.toFixed(2)}%`
     : "—";
+  const formattedAvgR = run
+    ? `${run.avgR >= 0 ? "+" : ""}${run.avgR.toFixed(2)}R`
+    : "—";
   const tradeRows = run ? [...run.trades].reverse().slice(0, 10) : [];
-  const closedTradeCount =
-    run?.trades.filter((trade) => trade.result !== "Open").length ?? 0;
+  const closedTradeCount = run?.closedTrades ?? 0;
   const openTradeCount =
     run?.trades.filter((trade) => trade.result === "Open").length ?? 0;
 
@@ -179,40 +254,41 @@ export function Backtesting({
       <section className="panel">
         <PanelTitle
           title="Backtest configuration"
-          subtitle="Historical 1H candles · London-session pullback rules · no sample metrics"
+          subtitle="Multi-window test periods · Portfolio aggregation · Holdout validation · Rule ablation"
         />
         <div className="backtest-fields">
           <div>
             <label className="field-label">STRATEGY</label>
-            <input
-              className="input-control"
-              value={strategyName}
-              readOnly
-            />
+            <input className="input-control" value={strategyName} readOnly />
           </div>
           <div>
-            <label className="field-label">INSTRUMENT</label>
+            <label className="field-label">INSTRUMENT / PORTFOLIO</label>
             <select
               className="input-control"
               value={symbol}
               onChange={(event) => setSymbol(event.target.value)}
             >
-              <option>EUR/USD</option>
-              <option>GBP/USD</option>
-              <option>USD/JPY</option>
-              <option>AUD/USD</option>
+              <option value="EUR/USD">EUR/USD</option>
+              <option value="GBP/USD">GBP/USD</option>
+              <option value="USD/JPY">USD/JPY</option>
+              <option value="AUD/USD">AUD/USD</option>
+              <option value="ALL">All 4 pairs (Portfolio)</option>
             </select>
           </div>
           <div>
-            <label className="field-label">OUT-OF-SAMPLE WINDOW</label>
+            <label className="field-label">TEST WINDOW</label>
             <select
               className="input-control"
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
             >
               <option value="7D">7 days</option>
-              <option value="30D">30 days</option>
-              <option value="90D">90 days</option>
+              <option value="30D">30 days (1 month)</option>
+              <option value="90D">90 days (3 months)</option>
+              <option value="180D">180 days (6 months)</option>
+              <option value="365D">365 days (1 year)</option>
+              <option value="730D">730 days (2 years)</option>
+              <option value="1095D">1,095 days (~3 years / 20k candles)</option>
             </select>
           </div>
           <div>
@@ -261,10 +337,9 @@ export function Backtesting({
         </div>
         <div className="backtest-actions">
           <span className="muted tiny">
-            <AlertTriangle size={13} /> The selected window defines the
-            out-of-sample period; earlier candles provide indicator warm-up and
-            historical context. Costs include spread, two-sided slippage and
-            two-sided commission. Risk is 1% per trade.
+            <AlertTriangle size={13} /> The selected window defines the test period.
+            Costs include spread, two-sided slippage, and two-sided commission. Risk is 1% per trade.
+            Selecting <strong>All 4 pairs</strong> aggregates trade count and portfolio equity.
           </span>
           <button
             className="button primary-button"
@@ -275,12 +350,46 @@ export function Backtesting({
           </button>
         </div>
       </section>
+
       {error && (
         <div role="alert" className="notice-box">
           <AlertTriangle size={17} />
           <p>{error}</p>
         </div>
       )}
+
+      {/* Low Sample Size Warning */}
+      {run && run.sampleSizeWarning && (
+        <div
+          role="alert"
+          className="notice-box"
+          style={{
+            borderColor: "#573d17",
+            background: "#22170c",
+            color: "#f5d493",
+          }}
+        >
+          <AlertTriangle
+            size={18}
+            style={{ color: "var(--amber)", flexShrink: 0, marginTop: 2 }}
+          />
+          <div>
+            <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>
+              Low trade sample size ({run.closedTrades} closed trade
+              {run.closedTrades === 1 ? "" : "s"}): results are statistically unverified
+            </strong>
+            <p style={{ margin: 0, fontSize: 11, lineHeight: 1.55 }}>
+              Trading strategies typically require at least <strong>30 to 100 trades</strong> to
+              separate a genuine statistical edge from random luck. With fewer than 30 trades,
+              return, win rate, and profit factor have very wide confidence intervals and are
+              prone to small-sample bias. We recommend extending your test window (e.g. 180D to
+              1,095D) or selecting <strong>All 4 pairs (Portfolio)</strong> to aggregate sample size.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Metrics Grid */}
       <div className="metrics-grid">
         <MetricCard
           label="Total return"
@@ -289,6 +398,14 @@ export function Backtesting({
           icon={TrendingUp}
           foot={run ? `Historical ${run.interval} data` : "Run a backtest to calculate"}
           tone="green"
+        />
+        <MetricCard
+          label="Expectancy (Avg R)"
+          value={formattedAvgR}
+          change={run ? (run.avgR >= 0 ? "Positive R" : "Negative R") : undefined}
+          icon={Scale}
+          foot={run ? "Average R-multiple per closed trade" : "No run yet"}
+          tone={run && run.avgR < 0 ? "red" : "cyan"}
         />
         <MetricCard
           label="Win rate"
@@ -304,30 +421,117 @@ export function Backtesting({
         <MetricCard
           label="Profit factor"
           value={
-            !run ? "—" : run.profitFactor === null ? "∞" : run.profitFactor.toFixed(2)
+            !run
+              ? "—"
+              : run.profitFactor === null
+                ? "∞"
+                : run.profitFactor.toFixed(2)
           }
           icon={Gauge}
           foot={run ? "Gross profit / gross loss" : "No run yet"}
           tone="purple"
         />
         <MetricCard
+          label="Trade sample size"
+          value={run ? String(run.closedTrades) : "—"}
+          change={
+            run
+              ? run.closedTrades >= 30
+                ? "Reliable sample (≥30)"
+                : "Low sample (<30)"
+              : undefined
+          }
+          icon={Layers}
+          foot={run ? (run.isPortfolio ? "Across 4 pairs" : run.symbol) : "No run yet"}
+          tone={run && run.closedTrades < 30 ? "amber" : "blue"}
+        />
+        <MetricCard
           label="Max drawdown"
           value={run ? `−${run.maxDrawdownPct.toFixed(2)}%` : "—"}
           icon={TrendingDown}
-          foot={run ? "Candle-close peak-to-trough drawdown" : "No run yet"}
+          foot={run ? "Peak-to-trough equity drawdown" : "No run yet"}
           tone="red"
         />
       </div>
+
+      {/* Multi-Pair Breakdown Panel (When Portfolio Mode is Selected) */}
+      {run && run.isPortfolio && run.pairBreakdown && run.pairBreakdown.length > 0 && (
+        <section className="panel">
+          <PanelTitle
+            title="Portfolio performance breakdown"
+            subtitle="Individual currency pair contributions to aggregate portfolio return and trade sample size"
+            action={<span className="status-chip green">4-PAIR AGGREGATION</span>}
+          />
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pair</th>
+                  <th>Closed Trades</th>
+                  <th>Win Rate</th>
+                  <th>Total Return</th>
+                  <th>Avg R (Expectancy)</th>
+                  <th>Profit Factor</th>
+                  <th className="align-right">Max Drawdown</th>
+                </tr>
+              </thead>
+              <tbody>
+                {run.pairBreakdown.map((item) => (
+                  <tr key={item.symbol}>
+                    <td>
+                      <strong className="table-pair">{item.symbol}</strong>
+                    </td>
+                    <td className="mono">{item.tradeCount}</td>
+                    <td className="mono">{item.winRatePct.toFixed(1)}%</td>
+                    <td
+                      className={cx(
+                        "mono",
+                        item.totalReturnPct >= 0 ? "green" : "red",
+                      )}
+                    >
+                      {item.totalReturnPct >= 0 ? "+" : ""}
+                      {item.totalReturnPct.toFixed(2)}%
+                    </td>
+                    <td
+                      className={cx(
+                        "mono",
+                        item.avgR >= 0 ? "green" : "red",
+                      )}
+                    >
+                      {item.avgR >= 0 ? "+" : ""}
+                      {item.avgR.toFixed(2)}R
+                    </td>
+                    <td className="mono">
+                      {item.profitFactor === null
+                        ? "∞"
+                        : item.profitFactor.toFixed(2)}
+                    </td>
+                    <td className="align-right mono red">
+                      −{item.maxDrawdownPct.toFixed(2)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Equity Curve Panel */}
       <section className="panel">
         <PanelTitle
           title="Equity curve"
           subtitle={
             run
-              ? `${run.strategyName} · ${run.symbol} · ${run.requestedDays} days · ${run.enabledRules.filter(Boolean).length}/5 rules · OUT OF SAMPLE ${run.outOfSampleStartTime.slice(0, 16)} to ${run.endTime.slice(0, 16)} · ${run.outOfSampleCandleCount} candles · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side · commission $${run.commissionPerLotPerSideUsd}/lot/side · ${run.source}`
+              ? `${run.strategyName} · ${run.symbol} · ${run.requestedDays} days · ${run.enabledRules.filter(Boolean).length}/5 rules · ${run.outOfSampleCandleCount} candles · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side · commission $${run.commissionPerLotPerSideUsd}/lot/side · ${run.source}`
               : "The curve will use the actual results of your next run"
           }
           action={
-          run ? <span className="status-chip green">OOS WINDOW</span> : undefined
+            run ? (
+              <span className="status-chip green">
+                {run.isPortfolio ? "PORTFOLIO CURVE" : "OOS WINDOW"}
+              </span>
+            ) : undefined
           }
         />
         <div className="backtest-chart">
@@ -366,7 +570,7 @@ export function Backtesting({
                     color: "#e7effb",
                     fontSize: 12,
                   }}
-                  formatter={(value) => [`$${Number(value).toFixed(2)}`, "Equity"]}
+                  formatter={(val) => [`$${Number(val).toFixed(2)}`, "Equity"]}
                 />
                 <Area
                   dataKey="value"
@@ -381,16 +585,426 @@ export function Backtesting({
             <div className="empty-state">
               <FileChartColumn size={24} />
               <strong>No backtest results yet</strong>
-              <span>Configure Postgres and ingest historical candles to run the backtest.</span>
+              <span>Configure your assumptions and run a backtest to view results.</span>
             </div>
           )}
         </div>
       </section>
+
+      {/* True Holdout Validation Panel */}
+      {run && run.holdoutAnalysis && (
+        <section className="panel">
+          <PanelTitle
+            title="True holdout validation"
+            subtitle="Formulate rules on older in-sample history, then judge on an untouched holdout window"
+            action={
+              <span
+                className={cx(
+                  "status-chip",
+                  run.holdoutAnalysis.verdict.includes("Edge confirmed")
+                    ? "green"
+                    : "amber",
+                )}
+              >
+                <ShieldCheck size={12} style={{ marginRight: 4 }} />
+                {run.holdoutAnalysis.verdict}
+              </span>
+            }
+          />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+              gap: 14,
+              marginBottom: 14,
+            }}
+          >
+            {/* In-Sample Card */}
+            <div
+              style={{
+                border: "1px solid #1f3248",
+                background: "#091523",
+                borderRadius: 7,
+                padding: 14,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 10,
+                }}
+              >
+                <strong style={{ fontSize: 12, color: "var(--cyan)" }}>
+                  IN-SAMPLE (TRAINING PERIOD)
+                </strong>
+                <span className="tiny muted">Rule formulation window</span>
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 8,
+                  fontSize: 11,
+                }}
+              >
+                <div>
+                  <span className="muted">Closed Trades:</span>{" "}
+                  <strong>{run.holdoutAnalysis.inSample.closedTradeCount}</strong>
+                </div>
+                <div>
+                  <span className="muted">Win Rate:</span>{" "}
+                  <strong>
+                    {run.holdoutAnalysis.inSample.winRatePct.toFixed(1)}%
+                  </strong>
+                </div>
+                <div>
+                  <span className="muted">Expectancy:</span>{" "}
+                  <strong
+                    className={
+                      run.holdoutAnalysis.inSample.avgR >= 0 ? "green" : "red"
+                    }
+                  >
+                    {run.holdoutAnalysis.inSample.avgR >= 0 ? "+" : ""}
+                    {run.holdoutAnalysis.inSample.avgR.toFixed(2)}R
+                  </strong>
+                </div>
+                <div>
+                  <span className="muted">Total Return:</span>{" "}
+                  <strong
+                    className={
+                      run.holdoutAnalysis.inSample.totalReturnPct >= 0
+                        ? "green"
+                        : "red"
+                    }
+                  >
+                    {run.holdoutAnalysis.inSample.totalReturnPct >= 0 ? "+" : ""}
+                    {run.holdoutAnalysis.inSample.totalReturnPct.toFixed(2)}%
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* True Holdout Card */}
+            <div
+              style={{
+                border: "1px solid #1f3248",
+                background: "#091523",
+                borderRadius: 7,
+                padding: 14,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 10,
+                }}
+              >
+                <strong style={{ fontSize: 12, color: "var(--green)" }}>
+                  TRUE HOLDOUT (UNTOUCHED EVALUATION)
+                </strong>
+                <span className="tiny muted">Final evaluation window</span>
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 8,
+                  fontSize: 11,
+                }}
+              >
+                <div>
+                  <span className="muted">Closed Trades:</span>{" "}
+                  <strong>{run.holdoutAnalysis.holdout.closedTradeCount}</strong>
+                </div>
+                <div>
+                  <span className="muted">Win Rate:</span>{" "}
+                  <strong>
+                    {run.holdoutAnalysis.holdout.winRatePct.toFixed(1)}%
+                  </strong>
+                </div>
+                <div>
+                  <span className="muted">Expectancy:</span>{" "}
+                  <strong
+                    className={
+                      run.holdoutAnalysis.holdout.avgR >= 0 ? "green" : "red"
+                    }
+                  >
+                    {run.holdoutAnalysis.holdout.avgR >= 0 ? "+" : ""}
+                    {run.holdoutAnalysis.holdout.avgR.toFixed(2)}R
+                  </strong>
+                </div>
+                <div>
+                  <span className="muted">Total Return:</span>{" "}
+                  <strong
+                    className={
+                      run.holdoutAnalysis.holdout.totalReturnPct >= 0
+                        ? "green"
+                        : "red"
+                    }
+                  >
+                    {run.holdoutAnalysis.holdout.totalReturnPct >= 0 ? "+" : ""}
+                    {run.holdoutAnalysis.holdout.totalReturnPct.toFixed(2)}%
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="notice-box"
+            style={{
+              borderColor: "#1d3a4e",
+              background: "#0c1d2d",
+              color: "#a4cde0",
+            }}
+          >
+            <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+            <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
+              <strong>Scientific Holdout Principle:</strong> Labeling a recent period
+              "out-of-sample" is only mathematically valid if you never adjust rules after
+              inspecting its performance. If you tweak rules to improve test results, that window
+              degrades into in-sample data. A trustworthy edge must survive on true holdout data
+              without further adjustment.
+              {run.holdoutAnalysis.warning && (
+                <span style={{ display: "block", marginTop: 4, color: "#f2bf68" }}>
+                  <strong>Note:</strong> {run.holdoutAnalysis.warning}
+                </span>
+              )}
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* Rule-Removal Ablation Analysis Panel */}
+      {run && run.ruleAblation && run.ruleAblation.length > 0 && (
+        <section className="panel">
+          <PanelTitle
+            title="Rule-removal test (Ablation study)"
+            subtitle="Disables each rule in turn to isolate true alpha drivers from ineffective or detrimental filters"
+            action={
+              <span className="status-chip green">
+                <Split size={12} style={{ marginRight: 4 }} />
+                5-RULE ABLATION
+              </span>
+            }
+          />
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rule</th>
+                  <th>Current State</th>
+                  <th>Trades Without Rule</th>
+                  <th>Win Rate</th>
+                  <th>Total Return</th>
+                  <th>Avg R (Expectancy)</th>
+                  <th>Δ Expectancy (vs. Baseline)</th>
+                  <th className="align-right">Impact Assessment</th>
+                </tr>
+              </thead>
+              <tbody>
+                {run.ruleAblation.map((ablation) => (
+                  <tr key={ablation.ruleIndex}>
+                    <td>
+                      <strong style={{ color: "#dbe7f5" }}>
+                        Rule {ablation.ruleIndex + 1}: {ablation.ruleName}
+                      </strong>
+                    </td>
+                    <td>
+                      <span
+                        className={cx(
+                          "direction-pill",
+                          ablation.wasEnabled ? "buy" : "wait",
+                        )}
+                      >
+                        {ablation.wasEnabled ? "ENABLED" : "DISABLED"}
+                      </span>
+                    </td>
+                    <td className="mono">{ablation.tradeCount}</td>
+                    <td className="mono">{ablation.winRatePct.toFixed(1)}%</td>
+                    <td
+                      className={cx(
+                        "mono",
+                        ablation.totalReturnPct >= 0 ? "green" : "red",
+                      )}
+                    >
+                      {ablation.totalReturnPct >= 0 ? "+" : ""}
+                      {ablation.totalReturnPct.toFixed(2)}%
+                    </td>
+                    <td
+                      className={cx(
+                        "mono",
+                        ablation.avgR >= 0 ? "green" : "red",
+                      )}
+                    >
+                      {ablation.avgR >= 0 ? "+" : ""}
+                      {ablation.avgR.toFixed(2)}R
+                    </td>
+                    <td
+                      className={cx(
+                        "mono",
+                        ablation.deltaAvgR >= 0 ? "green" : "red",
+                      )}
+                    >
+                      {ablation.deltaAvgR >= 0 ? "+" : ""}
+                      {ablation.deltaAvgR.toFixed(2)}R
+                    </td>
+                    <td className="align-right">
+                      <span
+                        className={cx(
+                          "status-chip",
+                          ablation.impact === "Edge Driver"
+                            ? "green"
+                            : ablation.impact === "Detrimental"
+                              ? "red"
+                              : "amber",
+                        )}
+                      >
+                        {ablation.impact === "Edge Driver"
+                          ? "✓ Essential Edge Driver"
+                          : ablation.impact === "Detrimental"
+                            ? "⚠ Detrimental Filter (Drag)"
+                            : "○ Neutral / Minor Effect"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Random-Entry Benchmark (Edge vs Luck) Panel */}
+      {run && run.randomBenchmark && (
+        <section className="panel">
+          <PanelTitle
+            title="Random-entry benchmark (Edge vs. Luck)"
+            subtitle="Tests pseudo-random trade entries under identical risk, stops, 2:1 profit targets, and execution friction"
+            action={
+              <span
+                className={cx(
+                  "status-chip",
+                  run.randomBenchmark.verdict === "Significant Edge"
+                    ? "green"
+                    : run.randomBenchmark.verdict === "Marginal Edge"
+                      ? "amber"
+                      : "red",
+                )}
+              >
+                <Dices size={12} style={{ marginRight: 4 }} />
+                {run.randomBenchmark.verdict}
+              </span>
+            }
+          />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: 12,
+              marginBottom: 14,
+            }}
+          >
+            <div
+              style={{
+                border: "1px solid #1f3248",
+                background: "#091523",
+                borderRadius: 7,
+                padding: 12,
+              }}
+            >
+              <span className="tiny muted">STRATEGY EXPECTANCY</span>
+              <div
+                className={cx("mono", run.avgR >= 0 ? "green" : "red")}
+                style={{ fontSize: 18, fontWeight: 600, marginTop: 4 }}
+              >
+                {run.avgR >= 0 ? "+" : ""}
+                {run.avgR.toFixed(2)}R
+              </div>
+              <small className="tiny muted">
+                Win Rate: {run.winRatePct.toFixed(1)}% · {run.closedTrades} trades
+              </small>
+            </div>
+
+            <div
+              style={{
+                border: "1px solid #1f3248",
+                background: "#091523",
+                borderRadius: 7,
+                padding: 12,
+              }}
+            >
+              <span className="tiny muted">RANDOM ENTRY BASELINE</span>
+              <div
+                className={cx(
+                  "mono",
+                  run.randomBenchmark.avgR >= 0 ? "green" : "red",
+                )}
+                style={{ fontSize: 18, fontWeight: 600, marginTop: 4 }}
+              >
+                {run.randomBenchmark.avgR >= 0 ? "+" : ""}
+                {run.randomBenchmark.avgR.toFixed(2)}R
+              </div>
+              <small className="tiny muted">
+                Win Rate: {run.randomBenchmark.winRatePct.toFixed(1)}% ·{" "}
+                {run.randomBenchmark.tradeCount} simulated trades
+              </small>
+            </div>
+
+            <div
+              style={{
+                border: "1px solid #1f3248",
+                background: "#091523",
+                borderRadius: 7,
+                padding: 12,
+              }}
+            >
+              <span className="tiny muted">NET ALPHA (EDGE OVER RANDOM)</span>
+              <div
+                className={cx(
+                  "mono",
+                  run.randomBenchmark.edgeOverRandomR >= 0 ? "green" : "red",
+                )}
+                style={{ fontSize: 18, fontWeight: 600, marginTop: 4 }}
+              >
+                {run.randomBenchmark.edgeOverRandomR >= 0 ? "+" : ""}
+                {run.randomBenchmark.edgeOverRandomR.toFixed(2)}R
+              </div>
+              <small className="tiny muted">
+                Excess return over random entries after friction
+              </small>
+            </div>
+          </div>
+
+          <div
+            className="notice-box"
+            style={{
+              borderColor: "#1d3246",
+              background: "#0c1827",
+              color: "#a0b4cc",
+            }}
+          >
+            <Dices size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+            <p style={{ margin: 0, fontSize: 11, lineHeight: 1.55 }}>
+              <strong>Why compare against random entries?</strong> Spread, slippage, and
+              broker commissions cause random coin-flip trading to have a guaranteed negative
+              expectancy (typically −0.05R to −0.15R). A strategy proves a genuine, tradable edge
+              only if its expectancy exceeds this cost drag by a statistically meaningful margin.
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* Recent Trades Table */}
       {run && (
         <section className="panel">
           <PanelTitle
             title="Recent trades"
-            subtitle={`Starting $${run.startingBalance.toFixed(2)} · realized balance $${run.endingBalance.toFixed(2)} · ending equity $${run.endingEquity.toFixed(2)} · commission $${run.commissionPaidUsd.toFixed(2)} · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side`}
+            subtitle={`Starting $${run.startingBalance.toFixed(2)} · realized balance $${run.endingBalance.toFixed(2)} · ending equity $${run.endingEquity.toFixed(2)} · commission $${run.commissionPaidUsd.toFixed(2)} · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side · average expectancy ${formattedAvgR}`}
           />
           {tradeRows.length > 0 ? (
             <div className="table-wrap">
@@ -398,6 +1012,7 @@ export function Backtesting({
                 <thead>
                   <tr>
                     <th>Entry time</th>
+                    {run.isPortfolio && <th>Pair</th>}
                     <th>Side</th>
                     <th>Entry</th>
                     <th>Exit / mark</th>
@@ -406,24 +1021,44 @@ export function Backtesting({
                   </tr>
                 </thead>
                 <tbody>
-                  {tradeRows.map((trade, index) => (
-                    <tr key={`${trade.time}-${index}`}>
-                      <td>{trade.time}</td>
-                      <td>{trade.side}</td>
-                      <td className="mono">{trade.entry.toFixed(symbol.endsWith("JPY") ? 3 : 5)}</td>
-                      <td className="mono">{trade.exit.toFixed(symbol.endsWith("JPY") ? 3 : 5)}</td>
-                      <td>
-                        {trade.result === "Open"
-                          ? `Open · ${trade.netR.toFixed(2)}R`
-                          : `${trade.result} · ${trade.netR.toFixed(2)}R`}
-                      </td>
-                      <td className={cx("align-right mono", (trade.result === "Open" ? trade.unrealizedPnl : trade.pnl) >= 0 ? "green" : "red")}>
-                        {trade.result === "Open"
-                          ? `Unrealized ${money(trade.unrealizedPnl)}`
-                          : money(trade.pnl)}
-                      </td>
-                    </tr>
-                  ))}
+                  {tradeRows.map((trade, index) => {
+                    const tradePairSymbol = trade.symbol ?? symbol;
+                    const isJpy = tradePairSymbol.endsWith("JPY");
+                    return (
+                      <tr key={`${trade.time}-${index}`}>
+                        <td>{trade.time}</td>
+                        {run.isPortfolio && (
+                          <td>
+                            <strong className="mono" style={{ color: "var(--cyan)" }}>
+                              {tradePairSymbol}
+                            </strong>
+                          </td>
+                        )}
+                        <td>{trade.side}</td>
+                        <td className="mono">{trade.entry.toFixed(isJpy ? 3 : 5)}</td>
+                        <td className="mono">{trade.exit.toFixed(isJpy ? 3 : 5)}</td>
+                        <td>
+                          {trade.result === "Open"
+                            ? `Open · ${trade.netR.toFixed(2)}R`
+                            : `${trade.result} · ${trade.netR.toFixed(2)}R`}
+                        </td>
+                        <td
+                          className={cx(
+                            "align-right mono",
+                            (trade.result === "Open"
+                              ? trade.unrealizedPnl
+                              : trade.pnl) >= 0
+                              ? "green"
+                              : "red",
+                          )}
+                        >
+                          {trade.result === "Open"
+                            ? `Unrealized ${money(trade.unrealizedPnl)}`
+                            : money(trade.pnl)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

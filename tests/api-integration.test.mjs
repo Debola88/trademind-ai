@@ -15,6 +15,9 @@ const ingestRoute = await import(
 const paperRoute = await import(
   pathToFileURL(path.join(buildRoot, "app-api-paper-trades-route.mjs"))
 );
+const paperAutoRoute = await import(
+  pathToFileURL(path.join(buildRoot, "app-api-paper-trades-auto-route.mjs"))
+);
 const ingestStore = await import(
   pathToFileURL(path.join(buildRoot, "mock-market-ingest-store.mjs"))
 );
@@ -268,3 +271,45 @@ test("paper-trade store inserts, manually closes, and candle-settles trades", as
   assert.ok(manualUpdate);
   assert.equal(manualUpdate.values[0], 1.1005);
 });
+
+test("paper-trades auto forward test endpoint requires authorization and executes sync", async () => {
+  const previousSecret = process.env.MARKET_DATA_INGEST_SECRET;
+  try {
+    delete process.env.MARKET_DATA_INGEST_SECRET;
+    const unconfigured = await paperAutoRoute.POST(
+      request("/api/paper-trades/auto", {}),
+    );
+    assert.equal(unconfigured.status, 503);
+
+    process.env.MARKET_DATA_INGEST_SECRET = "correct-ingest-secret";
+
+    const unauthorized = await paperAutoRoute.POST(
+      request(
+        "/api/paper-trades/auto",
+        {},
+        { headers: { authorization: "Bearer wrong-secret" } },
+      ),
+    );
+    assert.equal(unauthorized.status, 401);
+
+    const authorized = await paperAutoRoute.POST(
+      request(
+        "/api/paper-trades/auto",
+        {},
+        { headers: { authorization: "Bearer correct-ingest-secret" } },
+      ),
+    );
+    assert.equal(authorized.status, 200);
+    const body = await authorized.json();
+    assert.equal(body.success, true);
+    assert.equal(typeof body.settledTrades, "number");
+    assert.equal(typeof body.newTrades, "number");
+  } finally {
+    if (previousSecret !== undefined) {
+      process.env.MARKET_DATA_INGEST_SECRET = previousSecret;
+    } else {
+      delete process.env.MARKET_DATA_INGEST_SECRET;
+    }
+  }
+});
+
