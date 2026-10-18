@@ -16,7 +16,7 @@ import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { cx, formatPrice } from "@/components/pages/shared";
 import { buildTechnicalSignals } from "@/lib/technical-signals";
-import type { MarketCandle, PageId, Position, Signal } from "@/lib/trademind-types";
+import type { MarketCandle, PageId, PaperRiskPolicy, Position, Signal } from "@/lib/trademind-types";
 
 
 type SavedStrategy = {
@@ -66,6 +66,22 @@ function isPositionList(value: unknown): value is Position[] {
   );
 }
 
+function isPaperRiskPolicy(value: unknown): value is PaperRiskPolicy {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "accountBalanceUsd" in value &&
+    typeof value.accountBalanceUsd === "number" &&
+    Number.isFinite(value.accountBalanceUsd) &&
+    "maxRiskPercent" in value &&
+    typeof value.maxRiskPercent === "number" &&
+    Number.isFinite(value.maxRiskPercent) &&
+    "maxRiskUsd" in value &&
+    typeof value.maxRiskUsd === "number" &&
+    Number.isFinite(value.maxRiskUsd)
+  );
+}
+
 function isMarketCandleList(value: unknown): value is MarketCandle[] {
   return (
     Array.isArray(value) &&
@@ -90,6 +106,10 @@ function isBacktestResult(value: unknown): value is BacktestResult {
   const result = value as Record<string, unknown>;
   return (
     typeof result.source === "string" &&
+    typeof result.strategyName === "string" &&
+    Array.isArray(result.enabledRules) &&
+    result.enabledRules.length === 5 &&
+    result.enabledRules.every((rule) => typeof rule === "boolean") &&
     typeof result.symbol === "string" &&
     typeof result.interval === "string" &&
     typeof result.requestedDays === "number" &&
@@ -215,6 +235,8 @@ export default function TradeMindApp() {
   const [signalFilter, setSignalFilter] = useState("ALL");
   const [selectedSignal, setSelectedSignal] = useState<Signal | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
+  const [paperRiskPolicy, setPaperRiskPolicy] =
+    useState<PaperRiskPolicy | null>(null);
   const [paperTradesError, setPaperTradesError] = useState<string | null>(null);
   const [savedStrategy, setSavedStrategy, strategyStorageError] =
     useLocalStorageState<SavedStrategy>(
@@ -228,7 +250,7 @@ export default function TradeMindApp() {
     );
   const [backtestRun, setBacktestRun, backtestStorageError] =
     useLocalStorageState<BacktestResult | null>(
-      "trademind.latest-backtest.v4",
+      "trademind.latest-backtest.v5",
       null,
       isOptionalBacktestResult,
     );
@@ -274,12 +296,20 @@ export default function TradeMindApp() {
           }
           candleSets[symbol] = payload.candles;
         } catch (error) {
-          errors.push(error instanceof Error ? error.message : `Unable to load ${symbol} candles.`);
+          const message =
+            error instanceof Error ? error.message : "Unknown data error.";
+          errors.push(`${symbol}: ${message}`);
         }
       }));
       if (active) {
         setSignals(buildTechnicalSignals(candleSets, savedStrategy.rules));
-        setSignalsError(Object.keys(candleSets).length === 0 ? errors.join(" ") : null);
+        setSignalsError(
+          errors.length === 0
+            ? null
+            : Object.keys(candleSets).length === 0
+              ? `No pair data loaded. ${errors.join(" ")}`
+              : `Partial signal data: ${errors.join(" ")} Showing results only for pairs that loaded successfully.`,
+        );
         setSignalsLoading(false);
       }
     }
@@ -302,7 +332,9 @@ export default function TradeMindApp() {
           !payload ||
           typeof payload !== "object" ||
           !("trades" in payload) ||
-          !isPositionList(payload.trades)
+          !isPositionList(payload.trades) ||
+          !("riskPolicy" in payload) ||
+          !isPaperRiskPolicy(payload.riskPolicy)
         ) {
           const message =
             payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
@@ -312,6 +344,7 @@ export default function TradeMindApp() {
         }
         if (active) {
           setPositions(payload.trades);
+          setPaperRiskPolicy(payload.riskPolicy);
           setPaperTradesError(null);
         }
       } catch (error) {
@@ -412,10 +445,19 @@ export default function TradeMindApp() {
         }),
       });
       const payload: unknown = await response.json();
-      if (!response.ok || !payload || typeof payload !== "object" || !("trades" in payload) || !isPositionList(payload.trades)) {
+      if (
+        !response.ok ||
+        !payload ||
+        typeof payload !== "object" ||
+        !("trades" in payload) ||
+        !isPositionList(payload.trades) ||
+        !("riskPolicy" in payload) ||
+        !isPaperRiskPolicy(payload.riskPolicy)
+      ) {
         throw new Error(payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string" ? payload.error : "Paper trade could not be saved.");
       }
       setPositions(payload.trades);
+      setPaperRiskPolicy(payload.riskPolicy);
       notify(`Paper trade saved for ${tradePair}. No real order was sent.`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Paper trade could not be saved.");
@@ -701,6 +743,7 @@ export default function TradeMindApp() {
               }
               go={go}
               notify={notify}
+              paperRiskPolicy={paperRiskPolicy}
             />
           )}
           {page === "backtesting" && (
@@ -729,6 +772,7 @@ export default function TradeMindApp() {
               setStop={setTradeStop}
               target={tradeTarget}
               setTarget={setTradeTarget}
+              riskPolicy={paperRiskPolicy}
               onPlace={placePaperTrade}
               onClose={(id) => void updatePaperTrade(id, "close")}
               onJournal={(id, journal) => void updatePaperTrade(id, "journal", journal)}

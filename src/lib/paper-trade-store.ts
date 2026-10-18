@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { getPool } from "@/lib/market-data-store";
+import { calculatePaperTradePnl } from "@/lib/paper-trade-math.mjs";
 
 export type PaperTradeRow = {
   id: string;
@@ -19,26 +20,17 @@ export type PaperTradeRow = {
   last_candle_time: Date | null;
 };
 
-function pipSize(symbol: string) {
-  return symbol.endsWith("JPY") ? 0.01 : 0.0001;
-}
-
 function calculatePnl(
   row: Pick<PaperTradeRow, "symbol" | "side" | "size_lots" | "entry_price">,
   price: number,
 ) {
-  const entry = Number(row.entry_price);
-  const pip = pipSize(row.symbol);
-  const pipValuePerLot = row.symbol.endsWith("JPY")
-    ? (100_000 * pip) / entry
-    : 100_000 * pip;
-  const direction = row.side === "Long" ? 1 : -1;
-  return (
-    direction *
-    ((price - entry) / pip) *
-    pipValuePerLot *
-    Number(row.size_lots)
-  );
+  return calculatePaperTradePnl({
+    symbol: row.symbol,
+    side: row.side,
+    sizeLots: Number(row.size_lots),
+    entry: Number(row.entry_price),
+    price,
+  });
 }
 
 async function progressOpenTrades(client: PoolClient, sessionId: string) {
@@ -103,7 +95,8 @@ async function progressOpenTrades(client: PoolClient, sessionId: string) {
       await client.query(
         `UPDATE paper_trades
          SET current_price = $1, close_price = $1, pnl_usd = $2,
-             status = 'CLOSED', closed_at = $3, last_candle_time = $3
+             status = 'CLOSED', closed_at = $3 + interval '1 hour',
+             last_candle_time = $3
          WHERE id = $4`,
         [
           closePrice,
@@ -207,25 +200,43 @@ export async function closePaperTrade(sessionId: string, id: string) {
       return false;
     }
     await progressOpenTrades(client, sessionId);
-    await client.query(
-      `UPDATE paper_trades
-       SET status = 'CLOSED', closed_at = now(), close_price = current_price,
-           pnl_usd = CASE
-             WHEN side = 'Long' THEN
-               ((current_price - entry_price) /
-                 CASE WHEN symbol LIKE '%JPY' THEN 0.01 ELSE 0.0001 END) *
-               CASE WHEN symbol LIKE '%JPY' THEN 1000 / entry_price ELSE 10 END *
-               size_lots
-             ELSE
-               ((entry_price - current_price) /
-                 CASE WHEN symbol LIKE '%JPY' THEN 0.01 ELSE 0.0001 END) *
-               CASE WHEN symbol LIKE '%JPY' THEN 1000 / entry_price ELSE 10 END *
-               size_lots
-           END
-       WHERE id = $1 AND session_id = $2 AND status = 'OPEN'
-       RETURNING id`,
+    const current = await client.query<{
+      symbol: string;
+      side: "Long" | "Short";
+      size_lots: string;
+      entry_price: string;
+      current_price: string;
+      status: "OPEN" | "CLOSED";
+    }>(
+      `SELECT symbol, side, size_lots::text, entry_price::text,
+              current_price::text, status
+       FROM paper_trades
+       WHERE id = $1 AND session_id = $2
+       FOR UPDATE`,
       [id, sessionId],
     );
+    if (current.rowCount !== 1) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+    const trade = current.rows[0];
+    if (trade.status === "OPEN") {
+      const closePrice = Number(trade.current_price);
+      const pnl = calculatePaperTradePnl({
+        symbol: trade.symbol,
+        side: trade.side,
+        sizeLots: Number(trade.size_lots),
+        entry: Number(trade.entry_price),
+        price: closePrice,
+      });
+      await client.query(
+        `UPDATE paper_trades
+         SET status = 'CLOSED', closed_at = now(), close_price = $1,
+             pnl_usd = $2
+         WHERE id = $3 AND session_id = $4 AND status = 'OPEN'`,
+        [closePrice, pnl, id, sessionId],
+      );
+    }
     await client.query("COMMIT");
     return true;
   } catch (error) {

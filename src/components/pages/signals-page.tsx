@@ -134,7 +134,14 @@ export function SignalsPage({
         </div>
         {loading && <div className="empty-state"><Activity size={24} /><strong>Loading stored candle data</strong><span>Calculating technical indicators.</span></div>}
         {!loading && error && (
-          <div role="alert" className="notice-box"><TrendingDown size={17} /><p>{error}</p></div>
+          <div role="alert" className="notice-box">
+            <TrendingDown size={17} />
+            <p>
+              <strong>{signals.length > 0 ? "Partial market-data results" : "Market-data unavailable"}</strong>
+              <br />
+              {error}
+            </p>
+          </div>
         )}
         {!loading && !error && signals.length === 0 && (
           <div className="empty-state">

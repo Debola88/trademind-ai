@@ -45,6 +45,12 @@ export type Position = {
   journal: string;
 };
 
+export type PaperRiskPolicy = {
+  accountBalanceUsd: number;
+  maxRiskPercent: number;
+  maxRiskUsd: number;
+};
+
 export type MarketCandle = {
   time: string;
   open: number;

@@ -1,3 +1,7 @@
+import { loadProjectEnv } from "./refresh-market-data.mjs";
+
+await loadProjectEnv();
+
 const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:3000")
   .replace(/\/+$/, "");
 const secret = process.env.MARKET_DATA_INGEST_SECRET;
@@ -7,7 +11,9 @@ const symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
 const timeframes = ["15min", "1h", "4h", "1day"];
 
 if (!secret) {
-  throw new Error("Set MARKET_DATA_INGEST_SECRET before running the backfill.");
+  throw new Error(
+    "Set MARKET_DATA_INGEST_SECRET in .env, .env.local, or the process environment before running the backfill.",
+  );
 }
 if (!Number.isInteger(count) || count < 2000 || count > 20000) {
   throw new Error("Choose a candle count between 2000 and 20000.");
@@ -28,7 +34,7 @@ for (const symbol of symbols) {
         authorization: `Bearer ${secret}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ symbol, timeframe, count }),
+      body: JSON.stringify({ symbol, timeframe, count, mode: "backfill" }),
       signal: AbortSignal.timeout(300_000),
     });
     const result = await response.json();

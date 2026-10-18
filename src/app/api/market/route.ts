@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
   const requestedTimeframe = searchParams.get("timeframe") ?? "1H";
   const timeframe = timeframeMap[requestedTimeframe];
   const daysValue = searchParams.get("days");
+  const days = daysValue === null ? undefined : Number(daysValue);
 
   if (!marketSymbols.includes(symbol as MarketSymbol)) {
     return NextResponse.json(
@@ -48,14 +49,19 @@ export async function GET(request: NextRequest) {
       { status: 400 },
     );
   }
-  if (daysValue !== null && !["7", "30", "90"].includes(daysValue)) {
+  if (
+    daysValue !== null &&
+    (typeof days !== "number" ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 365)
+  ) {
     return NextResponse.json(
-      { error: "Historical period must be 7, 30, or 90 days." },
+      { error: "Historical range must be an integer between 1 and 365 days." },
       { status: 400 },
     );
   }
 
-  const days = daysValue === null ? undefined : Number(daysValue);
   const limit = days
     ? Math.min(days * candlesPerDay[timeframe] + 100, 20_000)
     : 500;

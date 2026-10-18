@@ -2,7 +2,8 @@
 
 import { ShieldCheck, Save, BrainCircuit, FlaskConical } from "lucide-react";
 import { PanelTitle, cx } from "./shared";
-import type { PageId, Signal } from "@/lib/trademind-types";
+import type { PageId, PaperRiskPolicy } from "@/lib/trademind-types";
+import { londonMomentumRuleDefinitions } from "@/lib/london-momentum-rules.mjs";
 import type { CSSProperties } from "react";
 
 export function StrategyBuilder({
@@ -14,6 +15,7 @@ export function StrategyBuilder({
   setPair,
   go,
   notify,
+  paperRiskPolicy,
 }: {
   name: string;
   setName: (v: string) => void;
@@ -23,46 +25,29 @@ export function StrategyBuilder({
   setPair: (v: string) => void;
   go: (p: PageId) => void;
   notify: (v: string) => void;
+  paperRiskPolicy: PaperRiskPolicy | null;
 }) {
   const ruleGroups: Array<{
     title: string;
     description: string;
-    items: Array<[string, string]>;
+    items: number[];
   }> = [
     {
       title: "Trend conditions",
       description: "Define directional bias and the allowed trading window",
-      items: [
-        [
-          "EMA20 / EMA50 trend alignment",
-          "Take long setups above the 50-period EMA and shorts below it",
-        ],
-        ["London session only", "Enter between 07:00 and 11:00 London time"],
-      ],
+      items: [0, 1],
     },
     {
       title: "Price action",
       description: "Wait for price to reach a meaningful area",
-      items: [
-        [
-          "EMA20 pullback",
-          "The signal candle retraces to the 20-period EMA and closes back through it",
-        ],
-        [
-          "Liquidity sweep",
-          "Require a five-candle swing sweep and close back into the range",
-        ],
-      ],
+      items: [2, 3],
     },
     {
       title: "Entry confirmation",
       description: "Require a candle to confirm the trade direction",
-      items: [
-        ["Directional candle confirmation", "Signal candle closes in the trade direction"],
-      ],
+      items: [4],
     },
   ];
-  let n = 0;
   const passed = rules.filter(Boolean).length;
   return (
     <div className="dashboard-stack">
@@ -111,8 +96,9 @@ export function StrategyBuilder({
             <section className="panel" key={group.title}>
               <PanelTitle title={group.title} subtitle={group.description} />
               <div className="rule-list">
-                {group.items.map(([title, desc]) => {
-                  const idx = n++;
+                {group.items.map((idx) => {
+                  const { name: title, description: desc } =
+                    londonMomentumRuleDefinitions[idx];
                   return (
                     <div className="rule-row" key={title}>
                       <div className="rule-copy">
@@ -168,8 +154,12 @@ export function StrategyBuilder({
               <strong>{passed} of 5</strong>
             </div>
             <div className="summary-line">
-              <span>Risk per trade</span>
-              <strong>1.0%</strong>
+              <span>Max paper risk / trade</span>
+              <strong>
+                {paperRiskPolicy
+                  ? `${paperRiskPolicy.maxRiskPercent}% · $${paperRiskPolicy.maxRiskUsd.toFixed(2)}`
+                  : "Loading server policy"}
+              </strong>
             </div>
             <div className="summary-line">
               <span>Target</span>
@@ -202,8 +192,12 @@ export function StrategyBuilder({
           <div className="notice-box">
             <ShieldCheck size={17} />
             <p>
-              Risk limits help structure decisions but cannot prevent gaps,
-              slippage, or losses. Validate rules on unseen data.
+              The server rejects paper orders whose estimated stop loss exceeds
+              this limit. The configured paper balance is{" "}
+              {paperRiskPolicy
+                ? `$${paperRiskPolicy.accountBalanceUsd.toFixed(2)}`
+                : "loading"}
+              . Gaps, slippage, spreads, swaps, and margin are not included.
             </p>
           </div>
         </aside>

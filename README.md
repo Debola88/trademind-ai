@@ -28,7 +28,7 @@ npm start
 - Interactive chart timeframe and instrument selectors
 - Signal filtering and details
 - Strategy rule toggles persisted in browser storage
-- Historical London Momentum Pullback backtests using stored Postgres candles, transaction-cost assumptions, and a final 30% out-of-sample holdout
+- Historical London Momentum Pullback backtests using stored Postgres candles, transaction-cost assumptions, and a selected 7-, 30-, or 90-day out-of-sample window
 - PostgreSQL-backed paper trades with automatic candle-based stop/target progression, manual close, and journal notes
 - Clear historical-data and simulation labeling; broker execution is not implemented
 
@@ -45,18 +45,19 @@ Set these server-only environment variables:
 - `DATABASE_URL`: connection string for a Postgres database. Include the provider's required TLS options for hosted databases.
 - `TWELVE_DATA_API_KEY`: Twelve Data API key used only by the ingestion endpoint.
 - `MARKET_DATA_INGEST_SECRET`: a long random bearer token that protects ingestion.
+- `PAPER_SESSION_SECRET`: a separate long random secret used to sign paper-trading session cookies. Keep it distinct from `MARKET_DATA_INGEST_SECRET`.
 - Optional: `MARKET_DATA_API_URL` for the backfill script (defaults to `http://localhost:3000`).
 
 ### Local PostgreSQL with Docker
 
-Copy `.env.example` to `.env` and replace its placeholder values with random local secrets. `.env` is ignored by Git. Then start the database and app:
+Copy `.env.example` to `.env`, provide your Twelve Data API key, and replace the secret placeholders with independently generated random values. In particular, use a distinct `PAPER_SESSION_SECRET` and `MARKET_DATA_INGEST_SECRET`. `.env` is ignored by Git. Then start the database and app:
 
 ```bash
 docker compose up -d postgres
 npm run dev
 ```
 
-The local Postgres container listens on `localhost:56000`, applies both SQL files in `database/migrations/` automatically on first startup, and keeps data in a named Docker volume. For an existing database created before the paper-trade migration was added, apply `database/migrations/002_paper_trades.sql` once manually; Compose init scripts do not rerun against an existing volume. The database URL, Twelve Data key, ingestion secret, and optional `PAPER_SESSION_SECRET` are read by the server; restart the Next.js server after changing them. If `PAPER_SESSION_SECRET` is unset, the server uses `MARKET_DATA_INGEST_SECRET` to sign the browser session.
+The local Postgres container listens on `localhost:56000`, applies both SQL files in `database/migrations/` automatically on first startup, and keeps data in a named Docker volume. For an existing database created before the paper-trade migration was added, apply `database/migrations/002_paper_trades.sql` once manually; Compose init scripts do not rerun against an existing volume. The database URL, Twelve Data key, ingestion secret, and paper-session secret are read by the server; restart the Next.js server after changing them. The application can fall back to `MARKET_DATA_INGEST_SECRET` if `PAPER_SESSION_SECRET` is unset, but configuring the distinct session secret avoids coupling cookie validity to ingestion-secret rotation.
 
 After configuration, populate 5,000 candles for each supported pair and timeframe:
 
@@ -66,21 +67,38 @@ npm run dev
 npm run market-data:backfill
 ```
 
-The backfill script processes EUR/USD, GBP/USD, USD/JPY, and AUD/USD at 15-minute, 1-hour, 4-hour, and daily intervals sequentially, pausing eight seconds between requests by default. Pass a different count as the script's first argument (2,000–20,000); configure `MARKET_DATA_BACKFILL_DELAY_MS` to change the pause. Re-running is safe: candles are upserted by pair, timeframe, and timestamp. Schedule the protected ingestion endpoint periodically to refresh stored data. For forward paper testing, ingest each pair's 1-hour candles at least hourly; the app itself does not schedule ingestion:
+The backfill script processes EUR/USD, GBP/USD, USD/JPY, and AUD/USD at 15-minute, 1-hour, 4-hour, and daily intervals sequentially, pausing eight seconds between requests by default. Pass a different count as the script's first argument (2,000–20,000); configure `MARKET_DATA_BACKFILL_DELAY_MS` to change the pause. The script explicitly uses `backfill` mode. Re-running is safe: candles are upserted by pair, timeframe, and timestamp.
 
 ```http
 POST /api/market/ingest
 Authorization: Bearer <MARKET_DATA_INGEST_SECRET>
 Content-Type: application/json
 
-{"symbol":"EUR/USD","timeframe":"1h","count":5000}
+{"symbol":"EUR/USD","timeframe":"1h","mode":"refresh","count":10}
 ```
 
-Chart, signal, and backtest reads query Postgres only; they do not call Twelve Data. The backtest's 30- and 90-day requests query the corresponding stored candle range. The Twelve Data plan must permit the requested interval and history depth; ingestion reports provider/API-key, database, and insufficient-history errors rather than substituting demo data.
+For regular refreshes, `mode` defaults to `refresh`, `count` defaults to 10, and requests are bounded to 1–500 latest candles. This re-fetches a small recent window so delayed or revised provider candles can be upserted. Use `mode: "backfill"` for historical imports; it defaults to 5,000 candles and allows 2,000–20,000, and the backfill script selects this mode automatically.
+
+For scheduled forward-paper data, the refresh checker processes the latest 10 hourly candles for each pair and checks database freshness. It reads `MARKET_DATA_INGEST_SECRET` from `.env` (or the process environment), then reads the Postgres-backed market API and checks each latest candle is no more than three hours old while the FX market is open. It logs per-pair outcomes and exits unsuccessfully on ingestion errors or stale data. Set `MARKET_DATA_API_URL` for the API base URL or `MARKET_DATA_MAX_CANDLE_AGE_HOURS` to change the freshness threshold.
+
+### Cloud schedule (works while your PC is off)
+
+The repository includes a GitHub Actions workflow that runs the same refresh checker hourly and can also be started with **Run workflow**.
+
+Before enabling it, deploy TradeMind AI to a host with a publicly reachable HTTPS API and configure that host with `DATABASE_URL`, `TWELVE_DATA_API_KEY`, and `MARKET_DATA_INGEST_SECRET`. The database must also be remotely hosted/reachable by the app; the local Docker Postgres container is not available when your PC is off. In GitHub repository **Settings → Secrets and variables → Actions**, add:
+
+- Repository variable `MARKET_DATA_API_URL`: the deployed app's base URL (HTTPS, no `/api` suffix).
+- Repository secret `MARKET_DATA_INGEST_SECRET`: the same ingestion secret configured on the deployed app.
+
+Then use **Actions → Refresh market data → Run workflow** to verify the first execution and inspect its per-pair freshness logs. Scheduled workflows run from the default branch; GitHub can delay scheduled starts during busy periods, so this is not a real-time guarantee. The hosted API/database must remain available. Forex closure periods (including the first hour after Sunday reopening) are excluded from the age check; market holidays may still produce stale-data alerts. For a local-only setup, run `npm run market-data:refresh` hourly from Windows Task Scheduler instead, with the Next.js server running; that local task will not execute while the PC is off.
+
+The dashboard's own polling only reads stored data; it does not run ingestion. Confirm the cloud workflow is succeeding and candle timestamps are fresh before treating paper-trading records as forward-test evidence.
+
+Chart, signal, and backtest reads query Postgres only; they do not call Twelve Data. The backtest's 7-, 30-, and 90-day out-of-sample windows query approximately 24, 100, and 300 days of stored candles respectively. The Twelve Data plan must permit the requested interval and history depth; ingestion reports provider/API-key, database, and insufficient-history errors rather than substituting demo data.
 
 ## London Momentum Pullback backtest
 
-The backtest uses historical 1-hour candles for the selected 30- or 90-day period. It reserves the first 70% of candles for indicator warm-up and reports performance only on the final 30% out-of-sample holdout. This is a single holdout test, not rolling walk-forward validation. Its rules are explicit and configurable in Strategy Builder:
+The selected 7-, 30-, or 90-day period defines the out-of-sample test window. Earlier stored 1-hour candles provide the strategy's historical context and indicator warm-up; the app requests approximately 3.33 times the selected window to leave sufficient pre-test data. The engine requires at least 200 total candles, including 50 prior candles and 60 completed candles in the holdout, and reports performance only within the selected window. This is a single holdout test, not rolling walk-forward validation. Ensure the database has enough backfilled hourly history (approximately 24, 100, or 300 days for the respective windows); for the 90-day window, backfill at least 10,000 1-hour candles. Its rules are explicit and configurable in Strategy Builder:
 
 - EMA20/EMA50 trend alignment determines direction.
 - Entries are limited to 07:00–11:00 Europe/London time, including daylight-saving changes.
@@ -94,13 +112,17 @@ Trades that have not hit their stop or target by the end of the selected history
 
 ## Paper trading and readiness
 
-Paper trades are isolated by a signed browser-session cookie and persisted in `paper_trades`. On each paper-trade read, stored completed hourly candles are applied in timestamp order; a stop is conservatively assumed to fill before a target if both are touched in the same candle. A manually closed trade uses its most recently stored mark. Journal notes are persisted alongside the trade.
+Paper trades are isolated by a signed browser-session cookie and persisted in `paper_trades`. The API enforces a per-trade maximum loss at the configured stop: `PAPER_MAX_RISK_PERCENT` (default `1`) of `PAPER_ACCOUNT_BALANCE_USD` (default `$10,000`). The Strategy Builder displays this server-provided policy, and the order ticket estimates the stop risk; the API independently rejects an order over the limit. Configure these values on the server and restart the app after changes. The check estimates loss from entry-to-stop distance using standard FX lot/pip values; it does not include gaps, spreads, commissions, swaps, slippage, or aggregate exposure across open trades, so realized losses can exceed the configured cap. This is a paper-order guard, not a real-broker control.
 
-Forward testing is not automated: arrange periodic ingestion for each supported pair, monitor API/database errors, and retain the data and journal for at least several months and 100+ trades before considering any separate live-trading system. No live order endpoints or broker credentials are present in this app. If ever evaluated outside this prototype, use independent controls, a 0.5–1% maximum risk-per-trade policy, and a hard maximum-drawdown stop.
+On each paper-trade read, stored completed hourly candles are applied in timestamp order; a stop is conservatively assumed to fill before a target if both are touched in the same candle. A manually closed trade uses its most recently stored mark. Journal notes are persisted alongside the trade.
+
+`npm test` runs strategy/math checks plus request-to-handler API lifecycle tests for ingestion limits, paper-order validation, API serialization, persistence calls, journal/manual close, and candle-based stop/target settlement. The integration harness uses controlled in-memory persistence and a fake PostgreSQL client; it does not contact Twelve Data or validate against a live PostgreSQL instance.
+
+The cloud refresh workflow is prepared but is not active until you deploy the API/database and configure its GitHub Actions variable and secret as described above. After enabling it, monitor failed workflow runs and retain forward-paper data and journals for several months and 100+ trades before considering any separate live-trading system. No live order endpoints or broker credentials are present in this app. If ever evaluated outside this prototype, use independent controls, a 0.5–1% maximum risk-per-trade policy, and a hard maximum-drawdown stop.
 
 ## Suggested next integrations
 
-1. Automated, observable candle ingestion and forward-test reporting
+1. Deploy the app with managed Postgres, then configure and monitor the cloud ingestion workflow
 2. Rolling walk-forward evaluation with stronger execution-cost modeling
 3. Multi-user authentication and account-scoped data, if required
 4. Broker sandbox integration only after independent validation

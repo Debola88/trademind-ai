@@ -172,6 +172,7 @@ export async function ingestProviderCandles(options: {
   const skippedTimes = new Set<string>();
   let endDate: string | undefined;
   let earliestSeen: string | undefined;
+  let paginationStalled = false;
 
   while (collected.size < options.count) {
     const batchSize = Math.min(5000, options.count - collected.size);
@@ -222,9 +223,12 @@ export async function ingestProviderCandles(options: {
       rows[0].time,
     );
     if (earliestSeen && batchEarliest >= earliestSeen) {
-      throw new Error(
-        "Twelve Data pagination did not advance to older candles; ingestion stopped to avoid storing duplicate pages.",
-      );
+      // The provider sent nothing older than what is already collected, so
+      // asking again would only loop. Stop paging and keep the valid candles
+      // gathered so far; the shortfall check below decides whether that is
+      // close enough to what was requested.
+      paginationStalled = true;
+      break;
     }
     earliestSeen = batchEarliest;
     for (const row of rows) {
@@ -251,9 +255,20 @@ export async function ingestProviderCandles(options: {
   if (candles.length === 0) {
     throw new Error("Twelve Data returned no historical candles to store.");
   }
-  if (candles.length < options.count) {
+  // A handful of missing candles (skipped bad bars, or a provider that stops
+  // paging near the end of its history) should not discard thousands of good
+  // ones. A large shortfall still fails, because that usually means a data plan
+  // limit or too little history for the request.
+  const shortfallCandles = options.count - candles.length;
+  const allowedShortfall = Math.max(10, Math.ceil(options.count * 0.01));
+  if (shortfallCandles > allowedShortfall) {
     throw new Error(
       `Twelve Data returned only ${candles.length} of ${options.count} requested candles. Check your data plan and requested history.`,
+    );
+  }
+  if (shortfallCandles > 0) {
+    console.warn(
+      `Stored ${candles.length} of ${options.count} requested ${options.symbol} ${options.timeframe} candles${paginationStalled ? " (the provider stopped returning older candles)" : ""}.`,
     );
   }
 
@@ -274,6 +289,7 @@ export async function ingestProviderCandles(options: {
     requestedCandles: options.count,
     firstCandleAt: candles[0].time,
     lastCandleAt: candles[candles.length - 1].time,
+    shortfallCandles,
     skippedInvalidCandles: skippedInvalidCandleTimes.length,
     skippedInvalidCandleTimes: skippedInvalidCandleTimes.slice(0, 20),
   };

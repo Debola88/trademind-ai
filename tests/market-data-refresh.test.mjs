@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  isForexMarketOpen,
+  loadProjectEnv,
+} from "../scripts/refresh-market-data.mjs";
+
+test("isForexMarketOpen enforces Sunday reopening grace period and weekly boundaries", () => {
+  // EDT is UTC-4.
+  // Sunday 2026-10-18:
+  // 17:59 EDT = 21:59 UTC (closed)
+  assert.equal(isForexMarketOpen(new Date("2026-10-18T21:59:00Z")), false);
+  // 18:00 EDT = 22:00 UTC (weekly reopening; first hour is grace period, excluded from stale-candle checks)
+  assert.equal(isForexMarketOpen(new Date("2026-10-18T22:00:00Z")), false);
+  // 18:30 EDT = 22:30 UTC (grace period)
+  assert.equal(isForexMarketOpen(new Date("2026-10-18T22:30:00Z")), false);
+  // 18:59 EDT = 22:59 UTC (grace period)
+  assert.equal(isForexMarketOpen(new Date("2026-10-18T22:59:00Z")), false);
+  // 19:00 EDT = 23:00 UTC (grace period expired; market fully open for freshness checks)
+  assert.equal(isForexMarketOpen(new Date("2026-10-18T23:00:00Z")), true);
+  // 23:30 EDT = 2026-10-19T03:30 UTC
+  assert.equal(isForexMarketOpen(new Date("2026-10-19T03:30:00Z")), true);
+
+  // Weekdays:
+  // Monday 10:00 EDT = 14:00 UTC
+  assert.equal(isForexMarketOpen(new Date("2026-10-19T14:00:00Z")), true);
+  // Thursday 15:00 EDT = 19:00 UTC
+  assert.equal(isForexMarketOpen(new Date("2026-10-22T19:00:00Z")), true);
+
+  // Friday close:
+  // Friday 16:59 EDT = 20:59 UTC (open)
+  assert.equal(isForexMarketOpen(new Date("2026-10-23T20:59:00Z")), true);
+  // Friday 17:00 EDT = 21:00 UTC (closed)
+  assert.equal(isForexMarketOpen(new Date("2026-10-23T21:00:00Z")), false);
+  // Friday 18:00 EDT = 22:00 UTC (closed)
+  assert.equal(isForexMarketOpen(new Date("2026-10-23T22:00:00Z")), false);
+
+  // Saturday:
+  // Saturday 12:00 EDT = 16:00 UTC (closed)
+  assert.equal(isForexMarketOpen(new Date("2026-10-24T16:00:00Z")), false);
+});
+
+test("loadProjectEnv loads .env.local with precedence over .env and preserves existing env", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "trademind-env-test-"));
+  const tmpDirUrl = pathToFileURL(tmpDir.endsWith(path.sep) ? tmpDir : `${tmpDir}${path.sep}`);
+
+  try {
+    await writeFile(
+      path.join(tmpDir, ".env"),
+      [
+        "EXISTING_VAR=from_env",
+        "ENV_ONLY_VAR=from_env",
+        "SHARED_VAR=from_env",
+        'QUOTED_VAR="hello world"',
+        "# COMMENT_VAR=ignored",
+      ].join("\n"),
+    );
+
+    await writeFile(
+      path.join(tmpDir, ".env.local"),
+      [
+        "SHARED_VAR=from_local",
+        "LOCAL_ONLY_VAR=from_local",
+        "EXISTING_VAR=from_local",
+      ].join("\n"),
+    );
+
+    const targetEnv = { EXISTING_VAR: "original_value" };
+    await loadProjectEnv(targetEnv, tmpDirUrl);
+
+    assert.equal(targetEnv.EXISTING_VAR, "original_value"); // Process env preserved
+    assert.equal(targetEnv.SHARED_VAR, "from_local"); // .env.local overrides .env
+    assert.equal(targetEnv.LOCAL_ONLY_VAR, "from_local"); // .env.local loaded
+    assert.equal(targetEnv.ENV_ONLY_VAR, "from_env"); // .env loaded
+    assert.equal(targetEnv.QUOTED_VAR, "hello world"); // quotes stripped
+    assert.equal(targetEnv.COMMENT_VAR, undefined); // comments ignored
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+});

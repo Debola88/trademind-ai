@@ -1,0 +1,41 @@
+name: Refresh market data
+
+on:
+  schedule:
+    - cron: "13 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MARKET_DATA_API_URL: ${{ vars.MARKET_DATA_API_URL }}
+      MARKET_DATA_INGEST_SECRET: ${{ secrets.MARKET_DATA_INGEST_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Validate cloud endpoint and secret
+        shell: bash
+        run: |
+          if [[ -z "$MARKET_DATA_API_URL" || -z "$MARKET_DATA_INGEST_SECRET" ]]; then
+            echo "Configure the MARKET_DATA_API_URL repository variable and MARKET_DATA_INGEST_SECRET repository secret."
+            exit 1
+          fi
+          if [[ "$MARKET_DATA_API_URL" != https://* ]]; then
+            echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
+            exit 1
+          fi
+      - name: Refresh candles and verify freshness
+        run: npm run market-data:refresh

@@ -4,7 +4,7 @@ import { AlertTriangle, FileChartColumn, Gauge, Target, TrendingDown, TrendingUp
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { MetricCard, PanelTitle, money, cx } from "./shared";
 import { useState } from "react";
-import { runLondonMomentumPullback, type BacktestCandle, type BacktestResult } from "@/lib/backtest-engine";
+import { getBacktestHistoryDays, runLondonMomentumPullback, type BacktestCandle, type BacktestResult } from "@/lib/backtest-engine";
 
 export function Backtesting({
   run,
@@ -16,7 +16,7 @@ export function Backtesting({
   strategyPair,
 }: {
   run: BacktestResult | null;
-  setRun: (result: BacktestResult) => void;
+  setRun: (result: BacktestResult | null) => void;
   period: string;
   setPeriod: (v: string) => void;
   rules: boolean[];
@@ -32,6 +32,8 @@ export function Backtesting({
   const [error, setError] = useState<string | null>(null);
 
   async function runBacktest() {
+    setRun(null);
+    setError(null);
     const startingBalance = Number(balance);
     const spreadPips = Number(spread);
     const slippagePips = Number(slippage);
@@ -53,10 +55,12 @@ export function Backtesting({
     setLoading(true);
     setError(null);
     try {
+      const days = Number(period.replace("D", ""));
+      const historyDays = getBacktestHistoryDays(days);
       const params = new URLSearchParams({
         symbol,
         timeframe: "1H",
-        days: period.replace("D", ""),
+        days: String(historyDays),
       });
       const response = await fetch(`/api/market?${params.toString()}`, {
         cache: "no-store",
@@ -100,7 +104,6 @@ export function Backtesting({
         throw new Error("The market data provider returned invalid candles.");
       }
 
-      const days = Number(period.replace("D", ""));
       const toUtcTimestamp = (time: string) => {
         const isoTime = time.replace(" ", "T");
         const normalizedTime =
@@ -128,24 +131,21 @@ export function Backtesting({
       if (!Number.isFinite(latestTimestamp)) {
         throw new Error("The market data provider returned an invalid timestamp.");
       }
-      const cutoff = latestTimestamp - days * 24 * 60 * 60 * 1000;
-      const periodCandles = closedCandles.filter(
-        (candle) => toUtcTimestamp(candle.time) >= cutoff,
-      );
-      const firstTimestamp = periodCandles[0]
-        ? toUtcTimestamp(periodCandles[0].time)
+      const firstTimestamp = closedCandles[0]
+        ? toUtcTimestamp(closedCandles[0].time)
         : Number.NaN;
       const coverageDays =
         (latestTimestamp - firstTimestamp) / (24 * 60 * 60 * 1000);
-      if (coverageDays < days - 2) {
+      if (coverageDays < historyDays - 2) {
         throw new Error(
-          `The market data provider supplied only ${Math.max(0, coverageDays).toFixed(1)} days of history for the requested ${days}-day period.`,
+          `Stored market data covers only ${Math.max(0, coverageDays).toFixed(1)} days; approximately ${historyDays} days are needed to test a ${days}-day out-of-sample window.`,
         );
       }
       const result = runLondonMomentumPullback({
+        strategyName,
         symbol,
         source: payload.source,
-        candles: periodCandles,
+        candles: closedCandles,
         requestedDays: days,
         startingBalance,
         spreadPips,
@@ -204,12 +204,13 @@ export function Backtesting({
             </select>
           </div>
           <div>
-            <label className="field-label">PERIOD</label>
+            <label className="field-label">OUT-OF-SAMPLE WINDOW</label>
             <select
               className="input-control"
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
             >
+              <option value="7D">7 days</option>
               <option value="30D">30 days</option>
               <option value="90D">90 days</option>
             </select>
@@ -260,9 +261,10 @@ export function Backtesting({
         </div>
         <div className="backtest-actions">
           <span className="muted tiny">
-            <AlertTriangle size={13} /> 70% is indicator warm-up only; reported
-            metrics use the final 30% holdout. Costs include spread, two-sided
-            slippage and two-sided commission. Risk is 1% per trade.
+            <AlertTriangle size={13} /> The selected window defines the
+            out-of-sample period; earlier candles provide indicator warm-up and
+            historical context. Costs include spread, two-sided slippage and
+            two-sided commission. Risk is 1% per trade.
           </span>
           <button
             className="button primary-button"
@@ -321,11 +323,11 @@ export function Backtesting({
           title="Equity curve"
           subtitle={
             run
-              ? `OUT OF SAMPLE · ${run.outOfSampleStartTime.slice(0, 16)} to ${run.endTime.slice(0, 16)} · ${run.outOfSampleCandleCount} candles (${run.inSampleCandleCount} warm-up excluded) · ${run.source}`
+              ? `${run.strategyName} · ${run.symbol} · ${run.requestedDays} days · ${run.enabledRules.filter(Boolean).length}/5 rules · OUT OF SAMPLE ${run.outOfSampleStartTime.slice(0, 16)} to ${run.endTime.slice(0, 16)} · ${run.outOfSampleCandleCount} candles · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side · commission $${run.commissionPerLotPerSideUsd}/lot/side · ${run.source}`
               : "The curve will use the actual results of your next run"
           }
           action={
-            run ? <span className="status-chip green">30% holdout · OOS</span> : undefined
+          run ? <span className="status-chip green">OOS WINDOW</span> : undefined
           }
         />
         <div className="backtest-chart">

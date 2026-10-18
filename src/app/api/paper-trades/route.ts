@@ -7,11 +7,33 @@ import {
   updatePaperTradeJournal,
 } from "@/lib/paper-trade-store";
 import { marketSymbols } from "@/lib/market-data-store";
+import { calculatePaperTradeRiskUsd } from "@/lib/paper-trade-math.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const cookieName = "trademind-paper-session";
+
+function paperRiskPolicy() {
+  const readSetting = (name: string, fallback: number) => {
+    const raw = process.env[name];
+    const value = raw === undefined ? fallback : Number(raw);
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error(`${name} must be a positive number.`);
+    }
+    return value;
+  };
+  const accountBalanceUsd = readSetting("PAPER_ACCOUNT_BALANCE_USD", 10_000);
+  const maxRiskPercent = readSetting("PAPER_MAX_RISK_PERCENT", 1);
+  if (maxRiskPercent > 100) {
+    throw new Error("PAPER_MAX_RISK_PERCENT must not exceed 100.");
+  }
+  return {
+    accountBalanceUsd,
+    maxRiskPercent,
+    maxRiskUsd: (accountBalanceUsd * maxRiskPercent) / 100,
+  };
+}
 
 function sessionSecret() {
   const secret =
@@ -92,14 +114,18 @@ export async function GET(request: NextRequest) {
   try {
     const session = sessionFor(request);
     const trades = await listPaperTrades(session.id);
+    const riskPolicy = paperRiskPolicy();
     return withSessionCookie(
-      NextResponse.json({ trades: trades.map(serializeTrade) }, {
+      NextResponse.json({ trades: trades.map(serializeTrade), riskPolicy }, {
         headers: { "Cache-Control": "private, no-store" },
       }),
       session,
     );
   } catch (error) {
     console.error("Unable to load paper trades.", error);
+    if (error instanceof Error && error.message.startsWith("PAPER_")) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     return NextResponse.json(
       { error: "Paper-trade storage is unavailable. Check DATABASE_URL and apply database/migrations/002_paper_trades.sql." },
       { status: 503 },
@@ -133,6 +159,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Paper-trade fields or risk levels are invalid." }, { status: 400 });
     }
 
+    const riskPolicy = paperRiskPolicy();
+    const riskUsd = calculatePaperTradeRiskUsd({
+      symbol,
+      sizeLots: Number(sizeLots),
+      entry: Number(entry),
+      stop: Number(stop),
+    });
+    if (riskUsd > riskPolicy.maxRiskUsd + 1e-8) {
+      return NextResponse.json(
+        {
+          error: `Estimated loss at the stop is $${riskUsd.toFixed(2)}, above the configured paper-trade limit of $${riskPolicy.maxRiskUsd.toFixed(2)} (${riskPolicy.maxRiskPercent}% of $${riskPolicy.accountBalanceUsd.toFixed(2)}). Reduce the lot size or tighten the stop.`,
+        },
+        { status: 400 },
+      );
+    }
+
     const session = sessionFor(request);
     await createPaperTrade(session.id, {
       symbol,
@@ -144,11 +186,17 @@ export async function POST(request: NextRequest) {
     });
     const trades = await listPaperTrades(session.id);
     return withSessionCookie(
-      NextResponse.json({ trades: trades.map(serializeTrade) }, { status: 201 }),
+      NextResponse.json(
+        { trades: trades.map(serializeTrade), riskPolicy },
+        { status: 201 },
+      ),
       session,
     );
   } catch (error) {
     console.error("Unable to create paper trade.", error);
+    if (error instanceof Error && error.message.startsWith("PAPER_")) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     return NextResponse.json(
       { error: error instanceof Error && error.message.startsWith("No stored hourly")
         ? error.message

@@ -1,3 +1,5 @@
+import { evaluateLondonMomentumRules } from "@/lib/london-momentum-rules.mjs";
+
 export type BacktestCandle = {
   time: string;
   open: number;
@@ -21,6 +23,8 @@ export type BacktestTrade = {
 
 export type BacktestResult = {
   source: string;
+  strategyName: string;
+  enabledRules: boolean[];
   symbol: string;
   interval: string;
   requestedDays: number;
@@ -46,6 +50,7 @@ export type BacktestResult = {
 };
 
 export type BacktestOptions = {
+  strategyName: string;
   symbol: string;
   source: string;
   candles: BacktestCandle[];
@@ -56,6 +61,38 @@ export type BacktestOptions = {
   commissionPerLotPerSideUsd: number;
   enabledRules: boolean[];
 };
+
+export function getBacktestHistoryDays(outOfSampleDays: number) {
+  if (![7, 30, 90].includes(outOfSampleDays)) {
+    throw new Error("Choose a supported out-of-sample window.");
+  }
+  return Math.ceil(outOfSampleDays / 0.3);
+}
+
+export function resolveCandleExit(
+  side: "Long" | "Short",
+  candle: BacktestCandle,
+  stop: number,
+  target: number,
+): { exit: number; result: "Stop" | "Target" } | null {
+  const stopGapped = side === "Long" ? candle.open <= stop : candle.open >= stop;
+  const targetGapped =
+    side === "Long" ? candle.open >= target : candle.open <= target;
+  const stopTouched =
+    stopGapped ||
+    (side === "Long" ? candle.low <= stop : candle.high >= stop);
+  const targetTouched =
+    targetGapped ||
+    (side === "Long" ? candle.high >= target : candle.low <= target);
+
+  if (stopTouched) {
+    return { exit: stopGapped ? candle.open : stop, result: "Stop" };
+  }
+  if (targetTouched) {
+    return { exit: targetGapped ? candle.open : target, result: "Target" };
+  }
+  return null;
+}
 
 function ema(values: number[], period: number) {
   const result = Array<number>(values.length).fill(Number.NaN);
@@ -77,32 +114,6 @@ function ema(values: number[], period: number) {
   return result;
 }
 
-function londonHour(time: string) {
-  const isoTime = time.replace(" ", "T");
-  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime)
-    ? isoTime
-    : `${isoTime}Z`;
-  const date = new Date(normalized);
-
-  if (!Number.isFinite(date.getTime())) {
-    throw new Error(`Invalid candle timestamp: ${time}`);
-  }
-
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/London",
-    weekday: "short",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const weekday = parts.find((part) => part.type === "weekday")?.value;
-  const hour = Number(parts.find((part) => part.type === "hour")?.value);
-
-  return {
-    weekday,
-    hour,
-  };
-}
-
 function pipSize(symbol: string) {
   return symbol.endsWith("JPY") ? 0.01 : 0.0001;
 }
@@ -112,6 +123,7 @@ export function runLondonMomentumPullback(
 ): BacktestResult {
   const {
     symbol,
+    strategyName,
     source,
     startingBalance,
     spreadPips,
@@ -120,12 +132,20 @@ export function runLondonMomentumPullback(
     enabledRules,
     requestedDays,
   } = options;
-  const candles = [...options.candles].sort((a, b) =>
-    a.time.localeCompare(b.time),
+  const timestampMs = (time: string) => {
+    const isoTime = time.replace(" ", "T");
+    const normalizedTime =
+      /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime)
+        ? isoTime
+        : `${isoTime}Z`;
+    return Date.parse(normalizedTime);
+  };
+  const candles = [...options.candles].sort(
+    (a, b) => timestampMs(a.time) - timestampMs(b.time),
   );
 
   if (![7, 30, 90].includes(requestedDays)) {
-    throw new Error("Choose a supported history period.");
+    throw new Error("Choose a supported out-of-sample window.");
   }
   if (
     !Number.isFinite(startingBalance) ||
@@ -139,16 +159,11 @@ export function runLondonMomentumPullback(
   ) {
     throw new Error("Balance, spread, or slippage assumptions are invalid.");
   }
-  const testStartIndex = Math.floor(candles.length * 0.7);
-  if (testStartIndex < 50 || candles.length - testStartIndex < 60) {
-    throw new Error(
-      `At least 200 hourly candles are required for a 70/30 in-sample/out-of-sample split; received ${candles.length}.`,
-    );
-  }
   if (
     candles.some(
       (candle) =>
         !candle.time ||
+        !Number.isFinite(timestampMs(candle.time)) ||
         ![candle.open, candle.high, candle.low, candle.close].every(
           (price) => Number.isFinite(price) && price > 0,
         ) ||
@@ -157,6 +172,24 @@ export function runLondonMomentumPullback(
     )
   ) {
     throw new Error("Historical data contains invalid candle values.");
+  }
+  if (candles.length === 0) {
+    throw new Error("No historical candles are available.");
+  }
+  const holdoutCutoff =
+    timestampMs(candles[candles.length - 1].time) - requestedDays * 86_400_000;
+  const testStartIndex = candles.findIndex(
+    (candle) => timestampMs(candle.time) >= holdoutCutoff,
+  );
+  const outOfSampleCandleCount = candles.length - testStartIndex;
+  if (
+    candles.length < 200 ||
+    testStartIndex < 50 ||
+    outOfSampleCandleCount < 60
+  ) {
+    throw new Error(
+      `Need at least 200 total hourly candles, including 50 prior candles and 60 completed candles in the ${requestedDays}-day out-of-sample window; received ${candles.length} total, ${Math.max(0, testStartIndex)} prior, and ${Math.max(0, outOfSampleCandleCount)} out-of-sample candles.`,
+    );
   }
 
   const closes = candles.map((candle) => candle.close);
@@ -172,54 +205,17 @@ export function runLondonMomentumPullback(
   let peak = startingBalance;
   let maxDrawdownPct = 0;
   const firstEntryIndex = testStartIndex;
-  const enabled = (index: number) => enabledRules[index] ?? true;
-
   for (let signalIndex = firstEntryIndex; signalIndex < candles.length - 1; ) {
     const signal = candles[signalIndex];
-    const previous = candles[signalIndex - 1];
-    const session = londonHour(signal.time);
-    const isLondonSession =
-      session.weekday !== "Sat" &&
-      session.weekday !== "Sun" &&
-      session.hour >= 7 &&
-      session.hour < 11;
-    const trendUp = fastEma[signalIndex] > slowEma[signalIndex];
-    const trendDown = fastEma[signalIndex] < slowEma[signalIndex];
-    const longPullback =
-      signal.low <= fastEma[signalIndex] &&
-      signal.close > fastEma[signalIndex];
-    const shortPullback =
-      signal.high >= fastEma[signalIndex] &&
-      signal.close < fastEma[signalIndex];
-    const recentCandles = candles.slice(signalIndex - 5, signalIndex);
-    const sweptLow =
-      signal.low < Math.min(...recentCandles.map((candle) => candle.low)) &&
-      signal.close > previous.close;
-    const sweptHigh =
-      signal.high > Math.max(...recentCandles.map((candle) => candle.high)) &&
-      signal.close < previous.close;
-    const bullishConfirmation =
-      signal.close > signal.open && signal.close > fastEma[signalIndex];
-    const bearishConfirmation =
-      signal.close < signal.open && signal.close < fastEma[signalIndex];
-    const directionUp = enabled(0)
-      ? trendUp
-      : signal.close > slowEma[signalIndex];
-    const directionDown = enabled(0)
-      ? trendDown
-      : signal.close < slowEma[signalIndex];
-    const longSignal =
-      directionUp &&
-      (!enabled(1) || isLondonSession) &&
-      (!enabled(2) || longPullback) &&
-      (!enabled(3) || sweptLow) &&
-      (!enabled(4) || bullishConfirmation);
-    const shortSignal =
-      directionDown &&
-      (!enabled(1) || isLondonSession) &&
-      (!enabled(2) || shortPullback) &&
-      (!enabled(3) || sweptHigh) &&
-      (!enabled(4) || bearishConfirmation);
+    const ruleDecision = evaluateLondonMomentumRules({
+      candles,
+      signalIndex,
+      ema20: fastEma[signalIndex],
+      ema50: slowEma[signalIndex],
+      enabledRules,
+    });
+    const longSignal = ruleDecision.direction === "BUY";
+    const shortSignal = ruleDecision.direction === "SELL";
 
     if (longSignal === shortSignal) {
       signalIndex += 1;
@@ -264,23 +260,11 @@ export function runLondonMomentumPullback(
 
     for (let i = entryIndex; i < candles.length; i += 1) {
       const candle = candles[i];
-      const stopGapped =
-        side === "Long" ? candle.open <= stop : candle.open >= stop;
-      const targetGapped =
-        side === "Long" ? candle.open >= target : candle.open <= target;
-      const stopTouched = stopGapped ||
-        (side === "Long" ? candle.low <= stop : candle.high >= stop);
-      const targetTouched = targetGapped ||
-        (side === "Long" ? candle.high >= target : candle.low <= target);
-
-      if (stopTouched) {
-        exit = stopGapped ? candle.open : stop;
+      const candleExit = resolveCandleExit(side, candle, stop, target);
+      if (candleExit) {
+        exit = candleExit.exit;
         exitIndex = i;
-        result = "Stop";
-      } else if (targetTouched) {
-        exit = targetGapped ? candle.open : target;
-        exitIndex = i;
-        result = "Target";
+        result = candleExit.result;
       } else {
         exit = candle.close;
         exitIndex = i;
@@ -343,6 +327,11 @@ export function runLondonMomentumPullback(
 
   return {
     source,
+    strategyName,
+    enabledRules: Array.from(
+      { length: 5 },
+      (_, index) => enabledRules[index] ?? true,
+    ),
     symbol,
     interval: "1H",
     requestedDays,
@@ -351,7 +340,7 @@ export function runLondonMomentumPullback(
     candleCount: candles.length - testStartIndex,
     inSampleCandleCount: testStartIndex,
     outOfSampleStartTime: candles[testStartIndex].time,
-    outOfSampleCandleCount: candles.length - testStartIndex,
+    outOfSampleCandleCount,
     startingBalance,
     endingBalance: balance,
     endingEquity,

@@ -10,6 +10,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
+const refreshCountRange = { min: 1, max: 500 } as const;
+const backfillCountRange = { min: 2_000, max: 20_000 } as const;
+
 function hasValidBearerToken(request: NextRequest) {
   const secret = process.env.MARKET_DATA_INGEST_SECRET;
   if (!secret) {
@@ -68,7 +71,9 @@ export async function POST(request: NextRequest) {
   const input = body as Record<string, unknown>;
   const symbol = input.symbol;
   const timeframe = input.timeframe;
-  const count = input.count ?? 10_000;
+  const mode = input.mode ?? "refresh";
+  const count =
+    input.count ?? (mode === "backfill" ? 5_000 : 10);
   if (
     typeof symbol !== "string" ||
     !marketSymbols.includes(symbol as (typeof marketSymbols)[number])
@@ -88,13 +93,26 @@ export async function POST(request: NextRequest) {
     );
   }
   if (
-    typeof count !== "number" ||
-    !Number.isInteger(count) ||
-    count < 2_000 ||
-    count > 20_000
+    mode !== "refresh" &&
+    mode !== "backfill"
   ) {
     return NextResponse.json(
-      { error: "count must be an integer between 2000 and 20000 candles." },
+      { error: "mode must be either refresh or backfill." },
+      { status: 400 },
+    );
+  }
+  const countRange =
+    mode === "backfill" ? backfillCountRange : refreshCountRange;
+  if (
+    typeof count !== "number" ||
+    !Number.isInteger(count) ||
+    count < countRange.min ||
+    count > countRange.max
+  ) {
+    return NextResponse.json(
+      {
+        error: `count must be an integer between ${countRange.min} and ${countRange.max} candles for ${mode} mode.`,
+      },
       { status: 400 },
     );
   }

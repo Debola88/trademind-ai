@@ -2,7 +2,7 @@
 
 import { Activity, Check, ShieldCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { MetricCard, PanelTitle, PositionsTable, estimateFxRiskUsd, money } from "./shared";
-import type { Position } from "@/lib/trademind-types";
+import type { PaperRiskPolicy, Position } from "@/lib/trademind-types";
 
 export function PaperTrading({
   positions,
@@ -18,6 +18,7 @@ export function PaperTrading({
   setStop,
   target,
   setTarget,
+  riskPolicy,
   onPlace,
   onClose,
   onJournal,
@@ -35,6 +36,7 @@ export function PaperTrading({
   setStop: (v: string) => void;
   target: string;
   setTarget: (v: string) => void;
+  riskPolicy: PaperRiskPolicy | null;
   onPlace: () => void;
   onClose: (id: string) => void;
   onJournal: (id: string, journal: string) => void;
@@ -130,11 +132,6 @@ export function PaperTrading({
                 onChange={(e) => setSize(e.target.value)}
               />
             </div>
-            <p className="micro-disclaimer">
-              Levels are blank by default. Selecting an actionable candle-based
-              signal fills its historical entry, stop, and target; manual entries
-              are your responsibility.
-            </p>
             <div>
               <label className="field-label">ENTRY PRICE</label>
               <input
@@ -166,11 +163,18 @@ export function PaperTrading({
               />
             </div>
           </div>
+          <p className="micro-disclaimer">
+            Levels are blank by default. Selecting an actionable candle-based
+            signal fills its historical entry, stop, and target; manual entries
+            are your responsibility.
+          </p>
           <div className="order-estimates">
             <div>
-              <span>Estimated risk*</span>
+              <span>Estimated risk at stop*</span>
               <strong className="red">
-                {risk === null ? "—" : `${risk.toFixed(2)}`}
+                {risk === null
+                  ? "—"
+                  : `$${risk.toFixed(2)}${riskPolicy ? ` / $${riskPolicy.maxRiskUsd.toFixed(2)}` : ""}`}
               </strong>
             </div>
             <div>
@@ -190,8 +194,13 @@ export function PaperTrading({
             </div>
           </div>
           <p className="micro-disclaimer">
-            *Approximate estimates. USD/JPY converts JPY exposure at the
-            entry rate; spreads, swaps, margin and slippage are excluded.
+            *Estimated stop loss uses the server risk calculation. The API
+            rejects orders above the configured limit
+            {riskPolicy
+              ? ` of $${riskPolicy.maxRiskUsd.toFixed(2)} (${riskPolicy.maxRiskPercent}% of $${riskPolicy.accountBalanceUsd.toFixed(2)})`
+              : ""}
+            . USD/JPY converts JPY exposure at entry; gaps, spreads, swaps,
+            margin and slippage are excluded.
           </p>
           <button
             className="button primary-button full-width"

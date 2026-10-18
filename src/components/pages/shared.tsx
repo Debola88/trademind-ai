@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ElementType, ReactNode } from "react";
 import type { MarketCandle, MarketDataResponse, Position, Signal } from "@/lib/trademind-types";
+import { calculatePaperTradePnl } from "@/lib/paper-trade-math.mjs";
 import { AlertTriangle, ChevronRight, Clock3, RotateCcw, TrendingDown, TrendingUp } from "lucide-react";
 
 export const pairDetails: Record<string, { label: string; symbol: string }> = {
@@ -22,12 +23,15 @@ export function estimateFxRiskUsd(
   level: number,
   lots: number,
 ) {
-  const valueInQuoteCurrency = Math.abs(entry - level) * lots * 100000;
-  // EUR/USD, GBP/USD and AUD/USD have USD as the quote currency.
-  // USD/JPY risk is converted approximately from JPY to USD at the entry rate.
-  return pair === "USD/JPY"
-    ? valueInQuoteCurrency / entry
-    : valueInQuoteCurrency;
+  return Math.abs(
+    calculatePaperTradePnl({
+      symbol: pair,
+      side: "Long",
+      sizeLots: lots,
+      entry,
+      price: level,
+    }),
+  );
 }
 
 export function money(value: number) {
