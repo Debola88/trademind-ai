@@ -497,23 +497,55 @@ function performHoldoutAnalysis(params: SimulationParams): HoldoutAnalysis {
   const holdoutRetentionPct =
     inSample.avgR !== 0 ? (holdout.avgR / inSample.avgR) * 100 : 0;
 
+  // With few trades the average R is mostly luck, so the verdict depends on a
+  // 95% confidence range for the holdout average R, not on its sign alone.
+  const holdoutR = holdoutSim.trades
+    .filter((trade) => trade.result !== "Open")
+    .map((trade) => trade.netR);
+  const holdoutCount = holdoutR.length;
+  const holdoutMean =
+    holdoutCount === 0
+      ? 0
+      : holdoutR.reduce((sum, value) => sum + value, 0) / holdoutCount;
+  const holdoutStdDev =
+    holdoutCount < 2
+      ? 0
+      : Math.sqrt(
+          holdoutR.reduce((sum, value) => sum + (value - holdoutMean) ** 2, 0) /
+            (holdoutCount - 1),
+        );
+  const holdoutMargin =
+    holdoutCount < 2 ? 0 : (1.96 * holdoutStdDev) / Math.sqrt(holdoutCount);
+  const holdoutLower = holdoutMean - holdoutMargin;
+  const holdoutUpper = holdoutMean + holdoutMargin;
+  const holdoutRange = `${holdoutLower.toFixed(2)}R to ${holdoutUpper.toFixed(2)}R`;
+
   let verdict: string;
   let warning: string | undefined;
 
-  if (holdout.closedTradeCount < 10) {
-    verdict = "Holdout sample limited (< 10 trades in holdout window)";
-    warning =
-      "The holdout window produced fewer than 10 closed trades. Increase the holdout window or test across all pairs to confirm statistical validity.";
-  } else if (holdout.avgR > 0 && (inSample.avgR <= 0 || holdout.avgR >= inSample.avgR * 0.6)) {
+  if (holdoutCount < 30) {
+    verdict = "Holdout sample limited (< 30 trades in holdout window)";
+    warning = `The holdout window produced only ${holdoutCount} closed trade(s)${
+      holdoutCount >= 2
+        ? `, so its average R could be anywhere from about ${holdoutRange} (95% range)`
+        : ""
+    }. Increase the holdout window or test across all pairs before trusting any result.`;
+  } else if (
+    holdoutLower > 0 &&
+    (inSample.avgR <= 0 || holdout.avgR >= inSample.avgR * 0.6)
+  ) {
     verdict = "Edge confirmed in true holdout";
-  } else if (holdout.avgR > 0) {
+  } else if (holdoutLower > 0) {
     verdict = "Partial expectancy retention in holdout";
     warning =
       "Expectancy decayed in the holdout period compared to in-sample training data. Monitor for rule over-fitting.";
+  } else if (holdoutMean > 0) {
+    verdict = "Promising, but not statistically proven";
+    warning = `Average R is positive in the holdout, but with ${holdoutCount} trades it could still be luck (95% range ${holdoutRange}). More trades are needed before treating this as an edge.`;
   } else {
     verdict = "Overfitting detected — edge collapsed in holdout";
     warning =
-      "The strategy was profitable in older training data but unprofitable in the untouched holdout stretch. Adjusting rules to fit past data often creates false confidence.";
+      "The strategy did not make money in the untouched holdout stretch. Adjusting rules to fit past data often creates false confidence.";
   }
 
   return {
