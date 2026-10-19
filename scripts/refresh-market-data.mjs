@@ -129,9 +129,12 @@ export async function refreshMarketData({
     );
   }
 
-  // Automate the forward test: synchronize stops, targets, and open new setups
+  // Automate the forward test: synchronize stops, targets, and open new setups.
+  // A failure here must fail the job. A forward test that silently stops
+  // recording trades would go unnoticed for weeks.
+  let autoResponse;
   try {
-    const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
+    autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${secret}`,
@@ -139,19 +142,25 @@ export async function refreshMarketData({
       },
       signal: AbortSignal.timeout(60_000),
     });
-    const autoResult = await autoResponse.json();
-    if (autoResponse.ok) {
-      console.log(
-        `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
-      );
-    } else {
-      console.warn(
-        `Forward test sync returned HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
-      );
-    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.warn(`Forward test sync notice: ${message}`);
+    throw new Error(`Forward test sync could not be reached: ${message}`);
+  }
+  const autoResult = await autoResponse.json().catch(() => ({}));
+  if (!autoResponse.ok) {
+    throw new Error(
+      `Forward test sync failed with HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
+    );
+  }
+  console.log(
+    `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
+  );
+  const notTraded = (autoResult.details ?? []).filter(
+    (detail) =>
+      detail.action === "STALE_DATA" || detail.action === "INSUFFICIENT_DATA",
+  );
+  for (const detail of notTraded) {
+    console.warn(`Forward test skipped ${detail.symbol}: ${detail.action}.`);
   }
 }
 
