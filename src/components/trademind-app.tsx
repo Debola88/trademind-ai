@@ -941,7 +941,6 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     </div>
   );
 }
-
 const pageDescriptions: Record<PageId, string> = {
   overview: "Your market intelligence and strategy overview.",
   "market-analysis":
