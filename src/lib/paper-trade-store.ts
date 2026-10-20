@@ -112,12 +112,14 @@ async function progressOpenTrades(
 
     if (closePrice !== null) {
       settledCount += 1;
+
       await client.query(
         `UPDATE paper_trades
-         SET current_price = $1, close_price = $1, pnl_usd = $2,
-             status = 'CLOSED', closed_at = $3 + interval '1 hour',
-             last_candle_time = $3
-         WHERE id = $4`,
+   SET current_price = $1, close_price = $1, pnl_usd = $2,
+       status = 'CLOSED',
+       closed_at = $3::timestamptz + interval '1 hour',
+       last_candle_time = $3
+   WHERE id = $4`,
         [closePrice, calculatePnl(trade, closePrice), lastCandleTime, trade.id],
       );
     } else if (lastCandleTime) {
