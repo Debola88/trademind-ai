@@ -229,7 +229,7 @@ test("paper-trade store inserts, manually closes, and candle-settles trades", as
   assert.equal(settled[0].last_candle_time.toISOString(), candleTime.toISOString());
   const settlementUpdate = fakeDatabase
     .fakeDatabaseQueries()
-    .find(({ sql }) => sql.includes("closed_at = $3 + interval '1 hour'"));
+    .find(({ sql }) => sql.includes("closed_at = $3::timestamptz + interval '1 hour'"));
   assert.ok(settlementUpdate);
 
   const targetTrade = {

@@ -41,7 +41,7 @@ async function runQuery(sql, values = []) {
     return queryResult(tradeRows.filter((trade) => trade.status === "OPEN"));
   }
   if (sql.includes("UPDATE paper_trades") && sql.includes("status = 'CLOSED'")) {
-    const isCandleSettlement = sql.includes("closed_at = $3 + interval '1 hour'");
+    const isCandleSettlement = sql.includes("closed_at = $3::timestamptz + interval '1 hour'");
     const id = isCandleSettlement ? values[3] : values[2];
     const trade = tradeRows.find((item) => item.id === id);
     if (trade) {
