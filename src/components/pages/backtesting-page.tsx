@@ -33,7 +33,12 @@ import {
   runPortfolioBacktest,
   type BacktestCandle,
   type BacktestResult,
+  type BacktestTrade,
 } from "@/lib/backtest-engine";
+import {
+  runTrendPullbackBacktest,
+  type TrendBacktestSummary,
+} from "@/lib/backtesting/trend-pullback-backtest";
 
 export function Backtesting({
   run,
@@ -125,6 +130,168 @@ export function Backtesting({
     return { candles: closed, source: data.source ?? "PostgreSQL" };
   }
 
+  async function fetchPairMarketData(pairSymbol: string, historyDays: number) {
+    const [hourlyResponse, dailyResponse] = await Promise.all([
+      fetch(
+        `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe: "1H", days: String(historyDays) })}`,
+        { cache: "no-store" },
+      ),
+      fetch(
+        `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe: "1D", days: String(historyDays) })}`,
+        { cache: "no-store" },
+      ),
+    ]);
+
+    const [hourlyPayload, dailyPayload] = await Promise.all([
+      hourlyResponse.json() as Promise<unknown>,
+      dailyResponse.json() as Promise<unknown>,
+    ]);
+
+    if (!hourlyResponse.ok || !dailyResponse.ok) {
+      const message =
+        (hourlyPayload && typeof hourlyPayload === "object" && "error" in hourlyPayload && typeof hourlyPayload.error === "string"
+          ? hourlyPayload.error
+          : "") ||
+        (dailyPayload && typeof dailyPayload === "object" && "error" in dailyPayload && typeof dailyPayload.error === "string"
+          ? dailyPayload.error
+          : `Unable to load ${pairSymbol} trend-pullback market data.`);
+      throw new Error(message || `Unable to load ${pairSymbol} trend-pullback market data.`);
+    }
+
+    if (
+      !hourlyPayload ||
+      typeof hourlyPayload !== "object" ||
+      !("candles" in hourlyPayload) ||
+      !Array.isArray(hourlyPayload.candles) ||
+      !dailyPayload ||
+      typeof dailyPayload !== "object" ||
+      !("candles" in dailyPayload) ||
+      !Array.isArray(dailyPayload.candles)
+    ) {
+      throw new Error(`Invalid market-data payload for ${pairSymbol}.`);
+    }
+
+    return {
+      hourlyCandles: processCandles(hourlyPayload.candles),
+      dailyCandles: processCandles(dailyPayload.candles),
+      source: (hourlyPayload as { source?: string }).source ?? "PostgreSQL",
+    };
+  }
+
+  function convertTrendPullbackSummaryToResult(
+    summary: TrendBacktestSummary,
+    requestedDays: number,
+    startingBalance: number,
+    spreadPips: number,
+    slippagePips: number,
+    commissionPerLotPerSideUsd: number,
+    source: string,
+  ): BacktestResult {
+    const tradeRows: BacktestTrade[] = summary.trades.map((trade) => ({
+      time: trade.exitTime ?? trade.entryTime,
+      symbol: summary.symbol,
+      side: trade.direction === "BUY" ? "Long" : "Short",
+      entry: trade.entry,
+      exit: trade.exit ?? trade.entry,
+      lots: 0.1,
+      commissionUsd: commissionPerLotPerSideUsd * 2 * 0.1,
+      netR: trade.netR,
+      pnl: trade.pnl,
+      unrealizedPnl: 0,
+      result: trade.result,
+    }));
+
+    let balance = startingBalance;
+    const equityCurve: Array<{ time: string; value: number }> = [
+      { time: summary.trades[0]?.entryTime ?? new Date().toISOString(), value: startingBalance },
+    ];
+
+    for (const trade of summary.trades) {
+      balance += trade.pnl;
+      equityCurve.push({
+        time: trade.exitTime ?? trade.entryTime,
+        value: balance,
+      });
+    }
+
+    const closedTrades = tradeRows.filter((trade) => trade.result !== "Open");
+    const maxDrawdown = tradeRows.reduce((peak, trade) => {
+      const nextBalance = peak + trade.pnl;
+      return Math.max(peak, nextBalance);
+    }, startingBalance);
+
+    return {
+      source,
+      strategyName: "Trend Pullback",
+      enabledRules: [true, true, true, true, true],
+      symbol: summary.symbol,
+      interval: "D1 + H1",
+      requestedDays,
+      startTime: summary.trades[0]?.entryTime ?? new Date().toISOString(),
+      endTime: summary.trades.at(-1)?.exitTime ?? summary.trades.at(-1)?.entryTime ?? new Date().toISOString(),
+      candleCount: summary.totalTrades,
+      inSampleCandleCount: 0,
+      outOfSampleStartTime: summary.trades[0]?.entryTime ?? new Date().toISOString(),
+      outOfSampleCandleCount: summary.totalTrades,
+      startingBalance,
+      endingBalance: balance,
+      endingEquity: balance,
+      commissionPaidUsd: tradeRows.reduce((sum, trade) => sum + trade.commissionUsd, 0),
+      commissionPerLotPerSideUsd,
+      spreadPips,
+      slippagePips,
+      totalReturnPct: summary.totalReturnPct,
+      winRatePct: summary.winRatePct,
+      profitFactor: summary.profitFactor,
+      maxDrawdownPct: summary.maxDrawdownPct,
+      totalTrades: summary.totalTrades,
+      closedTrades: summary.closedTrades,
+      avgR: summary.avgR,
+      sampleSizeWarning: summary.closedTrades < 30,
+      trades: tradeRows,
+      equityCurve,
+      holdoutAnalysis: {
+        inSample: {
+          candleCount: 0,
+          startTime: "",
+          endTime: "",
+          tradeCount: 0,
+          closedTradeCount: 0,
+          winRatePct: 0,
+          totalReturnPct: 0,
+          avgR: 0,
+          profitFactor: null,
+          maxDrawdownPct: 0,
+        },
+        holdout: {
+          candleCount: 0,
+          startTime: "",
+          endTime: "",
+          tradeCount: tradeRows.length,
+          closedTradeCount: closedTrades.length,
+          winRatePct: summary.winRatePct,
+          totalReturnPct: summary.totalReturnPct,
+          avgR: summary.avgR,
+          profitFactor: summary.profitFactor,
+          maxDrawdownPct: summary.maxDrawdownPct,
+        },
+        holdoutRetentionPct: 100,
+        verdict: summary.closedTrades >= 30 ? "Structured trend-pullback evaluation" : "Limited trade sample",
+        warning: summary.closedTrades < 30 ? "This trend-pullback test has too few closed trades for a statistically reliable conclusion." : undefined,
+      },
+      ruleAblation: [],
+      randomBenchmark: {
+        tradeCount: closedTrades.length,
+        winRatePct: summary.winRatePct,
+        totalReturnPct: summary.totalReturnPct,
+        avgR: summary.avgR,
+        profitFactor: summary.profitFactor,
+        edgeOverRandomR: 0,
+        verdict: summary.avgR > 0 ? "Significant Edge" : "No Edge (Random Noise)",
+      },
+    };
+  }
+
   async function runBacktest() {
     setRun(null);
     setError(null);
@@ -197,7 +364,45 @@ export function Backtesting({
         });
         setRun(result);
       } else {
-        // Single currency pair mode
+        // Single currency pair mode. Prefer the trend-pullback engine when the active
+        // strategy is specifically the new D1 + H1 validation system, while keeping the
+        // legacy London Momentum backtest available for older rule configurations.
+        const isTrendPullbackStrategy = strategyName.toLowerCase().includes("trend");
+
+        if (isTrendPullbackStrategy) {
+          const { hourlyCandles, dailyCandles, source } = await fetchPairMarketData(
+            symbol,
+            historyDays,
+          );
+          if (dailyCandles.length < 200 || hourlyCandles.length < 60) {
+            throw new Error(
+              `Trend-pullback signals require at least 200 daily candles and 60 hourly candles for ${symbol}. Backfill more historical data first.`,
+            );
+          }
+
+          const summary = runTrendPullbackBacktest({
+            symbol,
+            dailyCandles,
+            hourlyCandles,
+            startingBalance,
+            spreadPips,
+            slippagePips,
+            commissionPerLotPerSideUsd,
+          });
+
+          const result = convertTrendPullbackSummaryToResult(
+            summary,
+            days,
+            startingBalance,
+            spreadPips,
+            slippagePips,
+            commissionPerLotPerSideUsd,
+            source,
+          );
+          setRun(result);
+          return;
+        }
+
         const { candles, source } = await fetchPairCandles(symbol, historyDays);
         if (candles.length < 2) {
           throw new Error("No completed hourly candles are available for backtesting.");

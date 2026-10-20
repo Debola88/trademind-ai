@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 
 import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History } from "lucide-react";
 import type { BacktestResult } from "@/lib/backtest-engine";
@@ -15,7 +17,8 @@ import { PaperTrading } from "@/components/pages/paper-trading-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { cx, formatPrice } from "@/components/pages/shared";
-import { buildTechnicalSignals } from "@/lib/technical-signals";
+import { buildTechnicalSignals, calculateTechnicalIndicators } from "@/lib/technical-signals";
+import { buildTrendPullbackSignal } from "@/lib/strategy/trend-pullback.mjs";
 import type { MarketCandle, PageId, PaperRiskPolicy, Position, Signal } from "@/lib/trademind-types";
 
 
@@ -224,8 +227,26 @@ const navGroups = [
   },
 ];
 
-export default function TradeMindApp() {
-  const [page, setPage] = useState<PageId>("overview");
+const pageRouteMap: Record<PageId, string> = {
+  overview: "/overview",
+  "market-analysis": "/market-analysis",
+  "ai-signals": "/ai-signals",
+  "strategy-builder": "/strategy-builder",
+  backtesting: "/backtesting",
+  "paper-trading": "/paper-trading",
+  "trade-history": "/trade-history",
+  settings: "/settings",
+};
+
+const pathToPage: Record<string, PageId> = Object.fromEntries(
+  Object.entries(pageRouteMap).map(([key, value]) => [value, key as PageId]),
+);
+
+export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage?: PageId }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const currentPage = pathToPage[pathname] ?? defaultPage;
+  const [page, setPage] = useState<PageId>(currentPage);
   const [mobileNav, setMobileNav] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [timeframe, setTimeframe] = useState("1H");
@@ -243,7 +264,7 @@ export default function TradeMindApp() {
     useLocalStorageState<SavedStrategy>(
       "trademind.strategy.v2",
       {
-        name: "London Momentum Pullback",
+        name: "Trend Pullback",
         pair: "EUR/USD",
         rules: [true, true, true, false, true],
       },
@@ -280,34 +301,116 @@ export default function TradeMindApp() {
     let active = true;
     async function refreshSignals() {
       const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
-      const candleSets: Record<string, MarketCandle[]> = {};
+      const intradayCandles: Record<string, MarketCandle[]> = {};
+      const dailyCandles: Record<string, MarketCandle[]> = {};
       const errors: string[] = [];
-      await Promise.all(pairs.map(async (symbol) => {
-        try {
-          const response = await fetch(
-            `/api/market?${new URLSearchParams({ symbol, timeframe: "1H" })}`,
-            { cache: "no-store" },
-          );
-          const payload: unknown = await response.json();
-          if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
-            const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-              ? payload.error
-              : `Unable to load ${symbol} candles.`;
-            throw new Error(message);
-          }
-          candleSets[symbol] = payload.candles;
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : "Unknown data error.";
-          errors.push(`${symbol}: ${message}`);
-        }
-      }));
+
+      await Promise.all(
+        pairs.flatMap((symbol) => [
+          fetch(`/api/market?${new URLSearchParams({ symbol, timeframe: "1H" })}`, {
+            cache: "no-store",
+          }).then(async (response) => {
+            const payload: unknown = await response.json();
+            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+              const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+                ? payload.error
+                : `Unable to load ${symbol} hourly candles.`;
+              throw new Error(message);
+            }
+            intradayCandles[symbol] = payload.candles;
+          }),
+          fetch(`/api/market?${new URLSearchParams({ symbol, timeframe: "1D" })}`, {
+            cache: "no-store",
+          }).then(async (response) => {
+            const payload: unknown = await response.json();
+            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+              const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+                ? payload.error
+                : `Unable to load ${symbol} daily candles.`;
+              throw new Error(message);
+            }
+            dailyCandles[symbol] = payload.candles;
+          }),
+        ]),
+      ).catch((error) => {
+        const message = error instanceof Error ? error.message : "Unknown data error.";
+        errors.push(message);
+      });
+
       if (active) {
-        setSignals(buildTechnicalSignals(candleSets, savedStrategy.rules));
+        const signalsFromStrategy = pairs.flatMap((pair) => {
+          const daily: MarketCandle[] = dailyCandles[pair] ?? [];
+          const hourly: MarketCandle[] = intradayCandles[pair] ?? [];
+          if (hourly.length === 0 && daily.length === 0) {
+            return [];
+          }
+
+          const trendSignal = buildTrendPullbackSignal({
+            symbol: pair,
+            dailyCandles: daily,
+            h4Candles: hourly,
+            h1Candles: hourly,
+            generatedAt: new Date().toISOString(),
+            accountRiskPercent: 1,
+          } as any);
+
+          const indicatorSet = hourly.length > 0 ? calculateTechnicalIndicators(hourly.slice(0, -1)) : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
+          const price = hourly.at(-1)?.close ?? daily.at(-1)?.close ?? 0;
+          const entryValue =
+            trendSignal.entryMin != null && trendSignal.entryMax != null
+              ? (trendSignal.entryMin + trendSignal.entryMax) / 2
+              : price;
+          const stopValue = trendSignal.stopLoss ?? (price * (1 - 0.003));
+          const targetValue = trendSignal.takeProfit ?? (price * (1 + 0.006));
+
+          const dailyTrend = trendSignal.direction === "BUY" ? "Bullish" : trendSignal.direction === "SELL" ? "Bearish" : "Neutral";
+          const pullbackDetected = trendSignal.direction === "WAIT" ? "Not detected" : "Detected";
+          const entryConfirmation = trendSignal.direction === "WAIT" ? "Waiting" : "Confirmed";
+          const riskValidation = trendSignal.riskReward != null && trendSignal.stopLoss != null && trendSignal.takeProfit != null ? "Passed" : "Failed";
+
+          return [{
+            pair,
+            direction: trendSignal.direction as "BUY" | "SELL" | "WAIT",
+            timeframe: trendSignal.entryTimeframe === "WAIT" ? "1H" : trendSignal.entryTimeframe,
+            passed: trendSignal.direction === "WAIT" ? 0 : 1,
+            total: 1,
+            rr: trendSignal.riskReward != null ? `1:${trendSignal.riskReward.toFixed(1)}` : "—",
+            regime: trendSignal.direction === "WAIT" ? "Neutral" : "Trending",
+            note: trendSignal.reason,
+            time: trendSignal.candleTime ?? hourly.at(-1)?.time ?? daily.at(-1)?.time ?? new Date().toISOString(),
+            price,
+            ema20: indicatorSet.ema20,
+            ema50: indicatorSet.ema50,
+            rsi14: indicatorSet.rsi14,
+            atr14: indicatorSet.atr14,
+            candleCount: hourly.length,
+            entry: entryValue,
+            stop: stopValue,
+            target: targetValue,
+            dailyTrend,
+            pullbackDetected,
+            entryConfirmation,
+            riskValidation,
+            finalDecision: (trendSignal.direction as "BUY" | "SELL" | "WAIT") ?? "WAIT",
+          } satisfies Signal];
+        });
+
+        const fallbackSignals = buildTechnicalSignals(
+          Object.fromEntries(
+            pairs.map((pair) => [pair, intradayCandles[pair] ?? []]),
+          ),
+          savedStrategy.rules,
+        );
+
+        const mergedSignals = signalsFromStrategy.length > 0
+          ? signalsFromStrategy
+          : fallbackSignals;
+
+        setSignals(mergedSignals);
         setSignalsError(
           errors.length === 0
             ? null
-            : Object.keys(candleSets).length === 0
+            : Object.keys(intradayCandles).length === 0 && Object.keys(dailyCandles).length === 0
               ? `No pair data loaded. ${errors.join(" ")}`
               : `Partial signal data: ${errors.join(" ")} Showing results only for pairs that loaded successfully.`,
         );
@@ -373,11 +476,29 @@ export default function TradeMindApp() {
     settings: "Settings",
   };
 
+  useEffect(() => {
+    setPage(currentPage);
+  }, [currentPage]);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(min-width: 760px)");
+    const handleLayoutChange = () => {
+      if (mediaQuery.matches) {
+        setMobileNav(false);
+      }
+    };
+
+    handleLayoutChange();
+    mediaQuery.addEventListener("change", handleLayoutChange);
+    return () => mediaQuery.removeEventListener("change", handleLayoutChange);
+  }, []);
+
   function go(next: PageId) {
     setPage(next);
     setMobileNav(false);
     setSelectedSignal(null);
     setNotice("");
+    router.push(pageRouteMap[next]);
   }
   function notify(message: string) {
     setNotice(message);
@@ -518,6 +639,7 @@ export default function TradeMindApp() {
           <button
             className="icon-button sidebar-collapse"
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
             onClick={() => setCollapsed((v) => !v)}
           >
             {collapsed ? (
@@ -533,19 +655,25 @@ export default function TradeMindApp() {
               {!collapsed && <div className="nav-label">{group.label}</div>}
               {group.items.map((item) => {
                 const Icon = item.icon;
+                const isActive = page === item.id;
                 return (
-                  <button
+                  <Link
                     key={item.id}
+                    href={pageRouteMap[item.id]}
                     title={collapsed ? item.label : undefined}
-                    onClick={() => go(item.id)}
-                    className={cx("nav-item", page === item.id && "active")}
+                    onClick={() => {
+                      setPage(item.id);
+                      setMobileNav(false);
+                    }}
+                    className={cx("nav-item", isActive && "active")}
+                    aria-current={isActive ? "page" : undefined}
                   >
                     <Icon size={17} />
                     {!collapsed && <span>{item.label}</span>}
-                    {!collapsed && page === item.id && (
+                    {!collapsed && isActive && (
                       <span className="active-indicator" />
                     )}
-                  </button>
+                  </Link>
                 );
               })}
             </div>
@@ -574,7 +702,7 @@ export default function TradeMindApp() {
             <div className="profile-row">
               <div className="avatar">AV</div>
               <div className="profile-copy">
-                <strong>Adebola Vance</strong>
+                <strong>Adebola Badejo</strong>
                 <small>Quantitative Trader</small>
               </div>
               <button
@@ -594,8 +722,9 @@ export default function TradeMindApp() {
           <div className="topbar-left">
             <button
               className="icon-button mobile-menu"
-              aria-label="Open navigation"
-              onClick={() => setMobileNav(true)}
+              aria-label={mobileNav ? "Close navigation" : "Open navigation"}
+              aria-expanded={mobileNav}
+              onClick={() => setMobileNav((value) => !value)}
             >
               <Menu size={19} />
             </button>
@@ -884,10 +1013,16 @@ function SignalModal({
           </div>
         </div>
         <p className="modal-note">{signal.note}</p>
+        <div className="modal-stage-grid">
+          <div><span>Daily trend</span><strong>{signal.dailyTrend}</strong></div>
+          <div><span>Pullback</span><strong>{signal.pullbackDetected}</strong></div>
+          <div><span>Entry confirmation</span><strong>{signal.entryConfirmation}</strong></div>
+          <div><span>Risk validation</span><strong>{signal.riskValidation}</strong></div>
+        </div>
         <div className="modal-facts">
           <div>
-            <span>Market regime</span>
-            <strong>{signal.regime}</strong>
+            <span>Final decision</span>
+            <strong>{signal.finalDecision}</strong>
           </div>
           <div>
             <span>EMA20 / EMA50</span>

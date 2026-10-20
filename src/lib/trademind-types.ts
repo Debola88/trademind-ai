@@ -27,6 +27,11 @@ export type Signal = {
   entry: number;
   stop: number;
   target: number;
+  dailyTrend: "Bullish" | "Bearish" | "Neutral";
+  pullbackDetected: "Detected" | "Not detected";
+  entryConfirmation: "Confirmed" | "Waiting";
+  riskValidation: "Passed" | "Failed";
+  finalDecision: "BUY" | "SELL" | "WAIT";
 };
 
 export type Position = {

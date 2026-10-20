@@ -102,13 +102,19 @@ export function SignalsPage({
                 <span
                   className={cx("direction-pill", s.direction.toLowerCase())}
                 >
-                  {s.direction} CANDIDATE
+                  {s.finalDecision} CANDIDATE
                 </span>
                 <span className="muted tiny">{new Date(s.time).toLocaleString()}</span>
               </div>
               <div className="signal-card-pair">
                 {s.pair}
                 <span>{s.timeframe}</span>
+              </div>
+              <div className="signal-stage-grid">
+                <div><span>Trend</span><strong>{s.dailyTrend}</strong></div>
+                <div><span>Pullback</span><strong>{s.pullbackDetected}</strong></div>
+                <div><span>Entry</span><strong>{s.entryConfirmation}</strong></div>
+                <div><span>Risk</span><strong>{s.riskValidation}</strong></div>
               </div>
               <div className="signal-prob-row">
                 <div>

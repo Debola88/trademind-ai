@@ -168,6 +168,24 @@ export function Dashboard({
             </div>
             <div className="probability-ring"><div><strong>{marketSignal?.rsi14.toFixed(0) ?? "—"}</strong><small>RSI (14)</small></div></div>
           </div>
+          <div className="signal-stage-grid">
+            <div>
+              <span>Daily trend</span>
+              <strong>{marketSignal?.dailyTrend ?? "Neutral"}</strong>
+            </div>
+            <div>
+              <span>Pullback</span>
+              <strong>{marketSignal?.pullbackDetected ?? "Not detected"}</strong>
+            </div>
+            <div>
+              <span>Entry</span>
+              <strong>{marketSignal?.entryConfirmation ?? "Waiting"}</strong>
+            </div>
+            <div>
+              <span>Risk</span>
+              <strong>{marketSignal?.riskValidation ?? "Failed"}</strong>
+            </div>
+          </div>
           <div className="intelligence-facts">
             <div>
               <span>Market regime</span>
@@ -196,8 +214,8 @@ export function Dashboard({
               <strong>{marketSignal?.atr14.toFixed(5) ?? "—"} ATR</strong>
             </div>
             <div>
-              <span>News risk</span>
-              <strong className="amber">Not connected</strong>
+              <span>Final decision</span>
+              <strong>{marketSignal?.finalDecision ?? "WAIT"}</strong>
             </div>
           </div>
           <div className="ai-explanation">

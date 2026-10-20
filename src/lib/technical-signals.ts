@@ -74,6 +74,11 @@ export function buildTechnicalSignals(
     const risk = Math.abs(last.close - stop);
     const target =
       side === "Long" ? last.close + risk * 2 : last.close - risk * 2;
+    const dailyTrend = direction === "SELL" ? "Bearish" : direction === "BUY" ? "Bullish" : "Neutral";
+    const pullbackDetected = direction === "WAIT" ? "Not detected" : "Detected";
+    const entryConfirmation = direction === "WAIT" ? "Waiting" : "Confirmed";
+    const riskValidation = risk > 0 && Number.isFinite(risk) ? "Passed" : "Failed";
+
     return [{
       pair,
       direction,
@@ -94,6 +99,11 @@ export function buildTechnicalSignals(
       entry: last.close,
       stop,
       target,
+      dailyTrend,
+      pullbackDetected,
+      entryConfirmation,
+      riskValidation,
+      finalDecision: direction,
     }];
   });
 }

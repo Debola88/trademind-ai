@@ -61,16 +61,16 @@ export function MarketAnalysis({
             subtitle="Calculated from stored hourly candles"
           />
           <div className="analysis-stat">
+            <span>Daily trend</span>
+            <strong>{signal?.dailyTrend ?? "Neutral"}</strong>
+          </div>
+          <div className="analysis-stat">
             <span>EMA 20</span>
             <strong>{signal?.ema20.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
           </div>
           <div className="analysis-stat">
             <span>EMA 50</span>
             <strong>{signal?.ema50.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
-          </div>
-          <div className="analysis-stat">
-            <span>Market regime</span>
-            <strong>{signal?.regime ?? "Unavailable"}</strong>
           </div>
         </div>
         <div className="panel analysis-card">
@@ -79,16 +79,16 @@ export function MarketAnalysis({
             subtitle="Calculated from stored hourly candles"
           />
           <div className="analysis-stat">
+            <span>Pullback</span>
+            <strong>{signal?.pullbackDetected ?? "Not detected"}</strong>
+          </div>
+          <div className="analysis-stat">
             <span>RSI (14)</span>
             <strong>{signal?.rsi14.toFixed(1) ?? "Unavailable"}</strong>
           </div>
           <div className="analysis-stat">
             <span>ATR (14)</span>
             <strong>{signal?.atr14.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
-          </div>
-          <div className="analysis-stat">
-            <span>Last closed price</span>
-            <strong>{signal?.price.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "Unavailable"}</strong>
           </div>
         </div>
         <div className="panel analysis-card">
@@ -97,20 +97,16 @@ export function MarketAnalysis({
             subtitle="Candidate levels are not orders or forecasts"
           />
           <div className="analysis-stat">
-            <span>Direction</span>
-            <strong className="red">
-              {signal?.direction ?? "Unavailable"}
-            </strong>
+            <span>Entry confirmation</span>
+            <strong>{signal?.entryConfirmation ?? "Waiting"}</strong>
           </div>
           <div className="analysis-stat">
-            <span>Candidate stop</span>
-            <strong>{signal && signal.direction !== "WAIT" ? signal.stop.toFixed(pair.endsWith("JPY") ? 3 : 5) : "Unavailable"}</strong>
+            <span>Risk validation</span>
+            <strong>{signal?.riskValidation ?? "Failed"}</strong>
           </div>
           <div className="analysis-stat">
-            <span>Candidate target</span>
-            <strong className="green">
-              {signal && signal.direction !== "WAIT" ? signal.target.toFixed(pair.endsWith("JPY") ? 3 : 5) : "Unavailable"}
-            </strong>
+            <span>Final decision</span>
+            <strong>{signal?.finalDecision ?? "WAIT"}</strong>
           </div>
         </div>
       </div>

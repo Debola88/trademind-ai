@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluateLondonMomentumRules } from "../src/lib/london-momentum-rules.mjs";
+import { buildTrendPullbackSignal, identifyDailyTrend } from "../src/lib/strategy/trend-pullback.mjs";
+import { runTrendPullbackBacktest } from "../src/lib/backtesting/trend-pullback-backtest.ts";
 
 function longCandles() {
   return [
@@ -182,4 +184,106 @@ test("all rules disabled produces no candidate", () => {
     evaluate(longCandles(), 1.2, 1.1, [false, false, false, false, false]).direction,
     "WAIT",
   );
+});
+
+function makeDailyCandles(trend, startValue = 1.1) {
+  const candles = [];
+  let price = startValue;
+  for (let i = 0; i < 220; i += 1) {
+    price += trend === "bullish" ? 0.004 : -0.004;
+    candles.push({
+      time: new Date(Date.UTC(2024, 0, i + 1)).toISOString(),
+      open: price,
+      high: price + 0.012,
+      low: price - 0.012,
+      close: price + (trend === "bullish" ? 0.006 : -0.006),
+    });
+  }
+  return candles;
+}
+
+function makeH1Candles(direction = "bullish") {
+  const candles = [];
+  let price = 1.2;
+  for (let i = 0; i < 25; i += 1) {
+    const change = direction === "bullish" ? 0.002 : -0.002;
+    const open = price;
+    const close = open + change;
+    const high = Math.max(open, close) + 0.004;
+    const low = Math.min(open, close) - 0.004;
+    candles.push({ time: new Date(Date.UTC(2024, 0, 1, i)).toISOString(), open, high, low, close });
+    price = close;
+  }
+  return candles;
+}
+
+test("daily trend classification identifies bullish and bearish regimes", () => {
+  const bullish = identifyDailyTrend(makeDailyCandles("bullish", 1.08));
+  const bearish = identifyDailyTrend(makeDailyCandles("bearish", 1.2));
+
+  assert.equal(bullish.direction, "BUY");
+  assert.equal(bearish.direction, "SELL");
+});
+
+test("trend-pullback signal emits BUY and SELL plans with valid zones and risk metrics", () => {
+  const bullishSignal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h4Candles: makeH1Candles("bullish"),
+    h1Candles: makeH1Candles("bullish"),
+  });
+  const bearishSignal = buildTrendPullbackSignal({
+    symbol: "GBP/USD",
+    dailyCandles: makeDailyCandles("bearish", 1.3),
+    h4Candles: makeH1Candles("bearish"),
+    h1Candles: makeH1Candles("bearish"),
+  });
+
+  assert.equal(bullishSignal.direction, "BUY");
+  assert.ok(bullishSignal.entryMin != null && bullishSignal.entryMax != null);
+  assert.ok(bullishSignal.stopLoss != null && bullishSignal.takeProfit != null);
+  assert.ok(bullishSignal.riskReward > 0);
+
+  assert.equal(bearishSignal.direction, "SELL");
+  assert.ok(bearishSignal.entryMin != null && bearishSignal.entryMax != null);
+  assert.ok(bearishSignal.stopLoss != null && bearishSignal.takeProfit != null);
+  assert.ok(bearishSignal.riskReward > 0);
+});
+
+test("trend-pullback backtest produces a valid trade summary from historical-like data", () => {
+  const dailyCandles = makeDailyCandles("bullish", 1.12);
+  const hourlyCandles = [];
+  let price = 1.18;
+
+  for (let i = 0; i < 260; i += 1) {
+    const open = price;
+    const drift = 0.0009;
+    const pullback = i % 12 === 0 ? -0.0025 : 0;
+    const close = open + drift + pullback;
+    const high = Math.max(open, close) + 0.0015;
+    const low = Math.min(open, close) - 0.0015;
+    hourlyCandles.push({
+      time: new Date(Date.UTC(2024, 0, i + 1)).toISOString(),
+      open,
+      high,
+      low,
+      close,
+    });
+    price = close;
+  }
+
+  const result = runTrendPullbackBacktest({
+    symbol: "EUR/USD",
+    dailyCandles,
+    hourlyCandles,
+    startingBalance: 10000,
+    spreadPips: 0.4,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+  });
+
+  assert.ok(result.totalTrades >= 0);
+  assert.ok(Array.isArray(result.trades));
+  assert.equal(typeof result.winRatePct, "number");
+  assert.equal(typeof result.totalReturnPct, "number");
 });

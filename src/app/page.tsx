@@ -1,2 +1,5 @@
-import TradeMindApp from "@/components/trademind-app";
-export default function Home() { return <TradeMindApp />; }
+import { redirect } from "next/navigation";
+
+export default function Home() {
+  redirect("/overview");
+}
