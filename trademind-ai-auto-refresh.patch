@@ -1,0 +1,2985 @@
+diff --git a/.env.example b/.env.example
+index d36b8d0..a5f598e 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,8 +1,11 @@
+-POSTGRES_PASSWORD=replace-with-a-random-local-password
+-DATABASE_URL=postgres://trademind:replace-with-a-random-local-password@localhost:56000/trademind
+-MARKET_DATA_INGEST_SECRET=replace-with-a-random-secret
+-TWELVE_DATA_API_KEY=replace-with-your-twelve-data-api-key
+-# Use a different random secret from MARKET_DATA_INGEST_SECRET.
+-PAPER_SESSION_SECRET=replace-with-a-distinct-random-secret
+-PAPER_ACCOUNT_BALANCE_USD=10000
+-PAPER_MAX_RISK_PERCENT=1
++POSTGRES_PASSWORD=replace-with-a-random-local-password
++DATABASE_URL=postgres://trademind:replace-with-a-random-local-password@localhost:56000/trademind
++MARKET_DATA_INGEST_SECRET=replace-with-a-random-secret
++TWELVE_DATA_API_KEY=replace-with-your-twelve-data-api-key
++# Use a different random secret from MARKET_DATA_INGEST_SECRET.
++PAPER_SESSION_SECRET=replace-with-a-distinct-random-secret
++PAPER_ACCOUNT_BALANCE_USD=10000
++PAPER_MAX_RISK_PERCENT=1
++
++# Optional delay between scheduled provider requests, in milliseconds (default 8000).
++MARKET_DATA_REFRESH_REQUEST_DELAY_MS=8000
+diff --git a/README.md b/README.md
+index 9c83bee..d708f40 100644
+--- a/README.md
++++ b/README.md
+@@ -34,7 +34,7 @@ npm start
+ 
+ ## Important
+ 
+-This remains an MVP: there is no trained model, broker, or real-money execution, and no signal probabilities are presented. Historical candles are ingested from Twelve Data into Postgres; chart, signal, and backtest reads use stored candles. Strategy configuration and the latest backtest result remain in browser storage. Paper trades are stored in Postgres and scoped to a signed browser-session cookie; they are not user accounts or synced across browsers. Paper positions advance only when new hourly candles have been ingested. The application does not autonomously ingest market data or guarantee continuous monitoring.
++This remains an MVP: there is no trained model, broker, or real-money execution, and no signal probabilities are presented. Historical candles are ingested from Twelve Data into Postgres; chart, signal, and backtest reads use stored candles. Strategy configuration and the latest backtest result remain in browser storage. Paper trades are stored in Postgres and scoped to a signed browser-session cookie; they are not user accounts or synced across browsers. Paper positions advance only when new hourly candles have been ingested. When the GitHub Actions refresh workflow is configured, it automatically refreshes recent candles and prunes old rows to bounded per-timeframe retention limits; the app still does not guarantee real-time monitoring.
+ 
+ Do not use this application to trade real money. A single historical holdout is not proof of an edge. Live readiness requires months of continuously refreshed forward-paper results and at least 100 recorded trades, followed by independent review; neither evidence nor a broker safety gate is supplied here.
+ 
+@@ -79,7 +79,9 @@ Content-Type: application/json
+ 
+ For regular refreshes, `mode` defaults to `refresh`, `count` defaults to 10, and requests are bounded to 1–500 latest candles. This re-fetches a small recent window so delayed or revised provider candles can be upserted. Use `mode: "backfill"` for historical imports; it defaults to 5,000 candles and allows 2,000–20,000, and the backfill script selects this mode automatically.
+ 
+-For scheduled forward-paper data, the refresh checker processes the latest 10 hourly candles for each pair and checks database freshness. It reads `MARKET_DATA_INGEST_SECRET` from `.env` (or the process environment), then reads the Postgres-backed market API and checks each latest candle is no more than three hours old while the FX market is open. It logs per-pair outcomes and exits unsuccessfully on ingestion errors or stale data. Set `MARKET_DATA_API_URL` for the API base URL or `MARKET_DATA_MAX_CANDLE_AGE_HOURS` to change the freshness threshold.
++Every successful upsert also enforces a per-pair retention limit inside the same database transaction: 3,000 15-minute candles, 10,000 hourly candles, 1,500 four-hour candles, and 1,000 daily candles. This keeps the table from growing indefinitely while preserving the hourly history needed by the 90-day backtest. The scheduled refresh gradually prunes existing oversized sets; the next refresh of each pair/timeframe applies that limit. `market_candle_syncs.candles_stored` reflects the post-cleanup row count.
++
++The scheduled refresh processes the latest 10 candles for all four supported timeframes (`15min`, `1h`, `4h`, and `1day`) for each pair. It waits eight seconds between ingestion requests by default to avoid sending a burst to Twelve Data; set `MARKET_DATA_REFRESH_REQUEST_DELAY_MS` to change that delay. The script verifies the latest stored candle is recent (the hourly timeframe uses `MARKET_DATA_MAX_CANDLE_AGE_HOURS`, default three hours), logs refreshed/deleted rows, and reports failures. It then attempts the hourly forward-paper sync even if a secondary chart timeframe failed, so a problem with the 15-minute or daily candles does not silently skip paper-trade progression.
+ 
+ ### Cloud schedule (works while your PC is off)
+ 
+@@ -92,7 +94,7 @@ Before enabling it, deploy TradeMind AI to a host with a publicly reachable HTTP
+ 
+ Then use **Actions → Refresh market data → Run workflow** to verify the first execution and inspect its per-pair freshness logs. Scheduled workflows run from the default branch; GitHub can delay scheduled starts during busy periods, so this is not a real-time guarantee. The hosted API/database must remain available. Forex closure periods (including the first hour after Sunday reopening) are excluded from the age check; market holidays may still produce stale-data alerts. For a local-only setup, run `npm run market-data:refresh` hourly from Windows Task Scheduler instead, with the Next.js server running; that local task will not execute while the PC is off.
+ 
+-The dashboard's own polling only reads stored data; it does not run ingestion. Confirm the cloud workflow is succeeding and candle timestamps are fresh before treating paper-trading records as forward-test evidence.
++The candlestick chart re-reads the market API every 60 seconds while visible; this only reads the database and does not call Twelve Data. The hourly GitHub Actions job performs ingestion and retention cleanup even while your PC is off. Confirm the cloud workflow is succeeding and candle timestamps are fresh before treating paper-trading records as forward-test evidence.
+ 
+ Chart, signal, and backtest reads query Postgres only; they do not call Twelve Data. The backtest's 7-, 30-, and 90-day out-of-sample windows query approximately 24, 100, and 300 days of stored candles respectively. The Twelve Data plan must permit the requested interval and history depth; ingestion reports provider/API-key, database, and insufficient-history errors rather than substituting demo data.
+ 
+diff --git a/next.config.ts b/next.config.ts
+index eaf858c..0ac80b9 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -1,40 +1,26 @@
+-import type { NextConfig } from "next";
+-
+-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+-
+-const nextConfig: NextConfig = {
+-  reactStrictMode: true,
+-  outputFileTracingRoot: __dirname,
+-  async headers() {
+-    return [
+-      {
+-        source: "/:path*",
+-        headers: [
+-          { key: "X-Frame-Options", value: "DENY" },
+-          { key: "X-Content-Type-Options", value: "nosniff" },
+-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+-          { key: "X-DNS-Prefetch-Control", value: "off" },
+-          {
+-            key: "Content-Security-Policy",
+-            value: [
+-              "default-src 'self'",
+-              "script-src 'self'",
+-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+-              "font-src 'self' https://fonts.gstatic.com data:",
+-              "img-src 'self' data: blob:",
+-              "connect-src 'self' http://localhost:3000 http://localhost:3002 ws: wss:",
+-              "frame-ancestors 'none'",
+-              "base-uri 'self'",
+-              "form-action 'self'",
+-            ].join("; "),
+-          },
+-        ],
+-      },
+-    ];
+-  },
+-};
+-
+-export default nextConfig;
+-
++import type { NextConfig } from "next";
++
++const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
++
++const nextConfig: NextConfig = {
++  reactStrictMode: true,
++  outputFileTracingRoot: __dirname,
++  async headers() {
++    return [
++      {
++        source: "/:path*",
++        headers: [
++          { key: "X-Frame-Options", value: "DENY" },
++          { key: "X-Content-Type-Options", value: "nosniff" },
++          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
++          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
++          { key: "X-DNS-Prefetch-Control", value: "off" },
++        ],
++      },
++    ];
++  },
++};
++
++export default nextConfig;
++
+ export const metadataBase = new URL(siteUrl);
+\ No newline at end of file
+diff --git a/scripts/backfill-market-data.mjs b/scripts/backfill-market-data.mjs
+index 1f8653a..b7df629 100644
+--- a/scripts/backfill-market-data.mjs
++++ b/scripts/backfill-market-data.mjs
+@@ -1,104 +1,104 @@
+-const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:3000")
+-  .replace(/\/+$/, "");
+-const secret = process.env.MARKET_DATA_INGEST_SECRET;
+-const count = Number(process.argv[2] ?? "5000");
+-const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
+-const rateLimitWaitMs = Number(
+-  process.env.MARKET_DATA_BACKFILL_RATE_LIMIT_WAIT_MS ?? "65000",
+-);
+-const maxRateLimitRetries = 3;
+-const symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+-const timeframes = ["15min", "1h", "4h", "1day"];
+-
+-if (!secret) {
+-  throw new Error("Set MARKET_DATA_INGEST_SECRET before running the backfill.");
+-}
+-if (!Number.isInteger(count) || count < 2000 || count > 20000) {
+-  throw new Error("Choose a candle count between 2000 and 20000.");
+-}
+-if (!Number.isInteger(delayMs) || delayMs < 0) {
+-  throw new Error("MARKET_DATA_BACKFILL_DELAY_MS must be a non-negative integer.");
+-}
+-if (!Number.isInteger(rateLimitWaitMs) || rateLimitWaitMs < 0) {
+-  throw new Error(
+-    "MARKET_DATA_BACKFILL_RATE_LIMIT_WAIT_MS must be a non-negative integer.",
+-  );
+-}
+-
+-const jobs = symbols.flatMap((symbol) =>
+-  timeframes.map((timeframe) => ({ symbol, timeframe })),
+-);
+-
+-const start = process.env.MARKET_DATA_BACKFILL_START?.trim();
+-let firstJob = 0;
+-if (start) {
+-  firstJob = jobs.findIndex((job) => `${job.symbol} ${job.timeframe}` === start);
+-  if (firstJob === -1) {
+-    throw new Error(
+-      `MARKET_DATA_BACKFILL_START must look like "USD/JPY 1h". Valid values: ${jobs
+-        .map((job) => `${job.symbol} ${job.timeframe}`)
+-        .join(", ")}`,
+-    );
+-  }
+-  console.log(`Resuming at ${start}; ${firstJob} earlier combination(s) skipped.`);
+-}
+-
+-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+-
+-let completedRequests = 0;
+-for (const { symbol, timeframe } of jobs.slice(firstJob)) {
+-  if (completedRequests > 0 && delayMs > 0) {
+-    await sleep(delayMs);
+-  }
+-
+-  let attempt = 0;
+-  for (;;) {
+-    const response = await fetch(`${apiBaseUrl}/api/market/ingest`, {
+-      method: "POST",
+-      headers: {
+-        authorization: `Bearer ${secret}`,
+-        "content-type": "application/json",
+-      },
+-      body: JSON.stringify({ symbol, timeframe, count }),
+-      signal: AbortSignal.timeout(300_000),
+-    });
+-    const result = await response.json();
+-
+-    if (response.ok) {
+-      console.log(
+-        `${symbol} ${timeframe}: stored ${result.candlesStored} candles (${result.firstCandleAt} → ${result.lastCandleAt})`,
+-      );
+-      if (result.shortfallCandles > 0) {
+-        console.warn(
+-          `  note: ${result.shortfallCandles} fewer candle(s) than requested were available`,
+-        );
+-      }
+-      if (result.skippedInvalidCandles > 0) {
+-        console.warn(
+-          `  skipped ${result.skippedInvalidCandles} invalid candle(s) from the provider: ${result.skippedInvalidCandleTimes.join(", ")}`,
+-        );
+-      }
+-      break;
+-    }
+-
+-    const message = result.error ?? `HTTP ${response.status}`;
+-    if (message.includes("HTTP 429") && attempt < maxRateLimitRetries) {
+-      attempt += 1;
+-      console.warn(
+-        `${symbol} ${timeframe}: Twelve Data says too many requests. Waiting ${Math.round(rateLimitWaitMs / 1000)}s, then retrying (${attempt}/${maxRateLimitRetries}).`,
+-      );
+-      await sleep(rateLimitWaitMs);
+-      continue;
+-    }
+-
+-    const rateLimited = message.includes("HTTP 429");
+-    throw new Error(
+-      `Backfill failed for ${symbol} ${timeframe}: ${message.replace(/\.$/, "")}.${
+-        rateLimited
+-          ? ` Twelve Data is still refusing requests, so you have probably used up today's credits. Check your usage on the Twelve Data dashboard, wait for the limit to reset, then resume with MARKET_DATA_BACKFILL_START="${symbol} ${timeframe}".`
+-          : ""
+-      } Pairs completed before this one remain stored; rerunning is safe.`,
+-    );
+-  }
+-  completedRequests += 1;
++const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:3000")
++  .replace(/\/+$/, "");
++const secret = process.env.MARKET_DATA_INGEST_SECRET;
++const count = Number(process.argv[2] ?? "5000");
++const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
++const rateLimitWaitMs = Number(
++  process.env.MARKET_DATA_BACKFILL_RATE_LIMIT_WAIT_MS ?? "65000",
++);
++const maxRateLimitRetries = 3;
++const symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
++const timeframes = ["15min", "1h", "4h", "1day"];
++
++if (!secret) {
++  throw new Error("Set MARKET_DATA_INGEST_SECRET before running the backfill.");
++}
++if (!Number.isInteger(count) || count < 2000 || count > 20000) {
++  throw new Error("Choose a candle count between 2000 and 20000.");
++}
++if (!Number.isInteger(delayMs) || delayMs < 0) {
++  throw new Error("MARKET_DATA_BACKFILL_DELAY_MS must be a non-negative integer.");
++}
++if (!Number.isInteger(rateLimitWaitMs) || rateLimitWaitMs < 0) {
++  throw new Error(
++    "MARKET_DATA_BACKFILL_RATE_LIMIT_WAIT_MS must be a non-negative integer.",
++  );
++}
++
++const jobs = symbols.flatMap((symbol) =>
++  timeframes.map((timeframe) => ({ symbol, timeframe })),
++);
++
++const start = process.env.MARKET_DATA_BACKFILL_START?.trim();
++let firstJob = 0;
++if (start) {
++  firstJob = jobs.findIndex((job) => `${job.symbol} ${job.timeframe}` === start);
++  if (firstJob === -1) {
++    throw new Error(
++      `MARKET_DATA_BACKFILL_START must look like "USD/JPY 1h". Valid values: ${jobs
++        .map((job) => `${job.symbol} ${job.timeframe}`)
++        .join(", ")}`,
++    );
++  }
++  console.log(`Resuming at ${start}; ${firstJob} earlier combination(s) skipped.`);
++}
++
++const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
++
++let completedRequests = 0;
++for (const { symbol, timeframe } of jobs.slice(firstJob)) {
++  if (completedRequests > 0 && delayMs > 0) {
++    await sleep(delayMs);
++  }
++
++  let attempt = 0;
++  for (;;) {
++    const response = await fetch(`${apiBaseUrl}/api/market/ingest`, {
++      method: "POST",
++      headers: {
++        authorization: `Bearer ${secret}`,
++        "content-type": "application/json",
++      },
++      body: JSON.stringify({ symbol, timeframe, count }),
++      signal: AbortSignal.timeout(300_000),
++    });
++    const result = await response.json();
++
++    if (response.ok) {
++      console.log(
++        `${symbol} ${timeframe}: upserted ${result.candlesStored} candles; deleted ${result.oldCandlesDeleted ?? 0} old candle(s); retention limit ${result.retentionLimit ?? "configured"} (${result.firstCandleAt} → ${result.lastCandleAt})`,
++      );
++      if (result.shortfallCandles > 0) {
++        console.warn(
++          `  note: ${result.shortfallCandles} fewer candle(s) than requested were available`,
++        );
++      }
++      if (result.skippedInvalidCandles > 0) {
++        console.warn(
++          `  skipped ${result.skippedInvalidCandles} invalid candle(s) from the provider: ${result.skippedInvalidCandleTimes.join(", ")}`,
++        );
++      }
++      break;
++    }
++
++    const message = result.error ?? `HTTP ${response.status}`;
++    if (message.includes("HTTP 429") && attempt < maxRateLimitRetries) {
++      attempt += 1;
++      console.warn(
++        `${symbol} ${timeframe}: Twelve Data says too many requests. Waiting ${Math.round(rateLimitWaitMs / 1000)}s, then retrying (${attempt}/${maxRateLimitRetries}).`,
++      );
++      await sleep(rateLimitWaitMs);
++      continue;
++    }
++
++    const rateLimited = message.includes("HTTP 429");
++    throw new Error(
++      `Backfill failed for ${symbol} ${timeframe}: ${message.replace(/\.$/, "")}.${
++        rateLimited
++          ? ` Twelve Data is still refusing requests, so you have probably used up today's credits. Check your usage on the Twelve Data dashboard, wait for the limit to reset, then resume with MARKET_DATA_BACKFILL_START="${symbol} ${timeframe}".`
++          : ""
++      } Pairs completed before this one remain stored; rerunning is safe.`,
++    );
++  }
++  completedRequests += 1;
+ }
+\ No newline at end of file
+diff --git a/scripts/refresh-market-data.mjs b/scripts/refresh-market-data.mjs
+index 4921100..4584630 100644
+--- a/scripts/refresh-market-data.mjs
++++ b/scripts/refresh-market-data.mjs
+@@ -53,10 +53,17 @@ export function isForexMarketOpen(date) {
+ export async function refreshMarketData({
+   apiUrl = process.env.MARKET_DATA_API_URL ?? "http://localhost:3000",
+   maxAgeHours = Number(process.env.MARKET_DATA_MAX_CANDLE_AGE_HOURS ?? "3"),
++  requestDelayMs = Number(process.env.MARKET_DATA_REFRESH_REQUEST_DELAY_MS ?? "8000"),
+   secret = process.env.MARKET_DATA_INGEST_SECRET,
+   symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+ } = {}) {
+   const apiBaseUrl = apiUrl.replace(/\/+$/, "");
++  const timeframes = [
++    { timeframe: "15min", maxAgeHours: 2 },
++    { timeframe: "1h", maxAgeHours },
++    { timeframe: "4h", maxAgeHours: 10 },
++    { timeframe: "1day", maxAgeHours: 40 },
++  ];
+ 
+   if (!secret) {
+     throw new Error(
+@@ -66,75 +73,91 @@ export async function refreshMarketData({
+   if (!Number.isFinite(maxAgeHours) || maxAgeHours <= 0) {
+     throw new Error("MARKET_DATA_MAX_CANDLE_AGE_HOURS must be a positive number.");
+   }
++  if (!Number.isInteger(requestDelayMs) || requestDelayMs < 0) {
++    throw new Error(
++      "MARKET_DATA_REFRESH_REQUEST_DELAY_MS must be a non-negative integer.",
++    );
++  }
++  if (timeframes.some((item) => !Number.isFinite(item.maxAgeHours) || item.maxAgeHours <= 0)) {
++    throw new Error("Every market timeframe must have a positive freshness threshold.");
++  }
+ 
+   const failures = [];
++  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
++  let ingestionRequests = 0;
++  const checkedAt = new Date();
++  const marketOpen = isForexMarketOpen(checkedAt);
++
++  // Refresh every chart timeframe. The delay keeps bursts below a typical
++  // provider's per-minute request limit; this runs hourly in GitHub Actions.
+   for (const symbol of symbols) {
+-    try {
+-      const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
+-        method: "POST",
+-        headers: {
+-          authorization: `Bearer ${secret}`,
+-          "content-type": "application/json",
+-        },
+-        body: JSON.stringify({
+-          symbol,
+-          timeframe: "1h",
+-          mode: "refresh",
+-          count: 10,
+-        }),
+-        signal: AbortSignal.timeout(60_000),
+-      });
+-      const ingestResult = await ingestResponse.json();
+-      if (!ingestResponse.ok) {
+-        throw new Error(
+-          ingestResult.error ?? `Ingestion returned HTTP ${ingestResponse.status}.`,
+-        );
++    for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of timeframes) {
++      if (ingestionRequests > 0 && requestDelayMs > 0) {
++        await sleep(requestDelayMs);
+       }
++      ingestionRequests += 1;
+ 
+-      const params = new URLSearchParams({ symbol, timeframe: "1h" });
+-      const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
+-        cache: "no-store",
+-        signal: AbortSignal.timeout(30_000),
+-      });
+-      const marketResult = await marketResponse.json();
+-      if (!marketResponse.ok || typeof marketResult.latestCandleAt !== "string") {
+-        throw new Error(
+-          marketResult.error ?? "Latest stored candle timestamp is unavailable.",
+-        );
+-      }
++      try {
++        const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
++          method: "POST",
++          headers: {
++            authorization: `Bearer ${secret}`,
++            "content-type": "application/json",
++          },
++          body: JSON.stringify({
++            symbol,
++            timeframe,
++            mode: "refresh",
++            count: 10,
++          }),
++          signal: AbortSignal.timeout(60_000),
++        });
++        const ingestResult = await ingestResponse.json();
++        if (!ingestResponse.ok) {
++          throw new Error(
++            ingestResult.error ?? `Ingestion returned HTTP ${ingestResponse.status}.`,
++          );
++        }
+ 
+-      const latestTime = Date.parse(marketResult.latestCandleAt);
+-      if (!Number.isFinite(latestTime)) {
+-        throw new Error("Latest stored candle timestamp is invalid.");
+-      }
+-      const ageHours = (Date.now() - latestTime) / 3_600_000;
+-      if (isForexMarketOpen(new Date()) && ageHours > maxAgeHours) {
+-        throw new Error(
+-          `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${maxAgeHours}).`,
++        const params = new URLSearchParams({ symbol, timeframe });
++        const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
++          cache: "no-store",
++          signal: AbortSignal.timeout(30_000),
++        });
++        const marketResult = await marketResponse.json();
++        if (!marketResponse.ok || typeof marketResult.latestCandleAt !== "string") {
++          throw new Error(
++            marketResult.error ?? "Latest stored candle timestamp is unavailable.",
++          );
++        }
++
++        const latestTime = Date.parse(marketResult.latestCandleAt);
++        if (!Number.isFinite(latestTime)) {
++          throw new Error("Latest stored candle timestamp is invalid.");
++        }
++        const ageHours = (Date.now() - latestTime) / 3_600_000;
++        if (marketOpen && ageHours > timeframeMaxAgeHours) {
++          throw new Error(
++            `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
++          );
++        }
++
++        console.log(
++          `${symbol} ${timeframe}: refreshed ${ingestResult.candlesStored ?? 0} candle(s); deleted ${ingestResult.oldCandlesDeleted ?? 0} old candle(s); retained at most ${ingestResult.retentionLimit ?? "configured"}; latest candle ${marketResult.latestCandleAt} (${ageHours.toFixed(1)} hours old).`,
+         );
++      } catch (error) {
++        const message = error instanceof Error ? error.message : String(error);
++        failures.push(`${symbol} ${timeframe}: ${message}`);
++        console.error(`${symbol} ${timeframe}: refresh/freshness check failed: ${message}`);
+       }
+-      console.log(
+-        `${symbol}: refreshed ${ingestResult.candlesStored} candles; latest stored candle ${marketResult.latestCandleAt} (${ageHours.toFixed(1)} hours old).`,
+-      );
+-    } catch (error) {
+-      const message = error instanceof Error ? error.message : String(error);
+-      failures.push(`${symbol}: ${message}`);
+-      console.error(`${symbol}: refresh/freshness check failed: ${message}`);
+     }
+   }
+ 
+-  if (failures.length > 0) {
+-    throw new Error(
+-      `${failures.length} market-data refresh/freshness check(s) failed.`,
+-    );
+-  }
+-
+-  // Automate the forward test: synchronize stops, targets, and open new setups.
+-  // A failure here must fail the job. A forward test that silently stops
+-  // recording trades would go unnoticed for weeks.
+-  let autoResponse;
++  // Automate the forward test after trying all market-data refreshes. A failure
++  // in an optional chart timeframe should not skip the hourly paper-trade sync.
++  let autoSyncError = null;
+   try {
+-    autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
++    const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
+       method: "POST",
+       headers: {
+         authorization: `Bearer ${secret}`,
+@@ -142,28 +165,33 @@ export async function refreshMarketData({
+       },
+       signal: AbortSignal.timeout(60_000),
+     });
+-  } catch (error) {
+-    const message = error instanceof Error ? error.message : String(error);
+-    throw new Error(`Forward test sync could not be reached: ${message}`);
+-  }
+-  const autoResult = await autoResponse.json().catch(() => ({}));
+-  if (!autoResponse.ok) {
+-    throw new Error(
+-      `Forward test sync failed with HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
++    const autoResult = await autoResponse.json().catch(() => ({}));
++    if (!autoResponse.ok) {
++      throw new Error(
++        `Forward test sync failed with HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
++      );
++    }
++    console.log(
++      `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
+     );
++    const notTraded = (autoResult.details ?? []).filter(
++      (detail) =>
++        detail.action === "STALE_DATA" || detail.action === "INSUFFICIENT_DATA",
++    );
++    for (const detail of notTraded) {
++      console.warn(`Forward test skipped ${detail.symbol}: ${detail.action}.`);
++    }
++  } catch (error) {
++    autoSyncError = error instanceof Error ? error.message : String(error);
++    console.error(autoSyncError);
+   }
+-  console.log(
+-    `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
+-  );
+-  const notTraded = (autoResult.details ?? []).filter(
+-    (detail) =>
+-      detail.action === "STALE_DATA" || detail.action === "INSUFFICIENT_DATA",
+-  );
+-  for (const detail of notTraded) {
+-    console.warn(`Forward test skipped ${detail.symbol}: ${detail.action}.`);
++
++  if (failures.length > 0 || autoSyncError) {
++    const issues = [...failures];
++    if (autoSyncError) issues.push(autoSyncError);
++    throw new Error(`${issues.length} market refresh/forward sync issue(s): ${issues.join(" | ")}`);
+   }
+ }
+-
+ const isMain =
+   Boolean(process.argv[1]) &&
+   path.resolve(process.argv[1]).toLowerCase() ===
+diff --git a/src/components/pages/shared.tsx b/src/components/pages/shared.tsx
+index c275cbd..2ff7361 100644
+--- a/src/components/pages/shared.tsx
++++ b/src/components/pages/shared.tsx
+@@ -1,758 +1,789 @@
+-"use client";
+-
+-import { useEffect, useMemo, useState } from "react";
+-import type { ElementType, ReactNode } from "react";
+-import type { MarketCandle, MarketDataResponse, Position, Signal } from "@/lib/trademind-types";
+-import { calculatePaperTradePnl } from "@/lib/paper-trade-math.mjs";
+-import { AlertTriangle, ChevronRight, Clock3, RotateCcw, TrendingDown, TrendingUp } from "lucide-react";
+-
+-export const pairDetails: Record<string, { label: string; symbol: string }> = {
+-  "EUR/USD": { label: "Euro / US Dollar", symbol: "€" },
+-  "GBP/USD": { label: "British Pound / US Dollar", symbol: "£" },
+-  "USD/JPY": { label: "US Dollar / Japanese Yen", symbol: "¥" },
+-  "AUD/USD": { label: "Australian Dollar / US Dollar", symbol: "A$" },
+-};
+-
+-export function formatPrice(pair: string, value: number) {
+-  return value.toFixed(pair.endsWith("JPY") ? 3 : 5);
+-}
+-
+-export function estimateFxRiskUsd(
+-  pair: string,
+-  entry: number,
+-  level: number,
+-  lots: number,
+-) {
+-  return Math.abs(
+-    calculatePaperTradePnl({
+-      symbol: pair,
+-      side: "Long",
+-      sizeLots: lots,
+-      entry,
+-      price: level,
+-    }),
+-  );
+-}
+-
+-export function money(value: number) {
+-  return `${value < 0 ? "−" : "+"}$${Math.abs(value).toFixed(2)}`;
+-}
+-export function cx(...classes: Array<string | false | undefined>) {
+-  return classes.filter(Boolean).join(" ");
+-}
+-
+-
+-export function MetricCard({
+-  label,
+-  value,
+-  change,
+-  icon: Icon,
+-  tone = "blue",
+-  foot,
+-}: {
+-  label: string;
+-  value: string;
+-  change?: string;
+-  icon: ElementType;
+-  tone?: string;
+-  foot: string;
+-}) {
+-  return (
+-    <section className="metric-card">
+-      <div className="metric-top">
+-        <span>{label}</span>
+-        <span className={cx("metric-icon", tone)}>
+-          <Icon size={16} />
+-        </span>
+-      </div>
+-      <div className="metric-value-row">
+-        <strong>{value}</strong>
+-        {change && (
+-          <span
+-            className={cx(
+-              "metric-change",
+-              change.startsWith("-") ? "red" : "green",
+-            )}
+-          >
+-            {change}
+-          </span>
+-        )}
+-      </div>
+-      <div className="metric-foot">{foot}</div>
+-    </section>
+-  );
+-}
+-
+-export function PanelTitle({
+-  title,
+-  subtitle,
+-  action,
+-}: {
+-  title: string;
+-  subtitle?: string;
+-  action?: ReactNode;
+-}) {
+-  return (
+-    <div className="panel-title">
+-      <div>
+-        <h2>{title}</h2>
+-        {subtitle && <p>{subtitle}</p>}
+-      </div>
+-      {action}
+-    </div>
+-  );
+-}
+-
+-export function CandlestickChartView({
+-  pair,
+-  timeframe,
+-}: {
+-  pair: string;
+-  timeframe: string;
+-}) {
+-  const [data, setData] = useState<MarketDataResponse | null>(null);
+-  const [loading, setLoading] = useState(true);
+-  const [error, setError] = useState<string | null>(null);
+-  const [retry, setRetry] = useState(0);
+-  const [hoveredCandle, setHoveredCandle] =
+-    useState<MarketCandle | null>(null);
+-
+-  useEffect(() => {
+-    const controller = new AbortController();
+-
+-    async function loadMarketData() {
+-      setLoading(true);
+-      setError(null);
+-      setHoveredCandle(null);
+-
+-      try {
+-        const params = new URLSearchParams({
+-          symbol: pair,
+-          timeframe,
+-        });
+-
+-        const response = await fetch(
+-          `/api/market?${params.toString()}`,
+-          {
+-            signal: controller.signal,
+-            cache: "no-store",
+-          },
+-        );
+-
+-        const result = await response.json();
+-
+-        if (!response.ok) {
+-          throw new Error(
+-            result.error ?? "Unable to load market data.",
+-          );
+-        }
+-
+-        if (
+-          !Array.isArray(result.candles) ||
+-          result.candles.length === 0
+-        ) {
+-          throw new Error("No candlestick data is available.");
+-        }
+-
+-        const candles: MarketCandle[] = result.candles;
+-
+-        const validCandles = candles.every(
+-          (candle: MarketCandle) =>
+-            [
+-              candle.open,
+-              candle.high,
+-              candle.low,
+-              candle.close,
+-            ].every(Number.isFinite) &&
+-            candle.high >= candle.low &&
+-            candle.high >= candle.open &&
+-            candle.high >= candle.close &&
+-            candle.low <= candle.open &&
+-            candle.low <= candle.close &&
+-            typeof candle.time === "string",
+-        );
+-
+-        if (
+-          !validCandles ||
+-          !Number.isFinite(result.current)
+-        ) {
+-          throw new Error(
+-            "The provider returned invalid candle values.",
+-          );
+-        }
+-
+-        setData({
+-          ...result,
+-          candles: [...candles].sort(
+-            (a, b) => a.time.localeCompare(b.time),
+-          ),
+-        });
+-      } catch (err) {
+-        if (
+-          err instanceof Error &&
+-          err.name === "AbortError"
+-        ) {
+-          return;
+-        }
+-
+-        setError(
+-          err instanceof Error
+-            ? err.message
+-            : "An unexpected market data error occurred.",
+-        );
+-
+-        setData(null);
+-      } finally {
+-        if (!controller.signal.aborted) {
+-          setLoading(false);
+-        }
+-      }
+-    }
+-
+-    void loadMarketData();
+-
+-    return () => controller.abort();
+-  }, [pair, timeframe, retry]);
+-
+-  const chart = useMemo(() => {
+-    if (!data?.candles.length) {
+-      return null;
+-    }
+-
+-    const candles = data.candles;
+-    const width = 770;
+-    const height = 280;
+-    const topPadding = 24;
+-    const bottomPadding = 18;
+-
+-    const highest = Math.max(
+-      ...candles.map((candle) => candle.high),
+-    );
+-
+-    const lowest = Math.min(
+-      ...candles.map((candle) => candle.low),
+-    );
+-
+-    const rawRange = highest - lowest;
+-
+-    const range =
+-      rawRange || Math.abs(highest) * 0.0001 || 1;
+-
+-    const min = lowest - range * 0.06;
+-    const max = highest + range * 0.06;
+-    const paddedRange = max - min;
+-
+-    const y = (price: number) =>
+-      topPadding +
+-      ((max - price) / paddedRange) *
+-        (height - topPadding - bottomPadding);
+-
+-    const slotWidth = width / candles.length;
+-
+-    return {
+-      candles,
+-      width,
+-      height,
+-      highest,
+-      lowest,
+-      y,
+-      slotWidth,
+-      bodyWidth: Math.max(
+-        2,
+-        Math.min(9, slotWidth * 0.62),
+-      ),
+-      currentY: y(data.current),
+-    };
+-  }, [data]);
+-
+-  const digits = pair.endsWith("JPY") ? 3 : 5;
+-
+-  const formatPrice = (price: number) =>
+-    price.toFixed(digits);
+-
+-  const formatCandleTime = (time: string) => {
+-    const normalizedTime = time.includes("T")
+-      ? time
+-      : `${time.replace(" ", "T")}Z`;
+-
+-    const parsed = new Date(normalizedTime);
+-
+-    if (Number.isNaN(parsed.getTime())) {
+-      return time;
+-    }
+-
+-    return parsed.toLocaleString(undefined, {
+-      year: "numeric",
+-      month: "short",
+-      day: "2-digit",
+-      hour: "2-digit",
+-      minute: "2-digit",
+-      timeZone: "UTC",
+-      timeZoneName: "short",
+-    });
+-  };
+-
+-  if (loading && !data) {
+-    return (
+-      <div className="candle-chart flex min-h-[310px] items-center justify-center">
+-        <p className="text-sm text-slate-400">
+-          <span className="mr-2 inline-block animate-pulse">
+-            ●
+-          </span>
+-          Loading {pair} market candles...
+-        </p>
+-      </div>
+-    );
+-  }
+-
+-  if (error || !chart || !data) {
+-    return (
+-      <div className="candle-chart flex min-h-[310px] flex-col items-center justify-center gap-3 p-6">
+-        <AlertTriangle
+-          size={24}
+-          className="text-amber-400"
+-        />
+-
+-        <p className="text-center text-sm text-slate-300">
+-          {error ?? "Market data is currently unavailable."}
+-        </p>
+-
+-        <button
+-          type="button"
+-          className="button secondary-button"
+-          onClick={() => setRetry((value) => value + 1)}
+-        >
+-          <RotateCcw size={14} />
+-          Retry
+-        </button>
+-      </div>
+-    );
+-  }
+-
+-  const activeCandle = hoveredCandle;
+-
+-  return (
+-    <div
+-      className="candle-chart relative"
+-      onMouseLeave={() => setHoveredCandle(null)}
+-    >
+-      <div className="chart-watermark">
+-        TRADEMIND <span>AI</span>
+-      </div>
+-
+-      {/* Chart identification */}
+-      <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 text-xs">
+-        <span className="font-semibold text-slate-200">
+-          {pair}
+-        </span>
+-
+-        <span className="text-slate-400">
+-          {timeframe}
+-        </span>
+-
+-        <span className="rounded bg-emerald-500/10 px-2 py-1 text-emerald-400">
+-          {data.source}
+-        </span>
+-      </div>
+-
+-      {/* Hover information tooltip */}
+-      {activeCandle && (
+-        <div className="pointer-events-none absolute left-3 top-12 z-20 rounded-lg border border-slate-700 bg-slate-950/95 p-3 text-xs shadow-xl">
+-          <div className="mb-2 font-medium text-slate-200">
+-            {formatCandleTime(activeCandle.time)}
+-          </div>
+-
+-          <div className="grid grid-cols-2 gap-x-5 gap-y-1.5">
+-            <span className="text-slate-400">
+-              Open
+-            </span>
+-
+-            <span className="text-right font-mono text-slate-100">
+-              {formatPrice(activeCandle.open)}
+-            </span>
+-
+-            <span className="text-slate-400">
+-              High
+-            </span>
+-
+-            <span className="text-right font-mono text-emerald-400">
+-              {formatPrice(activeCandle.high)}
+-            </span>
+-
+-            <span className="text-slate-400">
+-              Low
+-            </span>
+-
+-            <span className="text-right font-mono text-rose-400">
+-              {formatPrice(activeCandle.low)}
+-            </span>
+-
+-            <span className="text-slate-400">
+-              Close
+-            </span>
+-
+-            <span
+-              className={`text-right font-mono ${
+-                activeCandle.close >= activeCandle.open
+-                  ? "text-emerald-400"
+-                  : "text-rose-400"
+-              }`}
+-            >
+-              {formatPrice(activeCandle.close)}
+-            </span>
+-
+-            <span className="text-slate-400">
+-              Direction
+-            </span>
+-
+-            <span
+-              className={`text-right font-semibold ${
+-                activeCandle.close >= activeCandle.open
+-                  ? "text-emerald-400"
+-                  : "text-rose-400"
+-              }`}
+-            >
+-              {activeCandle.close >= activeCandle.open
+-                ? "BULLISH"
+-                : "BEARISH"}
+-            </span>
+-          </div>
+-        </div>
+-      )}
+-
+-      {/* Interactive candlestick chart */}
+-      <svg
+-        viewBox={`0 0 ${chart.width + 50} ${chart.height + 30}`}
+-        role="img"
+-        aria-label={`${pair} interactive historical OHLC candlestick chart on ${timeframe}`}
+-        preserveAspectRatio="none"
+-        className="block w-full"
+-      >
+-        <defs>
+-          <linearGradient
+-            id="marketChartBg"
+-            x1="0"
+-            y1="0"
+-            x2="0"
+-            y2="1"
+-          >
+-            <stop
+-              offset="0%"
+-              stopColor="#142235"
+-              stopOpacity=".18"
+-            />
+-
+-            <stop
+-              offset="100%"
+-              stopColor="#0b1220"
+-              stopOpacity=".02"
+-            />
+-          </linearGradient>
+-        </defs>
+-
+-        <rect
+-          x="0"
+-          y="0"
+-          width={chart.width}
+-          height={chart.height}
+-          fill="url(#marketChartBg)"
+-        />
+-
+-        {/* Price grid and labels */}
+-        {[0, 1, 2, 3, 4].map((step) => {
+-          const gridY = 24 + (step / 4) * 238;
+-
+-          const price =
+-            chart.highest -
+-            (step / 4) *
+-              (chart.highest - chart.lowest);
+-
+-          return (
+-            <g key={step}>
+-              <line
+-                x1="0"
+-                x2={chart.width}
+-                y1={gridY}
+-                y2={gridY}
+-                stroke="#1e2d40"
+-                strokeDasharray="3 5"
+-              />
+-
+-              <text
+-                x={chart.width + 5}
+-                y={gridY + 4}
+-                fill="#94a3b8"
+-                fontSize="10"
+-              >
+-                {formatPrice(price)}
+-              </text>
+-            </g>
+-          );
+-        })}
+-
+-        {/* Candles with hover targets */}
+-        {chart.candles.map((candle, index) => {
+-          const x =
+-            index * chart.slotWidth +
+-            chart.slotWidth / 2;
+-
+-          const openY = chart.y(candle.open);
+-          const closeY = chart.y(candle.close);
+-          const highY = chart.y(candle.high);
+-          const lowY = chart.y(candle.low);
+-
+-          const bullish = candle.close >= candle.open;
+-
+-          const color = bullish
+-            ? "#36d6b0"
+-            : "#f87171";
+-
+-          const isActive =
+-            activeCandle?.time === candle.time;
+-
+-          return (
+-            <g
+-              key={`${candle.time}-${index}`}
+-              onMouseEnter={() =>
+-                setHoveredCandle(candle)
+-              }
+-              style={{ cursor: "crosshair" }}
+-            >
+-              {/* Wide invisible hit area for easier hovering */}
+-              <rect
+-                x={index * chart.slotWidth}
+-                y="0"
+-                width={chart.slotWidth}
+-                height={chart.height}
+-                fill={
+-                  isActive
+-                    ? "rgba(148, 163, 184, 0.08)"
+-                    : "transparent"
+-                }
+-              />
+-
+-              {/* Candle wick */}
+-              <line
+-                x1={x}
+-                x2={x}
+-                y1={highY}
+-                y2={lowY}
+-                stroke={color}
+-                strokeWidth={isActive ? 2 : 1.2}
+-                pointerEvents="none"
+-              />
+-
+-              {/* Candle body */}
+-              <rect
+-                x={x - chart.bodyWidth / 2}
+-                y={Math.min(openY, closeY)}
+-                width={chart.bodyWidth}
+-                height={Math.max(
+-                  1.5,
+-                  Math.abs(closeY - openY),
+-                )}
+-                rx="0.7"
+-                fill={color}
+-                stroke={isActive ? "#ffffff" : color}
+-                strokeWidth={isActive ? 1 : 0}
+-                pointerEvents="none"
+-              />
+-            </g>
+-          );
+-        })}
+-
+-        {/* Selected candle price line */}
+-        {activeCandle && (
+-          <line
+-            x1="0"
+-            x2={chart.width}
+-            y1={chart.y(activeCandle.close)}
+-            y2={chart.y(activeCandle.close)}
+-            stroke={
+-              activeCandle.close >= activeCandle.open
+-                ? "#36d6b0"
+-                : "#f87171"
+-            }
+-            strokeDasharray="4 4"
+-            strokeWidth="1.3"
+-            pointerEvents="none"
+-          />
+-        )}
+-
+-        {/* Current market price line */}
+-        <line
+-          x1="0"
+-          x2={chart.width}
+-          y1={chart.currentY}
+-          y2={chart.currentY}
+-          stroke="#60a5fa"
+-          strokeDasharray="4 4"
+-          strokeWidth="1.2"
+-          pointerEvents="none"
+-        />
+-
+-        {/* Current market price label */}
+-        <rect
+-          x={chart.width - 72}
+-          y={chart.currentY - 10}
+-          width="72"
+-          height="19"
+-          rx="3"
+-          fill="#2563eb"
+-          pointerEvents="none"
+-        />
+-
+-        <text
+-          x={chart.width - 36}
+-          y={chart.currentY + 3}
+-          fill="#ffffff"
+-          fontSize="10"
+-          textAnchor="middle"
+-          pointerEvents="none"
+-        >
+-          {formatPrice(data.current)}
+-        </text>
+-      </svg>
+-
+-      {/* Chart footer */}
+-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3 text-xs text-slate-400">
+-        <span>
+-          {activeCandle
+-            ? "Selected candle close: "
+-            : "Latest candle close: "}
+-
+-          <strong className="text-slate-200">
+-            {formatPrice(
+-              activeCandle?.close ?? data.current,
+-            )}
+-          </strong>
+-        </span>
+-
+-        <span>
+-          {chart.candles[0]?.time} –{" "}
+-          {chart.candles[chart.candles.length - 1]?.time}
+-        </span>
+-      </div>
+-
+-      {loading && (
+-        <p className="px-3 pb-2 text-xs text-slate-400">
+-          Updating chart...
+-        </p>
+-      )}
+-    </div>
+-  );
+-}
+-
+-export function SignalRow({
+-  signal,
+-  onClick,
+-}: {
+-  signal: Signal;
+-  onClick: () => void;
+-}) {
+-  return (
+-    <button className="signal-row" onClick={onClick}>
+-      <div className={cx("signal-icon", signal.direction.toLowerCase())}>
+-        {signal.direction === "BUY" ? (
+-          <TrendingUp size={16} />
+-        ) : signal.direction === "SELL" ? (
+-          <TrendingDown size={16} />
+-        ) : (
+-          <Clock3 size={16} />
+-        )}
+-      </div>
+-      <div className="signal-main">
+-        <div className="signal-name">
+-          {signal.pair}
+-          <span
+-            className={cx("direction-pill", signal.direction.toLowerCase())}
+-          >
+-            {signal.direction}
+-          </span>
+-        </div>
+-        <div className="signal-meta">
+-          {signal.timeframe} timeframe <span>·</span> {signal.passed}/
+-          {signal.total} rules passed
+-        </div>
+-      </div>
+-      <div className="signal-result">
+-        <strong>{signal.rsi14.toFixed(1)}</strong>
+-        <span>RSI (14)</span>
+-      </div>
+-      <ChevronRight size={15} className="signal-chevron" />
+-    </button>
+-  );
+-}
+-
+-export function PositionsTable({
+-  positions,
+-  onClose,
+-  onJournal,
+-}: {
+-  positions: Position[];
+-  onClose?: (id: string) => void;
+-  onJournal?: (id: string, journal: string) => void;
+-}) {
+-  return (
+-    <div className="table-wrap">
+-      <table>
+-        <thead>
+-          <tr>
+-            <th>Instrument</th>
+-            <th>Side</th>
+-            <th>Entry</th>
+-            <th>Current</th>
+-            <th>Stop loss</th>
+-            <th>Take profit</th>
+-            <th className="align-right">Sim. P&L</th>
+-            {(onClose || onJournal) && <th>Journal / action</th>}
+-          </tr>
+-        </thead>
+-        <tbody>
+-          {positions.map((p) => (
+-            <tr key={p.id}>
+-              <td>
+-                <strong className="table-pair">{p.pair}</strong>
+-                <small>{p.status === "OPEN" ? "Open paper trade" : `Closed · ${p.closedAt ? new Date(p.closedAt).toLocaleString() : ""}`}</small>
+-              </td>
+-              <td>
+-                <span className={cx("direction-pill", p.side.toLowerCase())}>
+-                  {p.side.toUpperCase()}
+-                </span>
+-              </td>
+-              <td className="mono">{p.entry}</td>
+-              <td className="mono">{p.current}</td>
+-              <td className="mono">{p.stop}</td>
+-              <td className="mono">{p.target}</td>
+-              <td
+-                className={cx("align-right mono", p.pnl >= 0 ? "green" : "red")}
+-              >
+-                {money(p.pnl)}
+-              </td>
+-              {(onClose || onJournal) && (
+-                <td>
+-                  {onJournal && (
+-                    <button
+-                      className="text-button"
+-                      onClick={() => {
+-                        const journal = window.prompt("Journal note", p.journal);
+-                        if (journal !== null) onJournal(p.id, journal);
+-                      }}
+-                    >
+-                      {p.journal ? "Edit note" : "Add note"}
+-                    </button>
+-                  )}
+-                  {onClose && p.status === "OPEN" && (
+-                    <button className="text-button red" onClick={() => onClose(p.id)}>
+-                      Close
+-                    </button>
+-                  )}
+-                </td>
+-              )}
+-            </tr>
+-          ))}
+-        </tbody>
+-      </table>
+-    </div>
+-  );
+-}
++"use client";
++
++import { useEffect, useMemo, useState } from "react";
++import type { ElementType, ReactNode } from "react";
++import type { MarketCandle, MarketDataResponse, Position, Signal } from "@/lib/trademind-types";
++import { calculatePaperTradePnl } from "@/lib/paper-trade-math.mjs";
++import { AlertTriangle, ChevronRight, Clock3, RotateCcw, TrendingDown, TrendingUp } from "lucide-react";
++
++export const pairDetails: Record<string, { label: string; symbol: string }> = {
++  "EUR/USD": { label: "Euro / US Dollar", symbol: "€" },
++  "GBP/USD": { label: "British Pound / US Dollar", symbol: "£" },
++  "USD/JPY": { label: "US Dollar / Japanese Yen", symbol: "¥" },
++  "AUD/USD": { label: "Australian Dollar / US Dollar", symbol: "A$" },
++};
++
++export function formatPrice(pair: string, value: number) {
++  return value.toFixed(pair.endsWith("JPY") ? 3 : 5);
++}
++
++export function estimateFxRiskUsd(
++  pair: string,
++  entry: number,
++  level: number,
++  lots: number,
++) {
++  return Math.abs(
++    calculatePaperTradePnl({
++      symbol: pair,
++      side: "Long",
++      sizeLots: lots,
++      entry,
++      price: level,
++    }),
++  );
++}
++
++export function money(value: number) {
++  return `${value < 0 ? "−" : "+"}$${Math.abs(value).toFixed(2)}`;
++}
++export function cx(...classes: Array<string | false | undefined>) {
++  return classes.filter(Boolean).join(" ");
++}
++
++
++export function MetricCard({
++  label,
++  value,
++  change,
++  icon: Icon,
++  tone = "blue",
++  foot,
++}: {
++  label: string;
++  value: string;
++  change?: string;
++  icon: ElementType;
++  tone?: string;
++  foot: string;
++}) {
++  return (
++    <section className="metric-card">
++      <div className="metric-top">
++        <span>{label}</span>
++        <span className={cx("metric-icon", tone)}>
++          <Icon size={16} />
++        </span>
++      </div>
++      <div className="metric-value-row">
++        <strong>{value}</strong>
++        {change && (
++          <span
++            className={cx(
++              "metric-change",
++              change.startsWith("-") ? "red" : "green",
++            )}
++          >
++            {change}
++          </span>
++        )}
++      </div>
++      <div className="metric-foot">{foot}</div>
++    </section>
++  );
++}
++
++export function PanelTitle({
++  title,
++  subtitle,
++  action,
++}: {
++  title: string;
++  subtitle?: string;
++  action?: ReactNode;
++}) {
++  return (
++    <div className="panel-title">
++      <div>
++        <h2>{title}</h2>
++        {subtitle && <p>{subtitle}</p>}
++      </div>
++      {action}
++    </div>
++  );
++}
++
++export function CandlestickChartView({
++  pair,
++  timeframe,
++}: {
++  pair: string;
++  timeframe: string;
++}) {
++  const [data, setData] = useState<MarketDataResponse | null>(null);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState<string | null>(null);
++  const [retry, setRetry] = useState(0);
++  const [hoveredCandle, setHoveredCandle] =
++    useState<MarketCandle | null>(null);
++
++  useEffect(() => {
++    let disposed = false;
++    let inFlight = false;
++    let hasLoadedOnce = false;
++    let activeController: AbortController | null = null;
++
++    setData(null);
++    setLoading(true);
++    setError(null);
++    setHoveredCandle(null);
++
++    async function loadMarketData() {
++      if (disposed || inFlight) return;
++      inFlight = true;
++      const controller = new AbortController();
++      activeController = controller;
++
++      if (!hasLoadedOnce) {
++        setLoading(true);
++      }
++
++      try {
++        const params = new URLSearchParams({
++          symbol: pair,
++          timeframe,
++        });
++
++        const response = await fetch(
++          `/api/market?${params.toString()}`,
++          {
++            signal: controller.signal,
++            cache: "no-store",
++          },
++        );
++
++        const result = await response.json();
++
++        if (!response.ok) {
++          throw new Error(
++            result.error ?? "Unable to load market data.",
++          );
++        }
++
++        if (
++          !Array.isArray(result.candles) ||
++          result.candles.length === 0
++        ) {
++          throw new Error("No candlestick data is available.");
++        }
++
++        const candles: MarketCandle[] = result.candles;
++        const validCandles = candles.every(
++          (candle: MarketCandle) =>
++            [candle.open, candle.high, candle.low, candle.close].every(
++              Number.isFinite,
++            ) &&
++            candle.high >= candle.low &&
++            candle.high >= candle.open &&
++            candle.high >= candle.close &&
++            candle.low <= candle.open &&
++            candle.low <= candle.close &&
++            typeof candle.time === "string",
++        );
++
++        if (!validCandles || !Number.isFinite(result.current)) {
++          throw new Error(
++            "The provider returned invalid candle values.",
++          );
++        }
++
++        if (disposed || controller.signal.aborted) return;
++        setData({
++          ...result,
++          candles: [...candles].sort((a, b) =>
++            a.time.localeCompare(b.time),
++          ),
++        });
++        setError(null);
++        hasLoadedOnce = true;
++      } catch (err) {
++        if (
++          err instanceof Error &&
++          err.name === "AbortError"
++        ) {
++          return;
++        }
++
++        const message =
++          err instanceof Error
++            ? err.message
++            : "An unexpected market data error occurred.";
++
++        if (!disposed && !hasLoadedOnce) {
++          setError(message);
++          setData(null);
++        } else if (!disposed) {
++          // Preserve the last good chart during a temporary polling failure.
++          console.warn("TradeMind market candle refresh failed:", message);
++        }
++      } finally {
++        inFlight = false;
++        if (activeController === controller) {
++          activeController = null;
++        }
++        if (!disposed && !controller.signal.aborted) {
++          setLoading(false);
++        }
++      }
++    }
++
++    const refreshWhenVisible = () => {
++      if (document.visibilityState === "visible") {
++        void loadMarketData();
++      }
++    };
++
++    void loadMarketData();
++    const pollId = window.setInterval(refreshWhenVisible, 60_000);
++    document.addEventListener("visibilitychange", refreshWhenVisible);
++
++    return () => {
++      disposed = true;
++      window.clearInterval(pollId);
++      document.removeEventListener("visibilitychange", refreshWhenVisible);
++      activeController?.abort();
++    };
++  }, [pair, timeframe, retry]);
++
++  const chart = useMemo(() => {
++    if (!data?.candles.length) {
++      return null;
++    }
++
++    const candles = data.candles;
++    const width = 770;
++    const height = 280;
++    const topPadding = 24;
++    const bottomPadding = 18;
++
++    const highest = Math.max(
++      ...candles.map((candle) => candle.high),
++    );
++
++    const lowest = Math.min(
++      ...candles.map((candle) => candle.low),
++    );
++
++    const rawRange = highest - lowest;
++
++    const range =
++      rawRange || Math.abs(highest) * 0.0001 || 1;
++
++    const min = lowest - range * 0.06;
++    const max = highest + range * 0.06;
++    const paddedRange = max - min;
++
++    const y = (price: number) =>
++      topPadding +
++      ((max - price) / paddedRange) *
++        (height - topPadding - bottomPadding);
++
++    const slotWidth = width / candles.length;
++
++    return {
++      candles,
++      width,
++      height,
++      highest,
++      lowest,
++      y,
++      slotWidth,
++      bodyWidth: Math.max(
++        2,
++        Math.min(9, slotWidth * 0.62),
++      ),
++      currentY: y(data.current),
++    };
++  }, [data]);
++
++  const digits = pair.endsWith("JPY") ? 3 : 5;
++
++  const formatPrice = (price: number) =>
++    price.toFixed(digits);
++
++  const formatCandleTime = (time: string) => {
++    const normalizedTime = time.includes("T")
++      ? time
++      : `${time.replace(" ", "T")}Z`;
++
++    const parsed = new Date(normalizedTime);
++
++    if (Number.isNaN(parsed.getTime())) {
++      return time;
++    }
++
++    return parsed.toLocaleString(undefined, {
++      year: "numeric",
++      month: "short",
++      day: "2-digit",
++      hour: "2-digit",
++      minute: "2-digit",
++      timeZone: "UTC",
++      timeZoneName: "short",
++    });
++  };
++
++  if (loading && !data) {
++    return (
++      <div className="candle-chart flex min-h-[310px] items-center justify-center">
++        <p className="text-sm text-slate-400">
++          <span className="mr-2 inline-block animate-pulse">
++            ●
++          </span>
++          Loading {pair} market candles...
++        </p>
++      </div>
++    );
++  }
++
++  if (error || !chart || !data) {
++    return (
++      <div className="candle-chart flex min-h-[310px] flex-col items-center justify-center gap-3 p-6">
++        <AlertTriangle
++          size={24}
++          className="text-amber-400"
++        />
++
++        <p className="text-center text-sm text-slate-300">
++          {error ?? "Market data is currently unavailable."}
++        </p>
++
++        <button
++          type="button"
++          className="button secondary-button"
++          onClick={() => setRetry((value) => value + 1)}
++        >
++          <RotateCcw size={14} />
++          Retry
++        </button>
++      </div>
++    );
++  }
++
++  const activeCandle = hoveredCandle;
++
++  return (
++    <div
++      className="candle-chart relative"
++      onMouseLeave={() => setHoveredCandle(null)}
++    >
++      <div className="chart-watermark">
++        TRADEMIND <span>AI</span>
++      </div>
++
++      {/* Chart identification */}
++      <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 text-xs">
++        <span className="font-semibold text-slate-200">
++          {pair}
++        </span>
++
++        <span className="text-slate-400">
++          {timeframe}
++        </span>
++
++        <span className="rounded bg-emerald-500/10 px-2 py-1 text-emerald-400">
++          {data.source}
++        </span>
++      </div>
++
++      {/* Hover information tooltip */}
++      {activeCandle && (
++        <div className="pointer-events-none absolute left-3 top-12 z-20 rounded-lg border border-slate-700 bg-slate-950/95 p-3 text-xs shadow-xl">
++          <div className="mb-2 font-medium text-slate-200">
++            {formatCandleTime(activeCandle.time)}
++          </div>
++
++          <div className="grid grid-cols-2 gap-x-5 gap-y-1.5">
++            <span className="text-slate-400">
++              Open
++            </span>
++
++            <span className="text-right font-mono text-slate-100">
++              {formatPrice(activeCandle.open)}
++            </span>
++
++            <span className="text-slate-400">
++              High
++            </span>
++
++            <span className="text-right font-mono text-emerald-400">
++              {formatPrice(activeCandle.high)}
++            </span>
++
++            <span className="text-slate-400">
++              Low
++            </span>
++
++            <span className="text-right font-mono text-rose-400">
++              {formatPrice(activeCandle.low)}
++            </span>
++
++            <span className="text-slate-400">
++              Close
++            </span>
++
++            <span
++              className={`text-right font-mono ${
++                activeCandle.close >= activeCandle.open
++                  ? "text-emerald-400"
++                  : "text-rose-400"
++              }`}
++            >
++              {formatPrice(activeCandle.close)}
++            </span>
++
++            <span className="text-slate-400">
++              Direction
++            </span>
++
++            <span
++              className={`text-right font-semibold ${
++                activeCandle.close >= activeCandle.open
++                  ? "text-emerald-400"
++                  : "text-rose-400"
++              }`}
++            >
++              {activeCandle.close >= activeCandle.open
++                ? "BULLISH"
++                : "BEARISH"}
++            </span>
++          </div>
++        </div>
++      )}
++
++      {/* Interactive candlestick chart */}
++      <svg
++        viewBox={`0 0 ${chart.width + 50} ${chart.height + 30}`}
++        role="img"
++        aria-label={`${pair} interactive historical OHLC candlestick chart on ${timeframe}`}
++        preserveAspectRatio="none"
++        className="block w-full"
++      >
++        <defs>
++          <linearGradient
++            id="marketChartBg"
++            x1="0"
++            y1="0"
++            x2="0"
++            y2="1"
++          >
++            <stop
++              offset="0%"
++              stopColor="#142235"
++              stopOpacity=".18"
++            />
++
++            <stop
++              offset="100%"
++              stopColor="#0b1220"
++              stopOpacity=".02"
++            />
++          </linearGradient>
++        </defs>
++
++        <rect
++          x="0"
++          y="0"
++          width={chart.width}
++          height={chart.height}
++          fill="url(#marketChartBg)"
++        />
++
++        {/* Price grid and labels */}
++        {[0, 1, 2, 3, 4].map((step) => {
++          const gridY = 24 + (step / 4) * 238;
++
++          const price =
++            chart.highest -
++            (step / 4) *
++              (chart.highest - chart.lowest);
++
++          return (
++            <g key={step}>
++              <line
++                x1="0"
++                x2={chart.width}
++                y1={gridY}
++                y2={gridY}
++                stroke="#1e2d40"
++                strokeDasharray="3 5"
++              />
++
++              <text
++                x={chart.width + 5}
++                y={gridY + 4}
++                fill="#94a3b8"
++                fontSize="10"
++              >
++                {formatPrice(price)}
++              </text>
++            </g>
++          );
++        })}
++
++        {/* Candles with hover targets */}
++        {chart.candles.map((candle, index) => {
++          const x =
++            index * chart.slotWidth +
++            chart.slotWidth / 2;
++
++          const openY = chart.y(candle.open);
++          const closeY = chart.y(candle.close);
++          const highY = chart.y(candle.high);
++          const lowY = chart.y(candle.low);
++
++          const bullish = candle.close >= candle.open;
++
++          const color = bullish
++            ? "#36d6b0"
++            : "#f87171";
++
++          const isActive =
++            activeCandle?.time === candle.time;
++
++          return (
++            <g
++              key={`${candle.time}-${index}`}
++              onMouseEnter={() =>
++                setHoveredCandle(candle)
++              }
++              style={{ cursor: "crosshair" }}
++            >
++              {/* Wide invisible hit area for easier hovering */}
++              <rect
++                x={index * chart.slotWidth}
++                y="0"
++                width={chart.slotWidth}
++                height={chart.height}
++                fill={
++                  isActive
++                    ? "rgba(148, 163, 184, 0.08)"
++                    : "transparent"
++                }
++              />
++
++              {/* Candle wick */}
++              <line
++                x1={x}
++                x2={x}
++                y1={highY}
++                y2={lowY}
++                stroke={color}
++                strokeWidth={isActive ? 2 : 1.2}
++                pointerEvents="none"
++              />
++
++              {/* Candle body */}
++              <rect
++                x={x - chart.bodyWidth / 2}
++                y={Math.min(openY, closeY)}
++                width={chart.bodyWidth}
++                height={Math.max(
++                  1.5,
++                  Math.abs(closeY - openY),
++                )}
++                rx="0.7"
++                fill={color}
++                stroke={isActive ? "#ffffff" : color}
++                strokeWidth={isActive ? 1 : 0}
++                pointerEvents="none"
++              />
++            </g>
++          );
++        })}
++
++        {/* Selected candle price line */}
++        {activeCandle && (
++          <line
++            x1="0"
++            x2={chart.width}
++            y1={chart.y(activeCandle.close)}
++            y2={chart.y(activeCandle.close)}
++            stroke={
++              activeCandle.close >= activeCandle.open
++                ? "#36d6b0"
++                : "#f87171"
++            }
++            strokeDasharray="4 4"
++            strokeWidth="1.3"
++            pointerEvents="none"
++          />
++        )}
++
++        {/* Current market price line */}
++        <line
++          x1="0"
++          x2={chart.width}
++          y1={chart.currentY}
++          y2={chart.currentY}
++          stroke="#60a5fa"
++          strokeDasharray="4 4"
++          strokeWidth="1.2"
++          pointerEvents="none"
++        />
++
++        {/* Current market price label */}
++        <rect
++          x={chart.width - 72}
++          y={chart.currentY - 10}
++          width="72"
++          height="19"
++          rx="3"
++          fill="#2563eb"
++          pointerEvents="none"
++        />
++
++        <text
++          x={chart.width - 36}
++          y={chart.currentY + 3}
++          fill="#ffffff"
++          fontSize="10"
++          textAnchor="middle"
++          pointerEvents="none"
++        >
++          {formatPrice(data.current)}
++        </text>
++      </svg>
++
++      {/* Chart footer */}
++      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3 text-xs text-slate-400">
++        <span>
++          {activeCandle
++            ? "Selected candle close: "
++            : "Latest candle close: "}
++
++          <strong className="text-slate-200">
++            {formatPrice(
++              activeCandle?.close ?? data.current,
++            )}
++          </strong>
++        </span>
++
++        <span>
++          {chart.candles[0]?.time} –{" "}
++          {chart.candles[chart.candles.length - 1]?.time}
++        </span>
++      </div>
++
++      {loading && (
++        <p className="px-3 pb-2 text-xs text-slate-400">
++          Updating chart...
++        </p>
++      )}
++    </div>
++  );
++}
++
++export function SignalRow({
++  signal,
++  onClick,
++}: {
++  signal: Signal;
++  onClick: () => void;
++}) {
++  return (
++    <button className="signal-row" onClick={onClick}>
++      <div className={cx("signal-icon", signal.direction.toLowerCase())}>
++        {signal.direction === "BUY" ? (
++          <TrendingUp size={16} />
++        ) : signal.direction === "SELL" ? (
++          <TrendingDown size={16} />
++        ) : (
++          <Clock3 size={16} />
++        )}
++      </div>
++      <div className="signal-main">
++        <div className="signal-name">
++          {signal.pair}
++          <span
++            className={cx("direction-pill", signal.direction.toLowerCase())}
++          >
++            {signal.direction}
++          </span>
++        </div>
++        <div className="signal-meta">
++          {signal.timeframe} timeframe <span>·</span> {signal.passed}/
++          {signal.total} rules passed
++        </div>
++      </div>
++      <div className="signal-result">
++        <strong>{signal.rsi14.toFixed(1)}</strong>
++        <span>RSI (14)</span>
++      </div>
++      <ChevronRight size={15} className="signal-chevron" />
++    </button>
++  );
++}
++
++export function PositionsTable({
++  positions,
++  onClose,
++  onJournal,
++}: {
++  positions: Position[];
++  onClose?: (id: string) => void;
++  onJournal?: (id: string, journal: string) => void;
++}) {
++  return (
++    <div className="table-wrap">
++      <table>
++        <thead>
++          <tr>
++            <th>Instrument</th>
++            <th>Side</th>
++            <th>Entry</th>
++            <th>Current</th>
++            <th>Stop loss</th>
++            <th>Take profit</th>
++            <th className="align-right">Sim. P&L</th>
++            {(onClose || onJournal) && <th>Journal / action</th>}
++          </tr>
++        </thead>
++        <tbody>
++          {positions.map((p) => (
++            <tr key={p.id}>
++              <td>
++                <strong className="table-pair">{p.pair}</strong>
++                <small>{p.status === "OPEN" ? "Open paper trade" : `Closed · ${p.closedAt ? new Date(p.closedAt).toLocaleString() : ""}`}</small>
++              </td>
++              <td>
++                <span className={cx("direction-pill", p.side.toLowerCase())}>
++                  {p.side.toUpperCase()}
++                </span>
++              </td>
++              <td className="mono">{p.entry}</td>
++              <td className="mono">{p.current}</td>
++              <td className="mono">{p.stop}</td>
++              <td className="mono">{p.target}</td>
++              <td
++                className={cx("align-right mono", p.pnl >= 0 ? "green" : "red")}
++              >
++                {money(p.pnl)}
++              </td>
++              {(onClose || onJournal) && (
++                <td>
++                  {onJournal && (
++                    <button
++                      className="text-button"
++                      onClick={() => {
++                        const journal = window.prompt("Journal note", p.journal);
++                        if (journal !== null) onJournal(p.id, journal);
++                      }}
++                    >
++                      {p.journal ? "Edit note" : "Add note"}
++                    </button>
++                  )}
++                  {onClose && p.status === "OPEN" && (
++                    <button className="text-button red" onClick={() => onClose(p.id)}>
++                      Close
++                    </button>
++                  )}
++                </td>
++              )}
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </div>
++  );
++}
+diff --git a/src/lib/market-data-store.ts b/src/lib/market-data-store.ts
+index a01a679..1c0045c 100644
+--- a/src/lib/market-data-store.ts
++++ b/src/lib/market-data-store.ts
+@@ -1,345 +1,383 @@
+-import { Pool } from "pg";
+-import type { PoolClient } from "pg";
+-
+-export const marketSymbols = [
+-  "EUR/USD",
+-  "GBP/USD",
+-  "USD/JPY",
+-  "AUD/USD",
+-] as const;
+-
+-export const marketTimeframes = ["15min", "1h", "4h", "1day"] as const;
+-
+-export type MarketSymbol = (typeof marketSymbols)[number];
+-export type MarketTimeframe = (typeof marketTimeframes)[number];
+-
+-export type StoredCandle = {
+-  time: string;
+-  open: number;
+-  high: number;
+-  low: number;
+-  close: number;
+-};
+-
+-type StoredCandleRow = {
+-  candle_time: Date;
+-  open: string;
+-  high: string;
+-  low: string;
+-  close: string;
+-  source: string;
+-  updated_at: Date;
+-};
+-
+-type PoolGlobal = typeof globalThis & {
+-  marketDataPool?: Pool;
+-};
+-
+-export function getPool() {
+-  const connectionString = process.env.DATABASE_URL;
+-  if (!connectionString) {
+-    throw new Error("DATABASE_URL is not configured on the server.");
+-  }
+-
+-  const sharedGlobal = globalThis as PoolGlobal;
+-  sharedGlobal.marketDataPool ??= new Pool({
+-    connectionString,
+-    max: 10,
+-    idleTimeoutMillis: 30_000,
+-    connectionTimeoutMillis: 5_000,
+-  });
+-  return sharedGlobal.marketDataPool;
+-}
+-
+-export async function saveCandles(
+-  symbol: MarketSymbol,
+-  timeframe: MarketTimeframe,
+-  candles: StoredCandle[],
+-  source: string,
+-) {
+-  if (candles.length === 0) {
+-    return 0;
+-  }
+-
+-  const pool = getPool();
+-  const client: PoolClient = await pool.connect();
+-  try {
+-    await client.query("BEGIN");
+-    const saved = await client.query(
+-      `INSERT INTO market_candles
+-        (symbol, timeframe, candle_time, open, high, low, close, source)
+-       SELECT candle.symbol, candle.timeframe, candle.candle_time,
+-              candle.open, candle.high, candle.low, candle.close, $8
+-       FROM UNNEST(
+-         $1::text[], $2::text[], $3::timestamptz[],
+-         $4::numeric[], $5::numeric[], $6::numeric[], $7::numeric[]
+-       ) AS candle(symbol, timeframe, candle_time, open, high, low, close)
+-       ON CONFLICT (symbol, timeframe, candle_time) DO UPDATE SET
+-         open = EXCLUDED.open,
+-         high = EXCLUDED.high,
+-         low = EXCLUDED.low,
+-         close = EXCLUDED.close,
+-         source = EXCLUDED.source,
+-         updated_at = now()`,
+-      [
+-        candles.map(() => symbol),
+-        candles.map(() => timeframe),
+-        candles.map((candle) => candle.time),
+-        candles.map((candle) => candle.open),
+-        candles.map((candle) => candle.high),
+-        candles.map((candle) => candle.low),
+-        candles.map((candle) => candle.close),
+-        source,
+-      ],
+-    );
+-
+-    await client.query(
+-      `INSERT INTO market_candle_syncs
+-         (symbol, timeframe, latest_candle_time, candles_stored, source)
+-       SELECT $1, $2, MAX(candle_time),
+-              COUNT(*)::bigint, $3
+-       FROM market_candles
+-       WHERE symbol = $1 AND timeframe = $2
+-       ON CONFLICT (symbol, timeframe) DO UPDATE SET
+-         latest_candle_time = EXCLUDED.latest_candle_time,
+-         candles_stored = EXCLUDED.candles_stored,
+-         source = EXCLUDED.source,
+-         synced_at = now()`,
+-      [symbol, timeframe, source],
+-    );
+-    await client.query("COMMIT");
+-    return saved.rowCount ?? candles.length;
+-  } catch (error) {
+-    await client.query("ROLLBACK");
+-    throw error;
+-  } finally {
+-    client.release();
+-  }
+-}
+-
+-export async function getCandles(options: {
+-  symbol: MarketSymbol;
+-  timeframe: MarketTimeframe;
+-  days?: number;
+-  limit?: number;
+-}) {
+-  const { symbol, timeframe, days, limit = 500 } = options;
+-  if (!Number.isInteger(limit) || limit < 1 || limit > 20_000) {
+-    throw new Error("Candle query limit is outside the supported range.");
+-  }
+-  if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 3650)) {
+-    throw new Error("Historical range must be an integer between 1 and 3650 days.");
+-  }
+-
+-  const result = await getPool().query<StoredCandleRow>(
+-    `SELECT candle_time, open::text, high::text, low::text, close::text,
+-            source, updated_at
+-     FROM market_candles
+-     WHERE symbol = $1
+-       AND timeframe = $2
+-       AND ($3::integer IS NULL OR candle_time >= now() - ($3::integer * interval '1 day'))
+-     ORDER BY candle_time DESC
+-     LIMIT $4`,
+-    [symbol, timeframe, days ?? null, limit],
+-  );
+-  const rows = result.rows.reverse();
+-  const candles = rows.map((row) => ({
+-    time: row.candle_time.toISOString(),
+-    open: Number(row.open),
+-    high: Number(row.high),
+-    low: Number(row.low),
+-    close: Number(row.close),
+-  }));
+-
+-  return {
+-    candles,
+-    source: rows.at(-1)?.source ?? null,
+-    updatedAt: rows.at(-1)?.updated_at.toISOString() ?? null,
+-  };
+-}
+-
+-export async function ingestProviderCandles(options: {
+-  symbol: MarketSymbol;
+-  timeframe: MarketTimeframe;
+-  count: number;
+-}) {
+-  const apiKey = process.env.TWELVE_DATA_API_KEY;
+-  if (!apiKey) {
+-    throw new Error("TWELVE_DATA_API_KEY is not configured on the server.");
+-  }
+-
+-  const collected = new Map<string, StoredCandle>();
+-  const skippedTimes = new Set<string>();
+-  let endDate: string | undefined;
+-  let earliestSeen: string | undefined;
+-  let paginationStalled = false;
+-
+-  while (collected.size < options.count) {
+-    const batchSize = Math.min(5000, options.count - collected.size);
+-    const url = new URL("https://api.twelvedata.com/time_series");
+-    url.searchParams.set("symbol", options.symbol);
+-    url.searchParams.set("interval", options.timeframe);
+-    url.searchParams.set("outputsize", String(batchSize));
+-    url.searchParams.set("order", "DESC");
+-    url.searchParams.set("timezone", "UTC");
+-    url.searchParams.set("apikey", apiKey);
+-    if (endDate) {
+-      url.searchParams.set("end_date", endDate);
+-    }
+-
+-    const response = await fetch(url, {
+-      signal: AbortSignal.timeout(30_000),
+-      cache: "no-store",
+-    });
+-    if (!response.ok) {
+-      throw new Error(
+-        `Twelve Data could not fetch ${options.symbol} ${options.timeframe} candles (HTTP ${response.status}).`,
+-      );
+-    }
+-
+-    const payload: unknown = await response.json();
+-    if (
+-      !payload ||
+-      typeof payload !== "object" ||
+-      !("values" in payload) ||
+-      !Array.isArray(payload.values)
+-    ) {
+-      const message =
+-        payload &&
+-        typeof payload === "object" &&
+-        "message" in payload &&
+-        typeof payload.message === "string"
+-          ? payload.message
+-          : "The provider returned no candle values.";
+-      throw new Error(`Twelve Data history request failed: ${message}`);
+-    }
+-
+-    const rows = payload.values.map(parseProviderCandle);
+-    if (rows.length === 0) {
+-      break;
+-    }
+-    const batchEarliest = rows.reduce(
+-      (earliest, row) => (row.time < earliest ? row.time : earliest),
+-      rows[0].time,
+-    );
+-    if (earliestSeen && batchEarliest >= earliestSeen) {
+-      // The provider sent nothing older than what is already collected, so
+-      // asking again would only loop. Stop paging and keep the valid candles
+-      // gathered so far; the shortfall check below decides whether that is
+-      // close enough to what was requested.
+-      paginationStalled = true;
+-      break;
+-    }
+-    earliestSeen = batchEarliest;
+-    for (const row of rows) {
+-      if (row.candle) {
+-        collected.set(row.time, row.candle);
+-      } else {
+-        skippedTimes.add(row.time);
+-      }
+-    }
+-
+-    // Judge "end of history" by the rows the provider sent, not by how many
+-    // survived validation, so a skipped bad candle cannot end the import early.
+-    if (rows.length < batchSize) {
+-      break;
+-    }
+-
+-    const nextEnd = new Date(Date.parse(batchEarliest) - 1000);
+-    endDate = nextEnd.toISOString().replace("T", " ").slice(0, 19);
+-  }
+-
+-  const candles = [...collected.values()]
+-    .sort((left, right) => left.time.localeCompare(right.time))
+-    .slice(-options.count);
+-  if (candles.length === 0) {
+-    throw new Error("Twelve Data returned no historical candles to store.");
+-  }
+-  // A handful of missing candles (skipped bad bars, or a provider that stops
+-  // paging near the end of its history) should not discard thousands of good
+-  // ones. A large shortfall still fails, because that usually means a data plan
+-  // limit or too little history for the request.
+-  const shortfallCandles = options.count - candles.length;
+-  const allowedShortfall = Math.max(10, Math.ceil(options.count * 0.01));
+-  if (shortfallCandles > allowedShortfall) {
+-    throw new Error(
+-      `Twelve Data returned only ${candles.length} of ${options.count} requested candles. Check your data plan and requested history.`,
+-    );
+-  }
+-  if (shortfallCandles > 0) {
+-    console.warn(
+-      `Stored ${candles.length} of ${options.count} requested ${options.symbol} ${options.timeframe} candles${paginationStalled ? " (the provider stopped returning older candles)" : ""}.`,
+-    );
+-  }
+-
+-  const storedCount = await saveCandles(
+-    options.symbol,
+-    options.timeframe,
+-    candles,
+-    "Twelve Data",
+-  );
+-  const skippedInvalidCandleTimes = [...skippedTimes].sort();
+-  if (skippedInvalidCandleTimes.length > 0) {
+-    console.warn(
+-      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from Twelve Data: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
+-    );
+-  }
+-  return {
+-    candlesStored: storedCount,
+-    requestedCandles: options.count,
+-    firstCandleAt: candles[0].time,
+-    lastCandleAt: candles[candles.length - 1].time,
+-    shortfallCandles,
+-    skippedInvalidCandles: skippedInvalidCandleTimes.length,
+-    skippedInvalidCandleTimes: skippedInvalidCandleTimes.slice(0, 20),
+-  };
+-}
+-
+-type ParsedProviderCandle = {
+-  time: string;
+-  candle: StoredCandle | null;
+-};
+-
+-// A candle whose OHLC values are impossible (for example a high below the close)
+-// is a bad bar from the provider, not a reason to abandon a whole import. It is
+-// returned with candle: null so the caller can skip it and report it. A response
+-// that is not shaped like a candle at all still throws, because that means the
+-// provider's format changed and nothing from it can be trusted.
+-function parseProviderCandle(value: unknown): ParsedProviderCandle {
+-  if (!value || typeof value !== "object") {
+-    throw new Error("Twelve Data returned an invalid candle.");
+-  }
+-  const candle = value as Record<string, unknown>;
+-  const time = candle.datetime;
+-  if (
+-    typeof time !== "string" ||
+-    typeof candle.open !== "string" ||
+-    typeof candle.high !== "string" ||
+-    typeof candle.low !== "string" ||
+-    typeof candle.close !== "string"
+-  ) {
+-    throw new Error("Twelve Data returned a candle with invalid fields.");
+-  }
+-  const isoTime = time.replace(" ", "T");
+-  const normalizedTime =
+-    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime) ? isoTime : `${isoTime}Z`;
+-  const timestamp = Date.parse(normalizedTime);
+-  if (!Number.isFinite(timestamp)) {
+-    throw new Error(`Twelve Data returned an invalid candle time: ${time}.`);
+-  }
+-  const open = Number(candle.open);
+-  const high = Number(candle.high);
+-  const low = Number(candle.low);
+-  const close = Number(candle.close);
+-  const isoTimestamp = new Date(timestamp).toISOString();
+-  const valid =
+-    [open, high, low, close].every(
+-      (price) => Number.isFinite(price) && price > 0,
+-    ) &&
+-    !(high < Math.max(open, close, low)) &&
+-    !(low > Math.min(open, close, high));
+-  return {
+-    time: isoTimestamp,
+-    candle: valid ? { time: isoTimestamp, open, high, low, close } : null,
+-  };
+-}
++import { Pool } from "pg";
++import type { PoolClient } from "pg";
++
++export const marketSymbols = [
++  "EUR/USD",
++  "GBP/USD",
++  "USD/JPY",
++  "AUD/USD",
++] as const;
++
++export const marketTimeframes = ["15min", "1h", "4h", "1day"] as const;
++
++export type MarketSymbol = (typeof marketSymbols)[number];
++export type MarketTimeframe = (typeof marketTimeframes)[number];
++
++/**
++ * Keep enough hourly candles for the 90-day holdout backtest and its warm-up,
++ * while bounding the faster and slower chart timeframes to a finite history.
++ */
++export const marketCandleRetentionLimits: Record<MarketTimeframe, number> = {
++  "15min": 3_000,
++  "1h": 10_000,
++  "4h": 1_500,
++  "1day": 1_000,
++};
++
++export type StoredCandle = {
++  time: string;
++  open: number;
++  high: number;
++  low: number;
++  close: number;
++};
++
++type StoredCandleRow = {
++  candle_time: Date;
++  open: string;
++  high: string;
++  low: string;
++  close: string;
++  source: string;
++  updated_at: Date;
++};
++
++type PoolGlobal = typeof globalThis & {
++  marketDataPool?: Pool;
++};
++
++export function getPool() {
++  const connectionString = process.env.DATABASE_URL;
++  if (!connectionString) {
++    throw new Error("DATABASE_URL is not configured on the server.");
++  }
++
++  const sharedGlobal = globalThis as PoolGlobal;
++  sharedGlobal.marketDataPool ??= new Pool({
++    connectionString,
++    max: 10,
++    idleTimeoutMillis: 30_000,
++    connectionTimeoutMillis: 5_000,
++  });
++  return sharedGlobal.marketDataPool;
++}
++
++export async function saveCandles(
++  symbol: MarketSymbol,
++  timeframe: MarketTimeframe,
++  candles: StoredCandle[],
++  source: string,
++) {
++  if (candles.length === 0) {
++    return {
++      savedCount: 0,
++      deletedOldCandles: 0,
++      retentionLimit: marketCandleRetentionLimits[timeframe],
++    };
++  }
++
++  const pool = getPool();
++  const client: PoolClient = await pool.connect();
++  try {
++    await client.query("BEGIN");
++    const saved = await client.query(
++      `INSERT INTO market_candles
++        (symbol, timeframe, candle_time, open, high, low, close, source)
++       SELECT candle.symbol, candle.timeframe, candle.candle_time,
++              candle.open, candle.high, candle.low, candle.close, $8
++       FROM UNNEST(
++         $1::text[], $2::text[], $3::timestamptz[],
++         $4::numeric[], $5::numeric[], $6::numeric[], $7::numeric[]
++       ) AS candle(symbol, timeframe, candle_time, open, high, low, close)
++       ON CONFLICT (symbol, timeframe, candle_time) DO UPDATE SET
++         open = EXCLUDED.open,
++         high = EXCLUDED.high,
++         low = EXCLUDED.low,
++         close = EXCLUDED.close,
++         source = EXCLUDED.source,
++         updated_at = now()`,
++      [
++        candles.map(() => symbol),
++        candles.map(() => timeframe),
++        candles.map((candle) => candle.time),
++        candles.map((candle) => candle.open),
++        candles.map((candle) => candle.high),
++        candles.map((candle) => candle.low),
++        candles.map((candle) => candle.close),
++        source,
++      ],
++    );
++
++    // Keep only the newest N candles for this pair/timeframe. This runs in the
++    // same transaction as the upsert so a refresh cannot leave partial cleanup.
++    const retentionLimit = marketCandleRetentionLimits[timeframe];
++    const pruned = await client.query(
++      `WITH cutoff AS (
++         SELECT candle_time
++         FROM market_candles
++         WHERE symbol = $1 AND timeframe = $2
++         ORDER BY candle_time DESC
++         LIMIT 1 OFFSET $3::integer
++       )
++       DELETE FROM market_candles
++       WHERE symbol = $1 AND timeframe = $2
++         AND candle_time < (SELECT candle_time FROM cutoff)`,
++      [symbol, timeframe, retentionLimit - 1],
++    );
++
++    await client.query(
++      `INSERT INTO market_candle_syncs
++         (symbol, timeframe, latest_candle_time, candles_stored, source)
++       SELECT $1, $2, MAX(candle_time),
++              COUNT(*)::bigint, $3
++       FROM market_candles
++       WHERE symbol = $1 AND timeframe = $2
++       ON CONFLICT (symbol, timeframe) DO UPDATE SET
++         latest_candle_time = EXCLUDED.latest_candle_time,
++         candles_stored = EXCLUDED.candles_stored,
++         source = EXCLUDED.source,
++         synced_at = now()`,
++      [symbol, timeframe, source],
++    );
++    await client.query("COMMIT");
++    return {
++      savedCount: saved.rowCount ?? candles.length,
++      deletedOldCandles: pruned.rowCount ?? 0,
++      retentionLimit,
++    };
++  } catch (error) {
++    await client.query("ROLLBACK");
++    throw error;
++  } finally {
++    client.release();
++  }
++}
++
++export async function getCandles(options: {
++  symbol: MarketSymbol;
++  timeframe: MarketTimeframe;
++  days?: number;
++  limit?: number;
++}) {
++  const { symbol, timeframe, days, limit = 500 } = options;
++  if (!Number.isInteger(limit) || limit < 1 || limit > 20_000) {
++    throw new Error("Candle query limit is outside the supported range.");
++  }
++  if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 3650)) {
++    throw new Error("Historical range must be an integer between 1 and 3650 days.");
++  }
++
++  const result = await getPool().query<StoredCandleRow>(
++    `SELECT candle_time, open::text, high::text, low::text, close::text,
++            source, updated_at
++     FROM market_candles
++     WHERE symbol = $1
++       AND timeframe = $2
++       AND ($3::integer IS NULL OR candle_time >= now() - ($3::integer * interval '1 day'))
++     ORDER BY candle_time DESC
++     LIMIT $4`,
++    [symbol, timeframe, days ?? null, limit],
++  );
++  const rows = result.rows.reverse();
++  const candles = rows.map((row) => ({
++    time: row.candle_time.toISOString(),
++    open: Number(row.open),
++    high: Number(row.high),
++    low: Number(row.low),
++    close: Number(row.close),
++  }));
++
++  return {
++    candles,
++    source: rows.at(-1)?.source ?? null,
++    updatedAt: rows.at(-1)?.updated_at.toISOString() ?? null,
++  };
++}
++
++export async function ingestProviderCandles(options: {
++  symbol: MarketSymbol;
++  timeframe: MarketTimeframe;
++  count: number;
++}) {
++  const apiKey = process.env.TWELVE_DATA_API_KEY;
++  if (!apiKey) {
++    throw new Error("TWELVE_DATA_API_KEY is not configured on the server.");
++  }
++
++  const collected = new Map<string, StoredCandle>();
++  const skippedTimes = new Set<string>();
++  let endDate: string | undefined;
++  let earliestSeen: string | undefined;
++  let paginationStalled = false;
++
++  while (collected.size < options.count) {
++    const batchSize = Math.min(5000, options.count - collected.size);
++    const url = new URL("https://api.twelvedata.com/time_series");
++    url.searchParams.set("symbol", options.symbol);
++    url.searchParams.set("interval", options.timeframe);
++    url.searchParams.set("outputsize", String(batchSize));
++    url.searchParams.set("order", "DESC");
++    url.searchParams.set("timezone", "UTC");
++    url.searchParams.set("apikey", apiKey);
++    if (endDate) {
++      url.searchParams.set("end_date", endDate);
++    }
++
++    const response = await fetch(url, {
++      signal: AbortSignal.timeout(30_000),
++      cache: "no-store",
++    });
++    if (!response.ok) {
++      throw new Error(
++        `Twelve Data could not fetch ${options.symbol} ${options.timeframe} candles (HTTP ${response.status}).`,
++      );
++    }
++
++    const payload: unknown = await response.json();
++    if (
++      !payload ||
++      typeof payload !== "object" ||
++      !("values" in payload) ||
++      !Array.isArray(payload.values)
++    ) {
++      const message =
++        payload &&
++        typeof payload === "object" &&
++        "message" in payload &&
++        typeof payload.message === "string"
++          ? payload.message
++          : "The provider returned no candle values.";
++      throw new Error(`Twelve Data history request failed: ${message}`);
++    }
++
++    const rows = payload.values.map(parseProviderCandle);
++    if (rows.length === 0) {
++      break;
++    }
++    const batchEarliest = rows.reduce(
++      (earliest, row) => (row.time < earliest ? row.time : earliest),
++      rows[0].time,
++    );
++    if (earliestSeen && batchEarliest >= earliestSeen) {
++      // The provider sent nothing older than what is already collected, so
++      // asking again would only loop. Stop paging and keep the valid candles
++      // gathered so far; the shortfall check below decides whether that is
++      // close enough to what was requested.
++      paginationStalled = true;
++      break;
++    }
++    earliestSeen = batchEarliest;
++    for (const row of rows) {
++      if (row.candle) {
++        collected.set(row.time, row.candle);
++      } else {
++        skippedTimes.add(row.time);
++      }
++    }
++
++    // Judge "end of history" by the rows the provider sent, not by how many
++    // survived validation, so a skipped bad candle cannot end the import early.
++    if (rows.length < batchSize) {
++      break;
++    }
++
++    const nextEnd = new Date(Date.parse(batchEarliest) - 1000);
++    endDate = nextEnd.toISOString().replace("T", " ").slice(0, 19);
++  }
++
++  const candles = [...collected.values()]
++    .sort((left, right) => left.time.localeCompare(right.time))
++    .slice(-options.count);
++  if (candles.length === 0) {
++    throw new Error("Twelve Data returned no historical candles to store.");
++  }
++  // A handful of missing candles (skipped bad bars, or a provider that stops
++  // paging near the end of its history) should not discard thousands of good
++  // ones. A large shortfall still fails, because that usually means a data plan
++  // limit or too little history for the request.
++  const shortfallCandles = options.count - candles.length;
++  const allowedShortfall = Math.max(10, Math.ceil(options.count * 0.01));
++  if (shortfallCandles > allowedShortfall) {
++    throw new Error(
++      `Twelve Data returned only ${candles.length} of ${options.count} requested candles. Check your data plan and requested history.`,
++    );
++  }
++  if (shortfallCandles > 0) {
++    console.warn(
++      `Stored ${candles.length} of ${options.count} requested ${options.symbol} ${options.timeframe} candles${paginationStalled ? " (the provider stopped returning older candles)" : ""}.`,
++    );
++  }
++
++  const saveResult = await saveCandles(
++    options.symbol,
++    options.timeframe,
++    candles,
++    "Twelve Data",
++  );
++  const skippedInvalidCandleTimes = [...skippedTimes].sort();
++  if (skippedInvalidCandleTimes.length > 0) {
++    console.warn(
++      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from Twelve Data: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
++    );
++  }
++  return {
++    candlesStored: saveResult.savedCount,
++    oldCandlesDeleted: saveResult.deletedOldCandles,
++    retentionLimit: saveResult.retentionLimit,
++    requestedCandles: options.count,
++    firstCandleAt: candles[0].time,
++    lastCandleAt: candles[candles.length - 1].time,
++    shortfallCandles,
++    skippedInvalidCandles: skippedInvalidCandleTimes.length,
++    skippedInvalidCandleTimes: skippedInvalidCandleTimes.slice(0, 20),
++  };
++}
++
++type ParsedProviderCandle = {
++  time: string;
++  candle: StoredCandle | null;
++};
++
++// A candle whose OHLC values are impossible (for example a high below the close)
++// is a bad bar from the provider, not a reason to abandon a whole import. It is
++// returned with candle: null so the caller can skip it and report it. A response
++// that is not shaped like a candle at all still throws, because that means the
++// provider's format changed and nothing from it can be trusted.
++function parseProviderCandle(value: unknown): ParsedProviderCandle {
++  if (!value || typeof value !== "object") {
++    throw new Error("Twelve Data returned an invalid candle.");
++  }
++  const candle = value as Record<string, unknown>;
++  const time = candle.datetime;
++  if (
++    typeof time !== "string" ||
++    typeof candle.open !== "string" ||
++    typeof candle.high !== "string" ||
++    typeof candle.low !== "string" ||
++    typeof candle.close !== "string"
++  ) {
++    throw new Error("Twelve Data returned a candle with invalid fields.");
++  }
++  const isoTime = time.replace(" ", "T");
++  const normalizedTime =
++    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime) ? isoTime : `${isoTime}Z`;
++  const timestamp = Date.parse(normalizedTime);
++  if (!Number.isFinite(timestamp)) {
++    throw new Error(`Twelve Data returned an invalid candle time: ${time}.`);
++  }
++  const open = Number(candle.open);
++  const high = Number(candle.high);
++  const low = Number(candle.low);
++  const close = Number(candle.close);
++  const isoTimestamp = new Date(timestamp).toISOString();
++  const valid =
++    [open, high, low, close].every(
++      (price) => Number.isFinite(price) && price > 0,
++    ) &&
++    !(high < Math.max(open, close, low)) &&
++    !(low > Math.min(open, close, high));
++  return {
++    time: isoTimestamp,
++    candle: valid ? { time: isoTimestamp, open, high, low, close } : null,
++  };
++}
+diff --git a/src/proxy.ts b/src/proxy.ts
+new file mode 100644
+index 0000000..fe3f811
+--- /dev/null
++++ b/src/proxy.ts
+@@ -0,0 +1,48 @@
++import { randomUUID } from "node:crypto";
++import { NextResponse } from "next/server";
++import type { NextRequest } from "next/server";
++
++/**
++ * Give Next.js a per-request script nonce so App Router hydration and client
++ * components can run without permitting arbitrary inline scripts.
++ */
++export function proxy(request: NextRequest) {
++  const nonce = Buffer.from(randomUUID()).toString("base64");
++  const isDev = process.env.NODE_ENV === "development";
++  const cspHeader = [
++    "default-src 'self'",
++    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
++    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
++    "font-src 'self' https://fonts.gstatic.com data:",
++    "img-src 'self' data: blob:",
++    `connect-src 'self'${isDev ? " http://localhost:3000 http://localhost:3002 ws: wss:" : ""}`,
++    "object-src 'none'",
++    "frame-ancestors 'none'",
++    "base-uri 'self'",
++    "form-action 'self'",
++  ].join("; ");
++
++  const requestHeaders = new Headers(request.headers);
++  requestHeaders.set("x-nonce", nonce);
++  requestHeaders.set("Content-Security-Policy", cspHeader);
++
++  const response = NextResponse.next({
++    request: {
++      headers: requestHeaders,
++    },
++  });
++  response.headers.set("Content-Security-Policy", cspHeader);
++  return response;
++}
++
++export const config = {
++  matcher: [
++    {
++      source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
++      missing: [
++        { type: "header", key: "next-router-prefetch" },
++        { type: "header", key: "purpose", value: "prefetch" },
++      ],
++    },
++  ],
++};
+diff --git a/tests/market-data-refresh.test.mjs b/tests/market-data-refresh.test.mjs
+index 21dc0ee..13c414f 100644
+--- a/tests/market-data-refresh.test.mjs
++++ b/tests/market-data-refresh.test.mjs
+@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
+ import {
+   isForexMarketOpen,
+   loadProjectEnv,
++  refreshMarketData,
+ } from "../scripts/refresh-market-data.mjs";
+ 
+ test("isForexMarketOpen enforces Sunday reopening grace period and weekly boundaries", () => {
+@@ -82,3 +83,69 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
+     await rm(tmpDir, { recursive: true, force: true });
+   }
+ });
++
++
++test("refresh updates every chart timeframe and then synchronizes the forward test", async () => {
++  const originalFetch = globalThis.fetch;
++  const ingestionCalls = [];
++  const requestedMarketTimeframes = [];
++  let autoSyncCalled = false;
++
++  globalThis.fetch = async (input, init = {}) => {
++    const url = new URL(typeof input === "string" ? input : input.url);
++    if (url.pathname === "/api/market/ingest") {
++      const body = JSON.parse(init.body);
++      ingestionCalls.push(body);
++      const retentionLimit = { "15min": 3000, "1h": 10000, "4h": 1500, "1day": 1000 }[body.timeframe];
++      return new Response(
++        JSON.stringify({
++          candlesStored: body.count,
++          oldCandlesDeleted: 2,
++          retentionLimit,
++        }),
++        { status: 200, headers: { "content-type": "application/json" } },
++      );
++    }
++
++    if (url.pathname === "/api/market") {
++      const timeframe = url.searchParams.get("timeframe");
++      requestedMarketTimeframes.push(timeframe);
++      const ageHours = { "15min": 0.25, "1h": 1, "4h": 4, "1day": 12 }[timeframe];
++      return new Response(
++        JSON.stringify({
++          latestCandleAt: new Date(Date.now() - ageHours * 3_600_000).toISOString(),
++        }),
++        { status: 200, headers: { "content-type": "application/json" } },
++      );
++    }
++
++    if (url.pathname === "/api/paper-trades/auto") {
++      autoSyncCalled = true;
++      return new Response(
++        JSON.stringify({ settledTrades: 0, newTrades: 0, openTradesCount: 0, totalForwardTrades: 0 }),
++        { status: 200, headers: { "content-type": "application/json" } },
++      );
++    }
++
++    throw new Error(`Unexpected test request: ${url.toString()}`);
++  };
++
++  try {
++    await refreshMarketData({
++      apiUrl: "https://trademind-test.example",
++      secret: "test-secret",
++      requestDelayMs: 0,
++      symbols: ["EUR/USD"],
++    });
++
++    assert.deepEqual(
++      ingestionCalls.map((call) => call.timeframe),
++      ["15min", "1h", "4h", "1day"],
++    );
++    assert.deepEqual(requestedMarketTimeframes, ["15min", "1h", "4h", "1day"]);
++    assert.ok(ingestionCalls.every((call) => call.mode === "refresh" && call.count === 10));
++    assert.equal(autoSyncCalled, true);
++  } finally {
++    globalThis.fetch = originalFetch;
++  }
++});

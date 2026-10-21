@@ -118,12 +118,25 @@ export function CandlestickChartView({
     useState<MarketCandle | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let disposed = false;
+    let inFlight = false;
+    let hasLoadedOnce = false;
+    let activeController: AbortController | null = null;
+
+    setData(null);
+    setLoading(true);
+    setError(null);
+    setHoveredCandle(null);
 
     async function loadMarketData() {
-      setLoading(true);
-      setError(null);
-      setHoveredCandle(null);
+      if (disposed || inFlight) return;
+      inFlight = true;
+      const controller = new AbortController();
+      activeController = controller;
+
+      if (!hasLoadedOnce) {
+        setLoading(true);
+      }
 
       try {
         const params = new URLSearchParams({
@@ -155,15 +168,11 @@ export function CandlestickChartView({
         }
 
         const candles: MarketCandle[] = result.candles;
-
         const validCandles = candles.every(
           (candle: MarketCandle) =>
-            [
-              candle.open,
-              candle.high,
-              candle.low,
-              candle.close,
-            ].every(Number.isFinite) &&
+            [candle.open, candle.high, candle.low, candle.close].every(
+              Number.isFinite,
+            ) &&
             candle.high >= candle.low &&
             candle.high >= candle.open &&
             candle.high >= candle.close &&
@@ -172,21 +181,21 @@ export function CandlestickChartView({
             typeof candle.time === "string",
         );
 
-        if (
-          !validCandles ||
-          !Number.isFinite(result.current)
-        ) {
+        if (!validCandles || !Number.isFinite(result.current)) {
           throw new Error(
             "The provider returned invalid candle values.",
           );
         }
 
+        if (disposed || controller.signal.aborted) return;
         setData({
           ...result,
-          candles: [...candles].sort(
-            (a, b) => a.time.localeCompare(b.time),
+          candles: [...candles].sort((a, b) =>
+            a.time.localeCompare(b.time),
           ),
         });
+        setError(null);
+        hasLoadedOnce = true;
       } catch (err) {
         if (
           err instanceof Error &&
@@ -195,23 +204,45 @@ export function CandlestickChartView({
           return;
         }
 
-        setError(
+        const message =
           err instanceof Error
             ? err.message
-            : "An unexpected market data error occurred.",
-        );
+            : "An unexpected market data error occurred.";
 
-        setData(null);
+        if (!disposed && !hasLoadedOnce) {
+          setError(message);
+          setData(null);
+        } else if (!disposed) {
+          // Preserve the last good chart during a temporary polling failure.
+          console.warn("TradeMind market candle refresh failed:", message);
+        }
       } finally {
-        if (!controller.signal.aborted) {
+        inFlight = false;
+        if (activeController === controller) {
+          activeController = null;
+        }
+        if (!disposed && !controller.signal.aborted) {
           setLoading(false);
         }
       }
     }
 
-    void loadMarketData();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadMarketData();
+      }
+    };
 
-    return () => controller.abort();
+    void loadMarketData();
+    const pollId = window.setInterval(refreshWhenVisible, 60_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(pollId);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      activeController?.abort();
+    };
   }, [pair, timeframe, retry]);
 
   const chart = useMemo(() => {
