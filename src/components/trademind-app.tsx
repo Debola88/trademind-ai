@@ -512,6 +512,20 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       return;
     }
 
+    if (
+      !Number.isFinite(signal.entry) ||
+      !Number.isFinite(signal.stop) ||
+      !Number.isFinite(signal.target) ||
+      signal.entry <= 0 ||
+      signal.stop <= 0 ||
+      signal.target <= 0
+    ) {
+      notify(
+        "This signal is missing valid order levels. Refresh the market data and try again.",
+      );
+      return;
+    }
+
     setSelectedSignal(null);
     setTradePair(signal.pair);
     setTradeSide(signal.direction);
