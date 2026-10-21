@@ -15,6 +15,7 @@ try {
   for (const filename of [
     "src/lib/backtest-engine.ts",
     "src/lib/technical-signals.ts",
+    "src/lib/ai-signal-analysis.ts",
     "src/app/api/market/ingest/route.ts",
     "src/app/api/paper-trades/route.ts",
     "src/app/api/paper-trades/auto/route.ts",

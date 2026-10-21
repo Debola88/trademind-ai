@@ -166,7 +166,7 @@ export function Dashboard({
                 )}
               </div>
             </div>
-            <div className="probability-ring"><div><strong>{marketSignal?.rsi14.toFixed(0) ?? "—"}</strong><small>RSI (14)</small></div></div>
+            <div className="probability-ring"><div><strong>{marketSignal?.confidenceScore ?? "—"}</strong><small>confidence</small></div></div>
           </div>
           <div className="signal-stage-grid">
             <div>
@@ -212,6 +212,10 @@ export function Dashboard({
             <div>
               <span>Volatility</span>
               <strong>{marketSignal?.atr14.toFixed(5) ?? "—"} ATR</strong>
+            </div>
+            <div>
+              <span>Signal grade</span>
+              <strong>{marketSignal ? `${marketSignal.confidenceGrade} · ${marketSignal.confidenceScore}%` : "—"}</strong>
             </div>
             <div>
               <span>Final decision</span>

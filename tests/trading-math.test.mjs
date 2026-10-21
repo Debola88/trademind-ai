@@ -19,6 +19,45 @@ const {
 const { calculateTechnicalIndicators, buildTechnicalSignals } = await import(
   pathToFileURL(path.join(builtLib, "lib-technical-signals.mjs"))
 );
+const { analyzeSignalWithAi } = await import(
+  pathToFileURL(path.join(builtLib, "lib-ai-signal-analysis.mjs"))
+);
+
+test("AI review marks weak setups as monitor and strong setups as actionable", () => {
+  const strongBuy = analyzeSignalWithAi({
+    direction: "BUY",
+    dailyTrend: "Bullish",
+    pullbackDetected: "Detected",
+    entryConfirmation: "Confirmed",
+    riskValidation: "Passed",
+    rsi14: 62,
+    atr14: 0.0025,
+    price: 1.1025,
+    stop: 1.0995,
+    target: 1.1095,
+    confidenceScore: 84,
+  });
+  assert.equal(strongBuy.verdict, "Strong Buy");
+  assert.equal(strongBuy.suggestedAction, "Consider entry");
+  assert.ok(strongBuy.summary.length > 0);
+
+  const weakWait = analyzeSignalWithAi({
+    direction: "WAIT",
+    dailyTrend: "Neutral",
+    pullbackDetected: "Not detected",
+    entryConfirmation: "Waiting",
+    riskValidation: "Failed",
+    rsi14: 44,
+    atr14: 0.001,
+    price: 1.1,
+    stop: 1.098,
+    target: 1.106,
+    confidenceScore: 46,
+  });
+  assert.equal(weakWait.verdict, "Wait / Monitor");
+  assert.equal(weakWait.suggestedAction, "Wait");
+  assert.ok(weakWait.riskFlags.length > 0);
+});
 
 test("technical indicators calculate EMA, RSI, and ATR from candles", () => {
   const candles = Array.from({ length: 60 }, (_, index) => {

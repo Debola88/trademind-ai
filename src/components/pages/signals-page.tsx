@@ -104,7 +104,9 @@ export function SignalsPage({
                 >
                   {s.finalDecision} CANDIDATE
                 </span>
-                <span className="muted tiny">{new Date(s.time).toLocaleString()}</span>
+                <span className={`confidence-badge ${s.confidenceGrade.toLowerCase()}`}>
+                  {s.confidenceGrade} · {s.confidenceScore}%
+                </span>
               </div>
               <div className="signal-card-pair">
                 {s.pair}
@@ -118,12 +120,19 @@ export function SignalsPage({
               </div>
               <div className="signal-prob-row">
                 <div>
-                  <strong>{s.rsi14.toFixed(1)}</strong>
-                  <small>RSI (14)</small>
+                  <strong>{s.confidenceScore}%</strong>
+                  <small>Confidence</small>
                 </div>
                 <div className="mini-progress">
-                  <span style={{ width: `${Math.min(s.rsi14, 100)}%` }} />
+                  <span style={{ width: `${s.confidenceScore}%` }} />
                 </div>
+              </div>
+              <div className="ai-explanation" style={{ margin: "12px 0" }}>
+                <div className="ai-explanation-title">
+                  <ShieldCheck size={14} /> AI REVIEW
+                </div>
+                <p>{s.aiAnalysis?.summary ?? "No AI verdict is available yet."}</p>
+                <small className="muted tiny">{s.aiAnalysis?.verdict ?? "Monitor"} · {s.aiAnalysis?.suggestedAction ?? "Monitor"}</small>
               </div>
               <div className="signal-card-facts">
                 <span>{s.regime}</span>

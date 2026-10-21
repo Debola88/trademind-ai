@@ -8,6 +8,8 @@ export type PageId =
   | "trade-history"
   | "settings";
 
+import type { AiSignalAnalysis } from "@/lib/ai-signal-analysis";
+
 export type Signal = {
   pair: string;
   direction: "BUY" | "SELL" | "WAIT";
@@ -32,6 +34,11 @@ export type Signal = {
   entryConfirmation: "Confirmed" | "Waiting";
   riskValidation: "Passed" | "Failed";
   finalDecision: "BUY" | "SELL" | "WAIT";
+  confidenceScore: number;
+  confidenceGrade: "A" | "B" | "C" | "D";
+  rationale: string[];
+  aiAnalysis?: AiSignalAnalysis;
+  aiDisagreement?: boolean;
 };
 
 export type Position = {

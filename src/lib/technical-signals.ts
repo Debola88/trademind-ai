@@ -43,6 +43,69 @@ export function calculateTechnicalIndicators(candles: MarketCandle[]) {
   return { ema20, ema50, rsi14, atr14 };
 }
 
+export function evaluateSignalConfidence({
+  direction,
+  dailyTrend,
+  pullbackDetected,
+  entryConfirmation,
+  riskValidation,
+  passed,
+  total,
+  rsi14,
+}: {
+  direction: "BUY" | "SELL" | "WAIT";
+  dailyTrend: "Bullish" | "Bearish" | "Neutral";
+  pullbackDetected: "Detected" | "Not detected";
+  entryConfirmation: "Confirmed" | "Waiting";
+  riskValidation: "Passed" | "Failed";
+  passed: number;
+  total: number;
+  rsi14: number;
+}): {
+  confidenceScore: number;
+  confidenceGrade: "A" | "B" | "C" | "D";
+  rationale: string[];
+} {
+  let score = 40;
+
+  if (direction !== "WAIT") score += 18;
+  if (dailyTrend !== "Neutral") score += 12;
+  if (pullbackDetected === "Detected") score += 12;
+  if (entryConfirmation === "Confirmed") score += 12;
+  if (riskValidation === "Passed") score += 14;
+  if (total > 0) score += Math.min(18, (passed / total) * 18);
+  if (rsi14 >= 55 && rsi14 <= 70) score += 8;
+  if (direction === "WAIT") score -= 12;
+
+  const bounded = Math.max(0, Math.min(100, Math.round(score)));
+  const grade: "A" | "B" | "C" | "D" =
+    bounded >= 85 ? "A" : bounded >= 70 ? "B" : bounded >= 55 ? "C" : "D";
+
+  const rationale: string[] = [];
+  if (dailyTrend !== "Neutral") {
+    rationale.push(`${dailyTrend} daily trend is aligned with the setup.`);
+  } else {
+    rationale.push("Daily trend is neutral, so the edge is weaker.");
+  }
+  if (pullbackDetected === "Detected") {
+    rationale.push("The lower-timeframe pullback is confirmed.");
+  } else {
+    rationale.push("Pullback confirmation has not been established yet.");
+  }
+  if (entryConfirmation === "Confirmed") {
+    rationale.push("The entry candle closed in the expected direction.");
+  } else {
+    rationale.push("Entry timing is still waiting on confirmation.");
+  }
+  if (riskValidation === "Passed") {
+    rationale.push("Risk remains within the configured paper-trade envelope.");
+  } else {
+    rationale.push("Risk validation failed, so the setup is not actionable.");
+  }
+
+  return { confidenceScore: bounded, confidenceGrade: grade, rationale };
+}
+
 export function buildTechnicalSignals(
   candleSets: Record<string, MarketCandle[]>,
   enabledRules: boolean[] = [true, true, true, false, true],
@@ -78,6 +141,16 @@ export function buildTechnicalSignals(
     const pullbackDetected = direction === "WAIT" ? "Not detected" : "Detected";
     const entryConfirmation = direction === "WAIT" ? "Waiting" : "Confirmed";
     const riskValidation = risk > 0 && Number.isFinite(risk) ? "Passed" : "Failed";
+    const confidence = evaluateSignalConfidence({
+      direction,
+      dailyTrend,
+      pullbackDetected,
+      entryConfirmation,
+      riskValidation,
+      passed: ruleDecision.passed,
+      total: ruleDecision.enabledCount,
+      rsi14,
+    });
 
     return [{
       pair,
@@ -104,6 +177,9 @@ export function buildTechnicalSignals(
       entryConfirmation,
       riskValidation,
       finalDecision: direction,
+      confidenceScore: confidence.confidenceScore,
+      confidenceGrade: confidence.confidenceGrade,
+      rationale: confidence.rationale,
     }];
   });
 }

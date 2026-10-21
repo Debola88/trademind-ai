@@ -1,0 +1,180 @@
+export type AiSignalVerdict =
+  | "Strong Buy"
+  | "Strong Sell"
+  | "Wait / Monitor"
+  | "Weak Buy"
+  | "Weak Sell";
+
+export function normalizeAiVerdict(
+  verdict: AiSignalVerdict | "BUY" | "SELL" | "WAIT" | string,
+): AiSignalVerdict {
+  switch (verdict) {
+    case "BUY":
+      return "Weak Buy";
+    case "SELL":
+      return "Weak Sell";
+    case "WAIT":
+      return "Wait / Monitor";
+    case "Strong Buy":
+    case "Weak Buy":
+    case "Strong Sell":
+    case "Weak Sell":
+    case "Wait / Monitor":
+      return verdict;
+    default:
+      return "Wait / Monitor";
+  }
+}
+
+export type AiSignalAnalysis = {
+  verdict: AiSignalVerdict;
+  confidenceScore: number;
+  summary: string;
+  reasons: string[];
+  riskFlags: string[];
+  suggestedAction: "Wait" | "Monitor" | "Consider entry";
+};
+
+export function analyzeSignalWithAi({
+  direction,
+  dailyTrend,
+  pullbackDetected,
+  entryConfirmation,
+  riskValidation,
+  rsi14,
+  atr14,
+  price,
+  stop,
+  target,
+  confidenceScore,
+}: {
+  direction: "BUY" | "SELL" | "WAIT";
+  dailyTrend: "Bullish" | "Bearish" | "Neutral";
+  pullbackDetected: "Detected" | "Not detected";
+  entryConfirmation: "Confirmed" | "Waiting";
+  riskValidation: "Passed" | "Failed";
+  rsi14: number;
+  atr14: number;
+  price: number;
+  stop: number;
+  target: number;
+  confidenceScore: number;
+}): AiSignalAnalysis {
+  const reasons: string[] = [];
+  const riskFlags: string[] = [];
+
+  let score = 55;
+
+  if (direction === "BUY" || direction === "SELL") {
+    score += 20;
+    reasons.push(
+      direction === "BUY"
+        ? "The trend and the setup alignment support a bullish continuation."
+        : "The trend and the setup alignment support a bearish continuation.",
+    );
+  } else {
+    score -= 14;
+    reasons.push("The trade remains unresolved because confirmation is still waiting.");
+  }
+
+  if (dailyTrend === "Bullish" || dailyTrend === "Bearish") {
+    score += 10;
+    reasons.push(
+      dailyTrend === "Bullish"
+        ? "The daily trend is bullish, which is supportive of a continuation trade."
+        : "The daily trend is bearish, which is supportive of a continuation trade.",
+    );
+  } else {
+    score -= 8;
+    reasons.push("The daily trend is neutral, so the edge is reduced.");
+  }
+
+  if (pullbackDetected === "Detected") {
+    score += 12;
+    reasons.push("A valid lower-timeframe pullback is present, which supports the continuation idea.");
+  } else {
+    score -= 12;
+    reasons.push("The pullback check is not yet confirmed, so the setup is weaker.");
+  }
+
+  if (entryConfirmation === "Confirmed") {
+    score += 12;
+    reasons.push("Entry confirmation is present, which improves the quality of the setup.");
+  } else {
+    score -= 10;
+    reasons.push("Entry timing is not fully confirmed yet.");
+  }
+
+  if (riskValidation === "Passed") {
+    score += 16;
+    reasons.push("Risk is valid and within the configured paper-trade envelope.");
+  } else {
+    score -= 18;
+    reasons.push("Risk validation failed, which reduces the setup quality.");
+  }
+
+  if (rsi14 >= 55 && rsi14 <= 70) {
+    score += 8;
+    reasons.push("Momentum is constructive without being overextended.");
+  } else if (rsi14 > 70 || rsi14 < 30) {
+    score -= 8;
+    riskFlags.push("Momentum is stretched and may be vulnerable to reversal.");
+  }
+
+  if (Number.isFinite(atr14) && atr14 <= 0) {
+    score -= 12;
+    riskFlags.push("ATR is effectively zero, which suggests a low-volatility or invalid setup.");
+  }
+
+  if (Number.isFinite(stop) && Number.isFinite(target) && stop !== target) {
+    const riskDistance = Math.abs(price - stop);
+    const rewardDistance = Math.abs(target - price);
+    if (riskDistance > 0 && rewardDistance / riskDistance < 1.5) {
+      score -= 6;
+      riskFlags.push("The reward profile is thin relative to the stop distance.");
+    }
+  }
+
+  if (direction === "WAIT") {
+    riskFlags.push("The strategy is waiting for confirmation before entry.");
+  }
+
+  const normalizedScore = Math.max(0, Math.min(100, Math.round(Math.min(score, confidenceScore + 12))));
+
+  if (normalizedScore >= 82 && direction !== "WAIT") {
+    const verdict: AiSignalVerdict = direction === "BUY" ? "Strong Buy" : "Strong Sell";
+    const suggestedAction: AiSignalAnalysis["suggestedAction"] = "Consider entry";
+    return {
+      verdict,
+      confidenceScore: normalizedScore,
+      summary:
+        "The adaptive AI review sees a strong continuation setup with trend, pullback, and risk alignment. This is the cleanest form of setup for manual execution.",
+      reasons,
+      riskFlags: riskFlags.length ? riskFlags : ["No major AI risk flags are present at this time."],
+      suggestedAction,
+    };
+  }
+
+  if (normalizedScore >= 60 && direction !== "WAIT") {
+    const verdict: AiSignalVerdict = direction === "BUY" ? "Weak Buy" : "Weak Sell";
+    return {
+      verdict,
+      confidenceScore: normalizedScore,
+      summary:
+        "The setup has a valid structure, but the AI review sees mixed conviction and would prefer to monitor closely for confirmation before acting.",
+      reasons,
+      riskFlags: riskFlags.length ? riskFlags : ["No major AI risk flags are present at this time."],
+      suggestedAction: "Monitor",
+    };
+  }
+
+  return {
+    verdict: "Wait / Monitor",
+    confidenceScore: normalizedScore,
+    summary:
+      "The AI review is not comfortable with the current setup. The trade remains conservative until trend, pullback, and risk conditions are clearly aligned.",
+    reasons,
+    riskFlags: riskFlags.length ? riskFlags : ["Wait for a stronger confirmation signal before acting."],
+    suggestedAction: "Wait",
+  };
+}

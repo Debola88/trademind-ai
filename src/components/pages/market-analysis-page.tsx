@@ -105,6 +105,10 @@ export function MarketAnalysis({
             <strong>{signal?.riskValidation ?? "Failed"}</strong>
           </div>
           <div className="analysis-stat">
+            <span>Signal grade</span>
+            <strong>{signal ? `${signal.confidenceGrade} · ${signal.confidenceScore}%` : "—"}</strong>
+          </div>
+          <div className="analysis-stat">
             <span>Final decision</span>
             <strong>{signal?.finalDecision ?? "WAIT"}</strong>
           </div>

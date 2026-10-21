@@ -17,7 +17,8 @@ import { PaperTrading } from "@/components/pages/paper-trading-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { cx, formatPrice } from "@/components/pages/shared";
-import { buildTechnicalSignals, calculateTechnicalIndicators } from "@/lib/technical-signals";
+import { buildTechnicalSignals, calculateTechnicalIndicators, evaluateSignalConfidence } from "@/lib/technical-signals";
+import { analyzeSignalWithAi, normalizeAiVerdict } from "@/lib/ai-signal-analysis";
 import { buildTrendPullbackSignal } from "@/lib/strategy/trend-pullback.mjs";
 import type { MarketCandle, PageId, PaperRiskPolicy, Position, Signal } from "@/lib/trademind-types";
 
@@ -338,62 +339,95 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       });
 
       if (active) {
-        const signalsFromStrategy = pairs.flatMap((pair) => {
-          const daily: MarketCandle[] = dailyCandles[pair] ?? [];
-          const hourly: MarketCandle[] = intradayCandles[pair] ?? [];
-          if (hourly.length === 0 && daily.length === 0) {
-            return [];
-          }
+        const signalsFromStrategy = await Promise.all(
+          pairs.flatMap(async (pair) => {
+            const daily: MarketCandle[] = dailyCandles[pair] ?? [];
+            const hourly: MarketCandle[] = intradayCandles[pair] ?? [];
+            if (hourly.length === 0 && daily.length === 0) {
+              return [];
+            }
 
-          const trendSignal = buildTrendPullbackSignal({
-            symbol: pair,
-            dailyCandles: daily,
-            h4Candles: hourly,
-            h1Candles: hourly,
-            generatedAt: new Date().toISOString(),
-            accountRiskPercent: 1,
-          } as any);
+            const trendSignal = buildTrendPullbackSignal({
+              symbol: pair,
+              dailyCandles: daily,
+              h4Candles: hourly,
+              h1Candles: hourly,
+              generatedAt: new Date().toISOString(),
+              accountRiskPercent: 1,
+            } as any);
 
-          const indicatorSet = hourly.length > 0 ? calculateTechnicalIndicators(hourly.slice(0, -1)) : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
-          const price = hourly.at(-1)?.close ?? daily.at(-1)?.close ?? 0;
-          const entryValue =
-            trendSignal.entryMin != null && trendSignal.entryMax != null
-              ? (trendSignal.entryMin + trendSignal.entryMax) / 2
-              : price;
-          const stopValue = trendSignal.stopLoss ?? (price * (1 - 0.003));
-          const targetValue = trendSignal.takeProfit ?? (price * (1 + 0.006));
+            const indicatorSet = hourly.length > 0 ? calculateTechnicalIndicators(hourly.slice(0, -1)) : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
+            const price = hourly.at(-1)?.close ?? daily.at(-1)?.close ?? 0;
+            const entryValue =
+              trendSignal.entryMin != null && trendSignal.entryMax != null
+                ? (trendSignal.entryMin + trendSignal.entryMax) / 2
+                : price;
+            const stopValue = trendSignal.stopLoss ?? (price * (1 - 0.003));
+            const targetValue = trendSignal.takeProfit ?? (price * (1 + 0.006));
 
-          const dailyTrend = trendSignal.direction === "BUY" ? "Bullish" : trendSignal.direction === "SELL" ? "Bearish" : "Neutral";
-          const pullbackDetected = trendSignal.direction === "WAIT" ? "Not detected" : "Detected";
-          const entryConfirmation = trendSignal.direction === "WAIT" ? "Waiting" : "Confirmed";
-          const riskValidation = trendSignal.riskReward != null && trendSignal.stopLoss != null && trendSignal.takeProfit != null ? "Passed" : "Failed";
+            const dailyTrend: "Bullish" | "Bearish" | "Neutral" = trendSignal.direction === "BUY" ? "Bullish" : trendSignal.direction === "SELL" ? "Bearish" : "Neutral";
+            const pullbackDetected: "Detected" | "Not detected" = trendSignal.direction === "WAIT" ? "Not detected" : "Detected";
+            const entryConfirmation: "Confirmed" | "Waiting" = trendSignal.direction === "WAIT" ? "Waiting" : "Confirmed";
+            const riskValidation: "Passed" | "Failed" = trendSignal.riskReward != null && trendSignal.stopLoss != null && trendSignal.takeProfit != null ? "Passed" : "Failed";
+            const direction: "BUY" | "SELL" | "WAIT" = (trendSignal.direction as "BUY" | "SELL" | "WAIT") ?? "WAIT";
+            const confidence = evaluateSignalConfidence({
+              direction,
+              dailyTrend,
+              pullbackDetected,
+              entryConfirmation,
+              riskValidation,
+              passed: trendSignal.direction === "WAIT" ? 0 : 1,
+              total: 1,
+              rsi14: indicatorSet.rsi14,
+            });
+            const signalRequest = {
+              direction,
+              dailyTrend,
+              pullbackDetected,
+              entryConfirmation,
+              riskValidation,
+              rsi14: indicatorSet.rsi14,
+              atr14: indicatorSet.atr14,
+              price,
+              stop: stopValue,
+              target: targetValue,
+              confidenceScore: confidence.confidenceScore,
+            };
+            const aiAnalysis = await fetchAiSignalAnalysis(signalRequest);
 
-          return [{
-            pair,
-            direction: trendSignal.direction as "BUY" | "SELL" | "WAIT",
-            timeframe: trendSignal.entryTimeframe === "WAIT" ? "1H" : trendSignal.entryTimeframe,
-            passed: trendSignal.direction === "WAIT" ? 0 : 1,
-            total: 1,
-            rr: trendSignal.riskReward != null ? `1:${trendSignal.riskReward.toFixed(1)}` : "—",
-            regime: trendSignal.direction === "WAIT" ? "Neutral" : "Trending",
-            note: trendSignal.reason,
-            time: trendSignal.candleTime ?? hourly.at(-1)?.time ?? daily.at(-1)?.time ?? new Date().toISOString(),
-            price,
-            ema20: indicatorSet.ema20,
-            ema50: indicatorSet.ema50,
-            rsi14: indicatorSet.rsi14,
-            atr14: indicatorSet.atr14,
-            candleCount: hourly.length,
-            entry: entryValue,
-            stop: stopValue,
-            target: targetValue,
-            dailyTrend,
-            pullbackDetected,
-            entryConfirmation,
-            riskValidation,
-            finalDecision: (trendSignal.direction as "BUY" | "SELL" | "WAIT") ?? "WAIT",
-          } satisfies Signal];
-        });
+            return [{
+              pair,
+              direction,
+              timeframe: trendSignal.entryTimeframe === "WAIT" ? "1H" : trendSignal.entryTimeframe,
+              passed: trendSignal.direction === "WAIT" ? 0 : 1,
+              total: 1,
+              rr: trendSignal.riskReward != null ? `1:${trendSignal.riskReward.toFixed(1)}` : "—",
+              regime: trendSignal.direction === "WAIT" ? "Neutral" : "Trending",
+              note: trendSignal.reason,
+              time: trendSignal.candleTime ?? hourly.at(-1)?.time ?? daily.at(-1)?.time ?? new Date().toISOString(),
+              price,
+              ema20: indicatorSet.ema20,
+              ema50: indicatorSet.ema50,
+              rsi14: indicatorSet.rsi14,
+              atr14: indicatorSet.atr14,
+              candleCount: hourly.length,
+              entry: entryValue,
+              stop: stopValue,
+              target: targetValue,
+              dailyTrend,
+              pullbackDetected,
+              entryConfirmation,
+              riskValidation,
+              finalDecision: direction,
+              confidenceScore: confidence.confidenceScore,
+              confidenceGrade: confidence.confidenceGrade,
+              rationale: confidence.rationale,
+              aiAnalysis,
+            } satisfies Signal];
+          }),
+        );
+
+        const flattenedSignals = signalsFromStrategy.flat();
 
         const fallbackSignals = buildTechnicalSignals(
           Object.fromEntries(
@@ -402,11 +436,21 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
           savedStrategy.rules,
         );
 
-        const mergedSignals = signalsFromStrategy.length > 0
-          ? signalsFromStrategy
+        const mergedSignals = flattenedSignals.length > 0
+          ? flattenedSignals
           : fallbackSignals;
 
-        setSignals(mergedSignals);
+        const aiAwareSignals = mergedSignals.map((signal) => {
+          const directionMatch = signal.direction === "WAIT"
+            ? signal.aiAnalysis?.verdict === "Wait / Monitor"
+            : (signal.aiAnalysis?.verdict ?? "Wait / Monitor").includes(signal.direction === "BUY" ? "Buy" : "Sell");
+          return {
+            ...signal,
+            aiDisagreement: signal.aiAnalysis ? !directionMatch : false,
+          };
+        });
+
+        setSignals(aiAwareSignals as Signal[]);
         setSignalsError(
           errors.length === 0
             ? null
@@ -464,6 +508,41 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       window.clearInterval(interval);
     };
   }, []);
+
+    async function fetchAiSignalAnalysis(request: Parameters<typeof analyzeSignalWithAi>[0]) {
+    try {
+      const response = await fetch("/api/ai/signal-analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+        cache: "no-store",
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !payload || typeof payload !== "object") {
+        throw new Error("AI analysis endpoint returned an invalid response.");
+      }
+      const result = payload as Record<string, unknown>;
+      const verdict = typeof result.verdict === "string" ? normalizeAiVerdict(result.verdict) : "Wait / Monitor";
+      const riskFlags = Array.isArray(result.riskFlags) ? result.riskFlags.filter((flag): flag is string => typeof flag === "string") : [];
+      const reasons = Array.isArray(result.reasons) ? result.reasons.filter((flag): flag is string => typeof flag === "string") : [];
+      if (typeof result.summary !== "string" || typeof result.suggestedAction !== "string") {
+        throw new Error("AI analysis payload is incomplete.");
+      }
+
+      return {
+        verdict,
+        confidenceScore: typeof result.confidenceScore === "number" ? Math.max(0, Math.min(100, Math.round(result.confidenceScore))) : 0,
+        summary: result.summary,
+        reasons: reasons.length > 0 ? reasons : ["AI review did not provide distinct reasons."],
+        riskFlags: riskFlags.length > 0 ? riskFlags : ["No major risk flags were reported."],
+        suggestedAction: result.suggestedAction === "Wait" || result.suggestedAction === "Monitor" || result.suggestedAction === "Consider entry"
+          ? result.suggestedAction
+          : "Wait",
+      } satisfies Awaited<ReturnType<typeof analyzeSignalWithAi>>;
+    } catch {
+      return analyzeSignalWithAi(request);
+    }
+  }
 
   const pageTitle: Record<PageId, string> = {
     overview: "Overview",
@@ -1019,11 +1098,17 @@ function SignalModal({
         </div>
         <div className="modal-prob">
           <div>
-          <span>REAL CANDLE INDICATORS · RSI (14)</span>
-          <strong>{signal.rsi14.toFixed(1)}</strong>
+          <span>TRADE INTELLIGENCE SCORE</span>
+          <strong>{signal.confidenceScore}%</strong>
           </div>
           <div className="modal-progress">
-          <span style={{ width: `${Math.min(signal.rsi14, 100)}%` }} />
+          <span style={{ width: `${signal.confidenceScore}%` }} />
+          </div>
+          <div className="score-row">
+            <span className={`confidence-badge ${signal.confidenceGrade.toLowerCase()}`}>
+              {signal.confidenceGrade} grade
+            </span>
+            <span className="muted tiny">RSI {signal.rsi14.toFixed(1)}</span>
           </div>
         </div>
         <p className="modal-note">{signal.note}</p>
@@ -1047,6 +1132,44 @@ function SignalModal({
             <strong>{signal.price.toFixed(5)} / {signal.atr14.toFixed(5)}</strong>
           </div>
         </div>
+        <div className="ai-explanation">
+          <div className="ai-explanation-title">
+            <BrainCircuit size={14} /> AI TRADE REVIEW
+          </div>
+          <p>{signal.aiAnalysis?.summary ?? "AI review is unavailable for this setup."}</p>
+          <div className="score-row">
+            <span className="confidence-badge a">{signal.aiAnalysis?.verdict ?? "Wait / Monitor"}</span>
+            <span className="muted tiny">Suggested action: {signal.aiAnalysis?.suggestedAction ?? "Wait"}</span>
+          </div>
+        </div>
+        <div className="rationale-list">
+          {(signal.aiAnalysis?.reasons ?? signal.rationale).map((reason) => (
+            <div key={reason} className="rationale-item">
+              <span className="dot" />
+              <span>{reason}</span>
+            </div>
+          ))}
+        </div>
+        {signal.aiAnalysis?.riskFlags && signal.aiAnalysis.riskFlags.length > 0 && (
+          <div className="notice-box">
+            <AlertTriangle size={17} />
+            <p>
+              <strong>AI risk flags</strong>
+              <br />
+              {signal.aiAnalysis.riskFlags.join(" ")}
+            </p>
+          </div>
+        )}
+        {"aiDisagreement" in signal && Boolean(signal.aiDisagreement) && (
+          <div className="notice-box" style={{ borderColor: "#8a653d" }}>
+            <AlertTriangle size={17} />
+            <p>
+              <strong>AI disagreement</strong>
+              <br />
+              The strategy engine and the AI review are not aligned. Treat the setup as monitor-only until the setup confirms.
+            </p>
+          </div>
+        )}
         <div className="notice-box">
           <AlertTriangle size={17} />
           <p>
