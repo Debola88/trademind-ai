@@ -13,6 +13,17 @@ export const marketTimeframes = ["15min", "1h", "4h", "1day"] as const;
 export type MarketSymbol = (typeof marketSymbols)[number];
 export type MarketTimeframe = (typeof marketTimeframes)[number];
 
+/**
+ * Keep enough hourly candles for the 90-day holdout backtest and its warm-up,
+ * while bounding the faster and slower chart timeframes to a finite history.
+ */
+export const marketCandleRetentionLimits: Record<MarketTimeframe, number> = {
+  "15min": 3_000,
+  "1h": 10_000,
+  "4h": 1_500,
+  "1day": 1_000,
+};
+
 export type StoredCandle = {
   time: string;
   open: number;
@@ -58,7 +69,11 @@ export async function saveCandles(
   source: string,
 ) {
   if (candles.length === 0) {
-    return 0;
+    return {
+      savedCount: 0,
+      deletedOldCandles: 0,
+      retentionLimit: marketCandleRetentionLimits[timeframe],
+    };
   }
 
   const pool = getPool();
@@ -93,6 +108,23 @@ export async function saveCandles(
       ],
     );
 
+    // Keep only the newest N candles for this pair/timeframe. This runs in the
+    // same transaction as the upsert so a refresh cannot leave partial cleanup.
+    const retentionLimit = marketCandleRetentionLimits[timeframe];
+    const pruned = await client.query(
+      `WITH cutoff AS (
+         SELECT candle_time
+         FROM market_candles
+         WHERE symbol = $1 AND timeframe = $2
+         ORDER BY candle_time DESC
+         LIMIT 1 OFFSET $3::integer
+       )
+       DELETE FROM market_candles
+       WHERE symbol = $1 AND timeframe = $2
+         AND candle_time < (SELECT candle_time FROM cutoff)`,
+      [symbol, timeframe, retentionLimit - 1],
+    );
+
     await client.query(
       `INSERT INTO market_candle_syncs
          (symbol, timeframe, latest_candle_time, candles_stored, source)
@@ -108,7 +140,11 @@ export async function saveCandles(
       [symbol, timeframe, source],
     );
     await client.query("COMMIT");
-    return saved.rowCount ?? candles.length;
+    return {
+      savedCount: saved.rowCount ?? candles.length,
+      deletedOldCandles: pruned.rowCount ?? 0,
+      retentionLimit,
+    };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -272,7 +308,7 @@ export async function ingestProviderCandles(options: {
     );
   }
 
-  const storedCount = await saveCandles(
+  const saveResult = await saveCandles(
     options.symbol,
     options.timeframe,
     candles,
@@ -285,7 +321,9 @@ export async function ingestProviderCandles(options: {
     );
   }
   return {
-    candlesStored: storedCount,
+    candlesStored: saveResult.savedCount,
+    oldCandlesDeleted: saveResult.deletedOldCandles,
+    retentionLimit: saveResult.retentionLimit,
     requestedCandles: options.count,
     firstCandleAt: candles[0].time,
     lastCandleAt: candles[candles.length - 1].time,

@@ -66,7 +66,7 @@ for (const { symbol, timeframe } of jobs.slice(firstJob)) {
 
     if (response.ok) {
       console.log(
-        `${symbol} ${timeframe}: stored ${result.candlesStored} candles (${result.firstCandleAt} → ${result.lastCandleAt})`,
+        `${symbol} ${timeframe}: upserted ${result.candlesStored} candles; deleted ${result.oldCandlesDeleted ?? 0} old candle(s); retention limit ${result.retentionLimit ?? "configured"} (${result.firstCandleAt} → ${result.lastCandleAt})`,
       );
       if (result.shortfallCandles > 0) {
         console.warn(

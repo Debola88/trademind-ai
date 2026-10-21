@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import {
   isForexMarketOpen,
   loadProjectEnv,
+  refreshMarketData,
 } from "../scripts/refresh-market-data.mjs";
 
 test("isForexMarketOpen enforces Sunday reopening grace period and weekly boundaries", () => {
@@ -80,5 +81,71 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
     assert.equal(targetEnv.COMMENT_VAR, undefined); // comments ignored
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test("refresh updates every chart timeframe and then synchronizes the forward test", async () => {
+  const originalFetch = globalThis.fetch;
+  const ingestionCalls = [];
+  const requestedMarketTimeframes = [];
+  let autoSyncCalled = false;
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      const body = JSON.parse(init.body);
+      ingestionCalls.push(body);
+      const retentionLimit = { "15min": 3000, "1h": 10000, "4h": 1500, "1day": 1000 }[body.timeframe];
+      return new Response(
+        JSON.stringify({
+          candlesStored: body.count,
+          oldCandlesDeleted: 2,
+          retentionLimit,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.pathname === "/api/market") {
+      const timeframe = url.searchParams.get("timeframe");
+      requestedMarketTimeframes.push(timeframe);
+      const ageHours = { "15min": 0.25, "1h": 1, "4h": 4, "1day": 12 }[timeframe];
+      return new Response(
+        JSON.stringify({
+          latestCandleAt: new Date(Date.now() - ageHours * 3_600_000).toISOString(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    if (url.pathname === "/api/paper-trades/auto") {
+      autoSyncCalled = true;
+      return new Response(
+        JSON.stringify({ settledTrades: 0, newTrades: 0, openTradesCount: 0, totalForwardTrades: 0 }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    throw new Error(`Unexpected test request: ${url.toString()}`);
+  };
+
+  try {
+    await refreshMarketData({
+      apiUrl: "https://trademind-test.example",
+      secret: "test-secret",
+      requestDelayMs: 0,
+      symbols: ["EUR/USD"],
+    });
+
+    assert.deepEqual(
+      ingestionCalls.map((call) => call.timeframe),
+      ["15min", "1h", "4h", "1day"],
+    );
+    assert.deepEqual(requestedMarketTimeframes, ["15min", "1h", "4h", "1day"]);
+    assert.ok(ingestionCalls.every((call) => call.mode === "refresh" && call.count === 10));
+    assert.equal(autoSyncCalled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

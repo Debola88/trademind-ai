@@ -34,7 +34,7 @@ npm start
 
 ## Important
 
-This remains an MVP: there is no trained model, broker, or real-money execution, and no signal probabilities are presented. Historical candles are ingested from Twelve Data into Postgres; chart, signal, and backtest reads use stored candles. Strategy configuration and the latest backtest result remain in browser storage. Paper trades are stored in Postgres and scoped to a signed browser-session cookie; they are not user accounts or synced across browsers. Paper positions advance only when new hourly candles have been ingested. The application does not autonomously ingest market data or guarantee continuous monitoring.
+This remains an MVP: there is no trained model, broker, or real-money execution, and no signal probabilities are presented. Historical candles are ingested from Twelve Data into Postgres; chart, signal, and backtest reads use stored candles. Strategy configuration and the latest backtest result remain in browser storage. Paper trades are stored in Postgres and scoped to a signed browser-session cookie; they are not user accounts or synced across browsers. Paper positions advance only when new hourly candles have been ingested. When the GitHub Actions refresh workflow is configured, it automatically refreshes recent candles and prunes old rows to bounded per-timeframe retention limits; the app still does not guarantee real-time monitoring.
 
 Do not use this application to trade real money. A single historical holdout is not proof of an edge. Live readiness requires months of continuously refreshed forward-paper results and at least 100 recorded trades, followed by independent review; neither evidence nor a broker safety gate is supplied here.
 
@@ -79,7 +79,9 @@ Content-Type: application/json
 
 For regular refreshes, `mode` defaults to `refresh`, `count` defaults to 10, and requests are bounded to 1–500 latest candles. This re-fetches a small recent window so delayed or revised provider candles can be upserted. Use `mode: "backfill"` for historical imports; it defaults to 5,000 candles and allows 2,000–20,000, and the backfill script selects this mode automatically.
 
-For scheduled forward-paper data, the refresh checker processes the latest 10 hourly candles for each pair and checks database freshness. It reads `MARKET_DATA_INGEST_SECRET` from `.env` (or the process environment), then reads the Postgres-backed market API and checks each latest candle is no more than three hours old while the FX market is open. It logs per-pair outcomes and exits unsuccessfully on ingestion errors or stale data. Set `MARKET_DATA_API_URL` for the API base URL or `MARKET_DATA_MAX_CANDLE_AGE_HOURS` to change the freshness threshold.
+Every successful upsert also enforces a per-pair retention limit inside the same database transaction: 3,000 15-minute candles, 10,000 hourly candles, 1,500 four-hour candles, and 1,000 daily candles. This keeps the table from growing indefinitely while preserving the hourly history needed by the 90-day backtest. The scheduled refresh gradually prunes existing oversized sets; the next refresh of each pair/timeframe applies that limit. `market_candle_syncs.candles_stored` reflects the post-cleanup row count.
+
+The scheduled refresh processes the latest 10 candles for all four supported timeframes (`15min`, `1h`, `4h`, and `1day`) for each pair. It waits eight seconds between ingestion requests by default to avoid sending a burst to Twelve Data; set `MARKET_DATA_REFRESH_REQUEST_DELAY_MS` to change that delay. The script verifies the latest stored candle is recent (the hourly timeframe uses `MARKET_DATA_MAX_CANDLE_AGE_HOURS`, default three hours), logs refreshed/deleted rows, and reports failures. It then attempts the hourly forward-paper sync even if a secondary chart timeframe failed, so a problem with the 15-minute or daily candles does not silently skip paper-trade progression.
 
 ### Cloud schedule (works while your PC is off)
 
@@ -92,7 +94,7 @@ Before enabling it, deploy TradeMind AI to a host with a publicly reachable HTTP
 
 Then use **Actions → Refresh market data → Run workflow** to verify the first execution and inspect its per-pair freshness logs. Scheduled workflows run from the default branch; GitHub can delay scheduled starts during busy periods, so this is not a real-time guarantee. The hosted API/database must remain available. Forex closure periods (including the first hour after Sunday reopening) are excluded from the age check; market holidays may still produce stale-data alerts. For a local-only setup, run `npm run market-data:refresh` hourly from Windows Task Scheduler instead, with the Next.js server running; that local task will not execute while the PC is off.
 
-The dashboard's own polling only reads stored data; it does not run ingestion. Confirm the cloud workflow is succeeding and candle timestamps are fresh before treating paper-trading records as forward-test evidence.
+The candlestick chart re-reads the market API every 60 seconds while visible; this only reads the database and does not call Twelve Data. The hourly GitHub Actions job performs ingestion and retention cleanup even while your PC is off. Confirm the cloud workflow is succeeding and candle timestamps are fresh before treating paper-trading records as forward-test evidence.
 
 Chart, signal, and backtest reads query Postgres only; they do not call Twelve Data. The backtest's 7-, 30-, and 90-day out-of-sample windows query approximately 24, 100, and 300 days of stored candles respectively. The Twelve Data plan must permit the requested interval and history depth; ingestion reports provider/API-key, database, and insufficient-history errors rather than substituting demo data.
 
