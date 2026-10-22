@@ -45,9 +45,5 @@ jobs:
             echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
             exit 1
           fi
-<<<<<<< HEAD
-      - name: Refresh candles and verify freshness
-=======
       - name: Refresh scheduled candle timeframe and verify freshness
->>>>>>> 27af12d (Optimize market data refresh scheduling)
         run: node scripts/refresh-market-data.mjs
