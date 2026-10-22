@@ -41,9 +41,9 @@ jobs:
             echo "Configure the MARKET_DATA_API_URL repository variable and MARKET_DATA_INGEST_SECRET repository secret."
             exit 1
           fi
-          if [[ "$MARKET_DATA_API_URL" != https\://\* ]]; then
-            echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
-            exit 1
+          if [[ "$MARKET_DATA_API_URL" != https://* ]]; then
+          echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
+          exit 1
           fi
       - name: Refresh scheduled candle timeframe and verify freshness
         run: node scripts/refresh-market-data.mjs
