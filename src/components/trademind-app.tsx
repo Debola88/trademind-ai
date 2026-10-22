@@ -31,6 +31,41 @@ type SavedStrategy = {
   rules: boolean[];
 };
 
+type PendingPaperOrder = {
+  pair: string;
+  side: "BUY" | "SELL";
+  entry: string;
+  stop: string;
+  target: string;
+  createdAt: number;
+};
+
+const pendingPaperOrderStorageKey = "trademind.pending-paper-order";
+
+function isPendingPaperOrder(value: unknown): value is PendingPaperOrder {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const order = value as Record<string, unknown>;
+  return (
+    typeof order.pair === "string" &&
+    ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(order.pair) &&
+    (order.side === "BUY" || order.side === "SELL") &&
+    typeof order.entry === "string" &&
+    Number.isFinite(Number(order.entry)) &&
+    Number(order.entry) > 0 &&
+    typeof order.stop === "string" &&
+    Number.isFinite(Number(order.stop)) &&
+    Number(order.stop) > 0 &&
+    typeof order.target === "string" &&
+    Number.isFinite(Number(order.target)) &&
+    Number(order.target) > 0 &&
+    typeof order.createdAt === "number" &&
+    Number.isFinite(order.createdAt) &&
+    Date.now() - order.createdAt < 5 * 60 * 1000
+  );
+}
+
 function isSavedStrategy(value: unknown): value is SavedStrategy {
   if (!value || typeof value !== "object") {
     return false;
@@ -598,6 +633,45 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   }, [currentPage]);
 
   useEffect(() => {
+    if (currentPage !== "paper-trading") {
+      return;
+    }
+
+    try {
+      const savedOrder = sessionStorage.getItem(pendingPaperOrderStorageKey);
+      if (!savedOrder) {
+        return;
+      }
+
+      sessionStorage.removeItem(pendingPaperOrderStorageKey);
+      const parsedOrder: unknown = JSON.parse(savedOrder);
+      if (!isPendingPaperOrder(parsedOrder)) {
+        return;
+      }
+
+      const levelsMatchSide =
+        parsedOrder.side === "BUY"
+          ? Number(parsedOrder.stop) < Number(parsedOrder.entry) &&
+            Number(parsedOrder.target) > Number(parsedOrder.entry)
+          : Number(parsedOrder.stop) > Number(parsedOrder.entry) &&
+            Number(parsedOrder.target) < Number(parsedOrder.entry);
+      if (!levelsMatchSide) {
+        return;
+      }
+
+      setTradePair(parsedOrder.pair);
+      setTradeSide(parsedOrder.side);
+      setTradeEntry(parsedOrder.entry);
+      setTradeStop(parsedOrder.stop);
+      setTradeTarget(parsedOrder.target);
+      notify(`${parsedOrder.pair} signal levels loaded into the paper order.`);
+    } catch (error) {
+      console.error("Unable to restore the pending paper order.", error);
+      notify("The paper order could not be loaded. Please select the signal again.");
+    }
+  }, [currentPage]);
+
+  useEffect(() => {
     const mediaQuery = window.matchMedia("(min-width: 760px)");
     const handleLayoutChange = () => {
       if (mediaQuery.matches) {
@@ -643,17 +717,26 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       return;
     }
 
+    try {
+      sessionStorage.setItem(
+        pendingPaperOrderStorageKey,
+        JSON.stringify({
+          pair: signal.pair,
+          side: signal.direction,
+          entry: formatPrice(signal.pair, signal.entry),
+          stop: formatPrice(signal.pair, signal.stop),
+          target: formatPrice(signal.pair, signal.target),
+          createdAt: Date.now(),
+        } satisfies PendingPaperOrder),
+      );
+    } catch (error) {
+      console.error("Unable to save the pending paper order.", error);
+      notify("The paper order could not be loaded. Please check browser storage and try again.");
+      return;
+    }
+
     setSelectedSignal(null);
-    setTradePair(signal.pair);
-    setTradeSide(signal.direction);
-    setTradeEntry(formatPrice(signal.pair, signal.entry));
-    setTradeStop(formatPrice(signal.pair, signal.stop));
-    setTradeTarget(formatPrice(signal.pair, signal.target));
     go("paper-trading");
-    notify(
-      signal.pair +
-        " candidate loaded with levels calculated from the latest stored candle.",
-    );
   }
 
   async function placePaperTrade() {
