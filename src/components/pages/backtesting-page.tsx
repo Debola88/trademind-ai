@@ -39,6 +39,9 @@ import {
   runTrendPullbackBacktest,
   type TrendBacktestSummary,
 } from "@/lib/backtesting/trend-pullback-backtest";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function Backtesting({
   run,
@@ -464,41 +467,45 @@ export function Backtesting({
         <div className="backtest-fields">
           <div>
             <label className="field-label">STRATEGY</label>
-            <input className="input-control" value={strategyName} readOnly />
+            <Input className="input-control" value={strategyName} readOnly />
           </div>
           <div>
             <label className="field-label">INSTRUMENT / PORTFOLIO</label>
-            <select
-              className="input-control"
+            <Select
               value={symbol}
-              onChange={(event) => setSymbol(event.target.value)}
+              onValueChange={setSymbol}
             >
-              <option value="EUR/USD">EUR/USD</option>
-              <option value="GBP/USD">GBP/USD</option>
-              <option value="USD/JPY">USD/JPY</option>
-              <option value="AUD/USD">AUD/USD</option>
-              <option value="ALL">All 4 pairs (Portfolio)</option>
-            </select>
+              <SelectTrigger className="input-control"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="EUR/USD">EUR/USD</SelectItem>
+                <SelectItem value="GBP/USD">GBP/USD</SelectItem>
+                <SelectItem value="USD/JPY">USD/JPY</SelectItem>
+                <SelectItem value="AUD/USD">AUD/USD</SelectItem>
+                <SelectItem value="ALL">All 4 pairs (Portfolio)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <label className="field-label">TEST WINDOW</label>
-            <select
-              className="input-control"
+            <Select
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
+              onValueChange={setPeriod}
             >
-              <option value="7D">7 days</option>
-              <option value="30D">30 days (1 month)</option>
-              <option value="90D">90 days (3 months)</option>
-              <option value="180D">180 days (6 months)</option>
-              <option value="365D">365 days (1 year)</option>
-              <option value="730D">730 days (2 years)</option>
-              <option value="1095D">1,095 days (~3 years / 20k candles)</option>
-            </select>
+              <SelectTrigger className="input-control"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7D">7 days</SelectItem>
+                <SelectItem value="30D">30 days (1 month)</SelectItem>
+                <SelectItem value="90D">90 days (3 months)</SelectItem>
+                <SelectItem value="180D">180 days (6 months)</SelectItem>
+                <SelectItem value="365D">365 days (1 year)</SelectItem>
+                <SelectItem value="730D">730 days (2 years)</SelectItem>
+                <SelectItem value="1095D">1,095 days (~3 years / 20k candles)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <label className="field-label">INITIAL BALANCE</label>
-            <input
+            <Input
               className="input-control"
               type="number"
               min="1"
@@ -508,7 +515,7 @@ export function Backtesting({
           </div>
           <div>
             <label className="field-label">SPREAD (PIPS)</label>
-            <input
+            <Input
               className="input-control"
               type="number"
               min="0"
@@ -519,7 +526,7 @@ export function Backtesting({
           </div>
           <div>
             <label className="field-label">SLIPPAGE (PIPS / SIDE)</label>
-            <input
+            <Input
               className="input-control"
               type="number"
               min="0"
@@ -530,7 +537,7 @@ export function Backtesting({
           </div>
           <div>
             <label className="field-label">COMMISSION (USD / LOT / SIDE)</label>
-            <input
+            <Input
               className="input-control"
               type="number"
               min="0"
@@ -546,13 +553,14 @@ export function Backtesting({
             Costs include spread, two-sided slippage, and two-sided commission. Risk is 1% per trade.
             Selecting <strong>All 4 pairs</strong> aggregates trade count and portfolio equity.
           </span>
-          <button
-            className="button primary-button"
+          <Button
+            variant="default"
+            className="button primary-button h-auto px-[12px] py-[9px] text-[11px]"
             disabled={loading}
             onClick={() => void runBacktest()}
           >
             <Play size={14} /> {loading ? "Running backtest..." : "Run backtest"}
-          </button>
+          </Button>
         </div>
       </section>
 

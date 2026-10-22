@@ -2,6 +2,8 @@
 
 import { PanelTitle, CandlestickChartView } from "./shared";
 import type { Signal } from "@/lib/trademind-types";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function MarketAnalysis({
   pair,
@@ -21,28 +23,33 @@ export function MarketAnalysis({
       <div className="analysis-toolbar panel">
         <div>
           <label className="field-label">INSTRUMENT</label>
-          <select
-            className="input-control"
+          <Select
             value={pair}
-            onChange={(e) => setPair(e.target.value)}
+            onValueChange={setPair}
           >
-            <option>EUR/USD</option>
-            <option>GBP/USD</option>
-            <option>USD/JPY</option>
-            <option>AUD/USD</option>
-          </select>
+            <SelectTrigger className="input-control"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="EUR/USD">EUR/USD</SelectItem>
+              <SelectItem value="GBP/USD">GBP/USD</SelectItem>
+              <SelectItem value="USD/JPY">USD/JPY</SelectItem>
+              <SelectItem value="AUD/USD">AUD/USD</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div>
           <label className="field-label">TIMEFRAME</label>
           <div className="segmented">
             {["15m", "1H", "4H", "1D"].map((t) => (
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 key={t}
                 className={timeframe === t ? "selected" : ""}
+                aria-pressed={timeframe === t}
                 onClick={() => setTimeframe(t)}
               >
                 {t}
-              </button>
+              </Button>
             ))}
           </div>
         </div>

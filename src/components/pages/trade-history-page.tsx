@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, BookOpen, CheckCircle2, History, CircleDollarS
 import { MetricCard, PanelTitle, PositionsTable, money } from "./shared";
 import type { Position } from "@/lib/trademind-types";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 
 export function TradeHistory({
   positions,
@@ -60,9 +61,11 @@ export function TradeHistory({
           action={
             <div className="filter-pills" aria-label="Trade history filter">
               {(["ALL", "OPEN", "CLOSED"] as const).map((value) => (
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={value}
-                  className={filter === value ? "selected" : ""}
+                  className={`h-auto rounded-sm px-[9px] py-[6px] text-[9px] ${filter === value ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
                   aria-pressed={filter === value}
                   onClick={() => setFilter(value)}
                 >
@@ -71,7 +74,7 @@ export function TradeHistory({
                     : value === "OPEN"
                       ? "Open"
                       : "Closed"}
-                </button>
+                </Button>
               ))}
             </div>
           }

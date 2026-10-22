@@ -17,6 +17,8 @@ import { PaperTrading } from "@/components/pages/paper-trading-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { cx, formatPrice } from "@/components/pages/shared";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { buildTechnicalSignals, calculateTechnicalIndicators, evaluateSignalConfidence } from "@/lib/technical-signals";
 import { analyzeSignalWithAi, normalizeAiVerdict } from "@/lib/ai-signal-analysis";
 import { buildTrendPullbackSignal } from "@/lib/strategy/trend-pullback.mjs";
@@ -288,6 +290,21 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   const [notice, setNotice] = useState("");
   const persistenceError = strategyStorageError ?? backtestStorageError;
 
+  useEffect(() => {
+    if (!mobileNav) {
+      return;
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobileNav(false);
+      }
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileNav]);
+
   const filteredSignals = useMemo(
     () =>
       signals.filter(
@@ -519,17 +536,28 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       });
       const payload: unknown = await response.json();
       if (!response.ok || !payload || typeof payload !== "object") {
-        throw new Error("AI analysis endpoint returned an invalid response.");
+        throw new Error(
+          payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+            ? payload.error
+            : "OpenAI signal review is unavailable.",
+        );
       }
       const result = payload as Record<string, unknown>;
-      const verdict = typeof result.verdict === "string" ? normalizeAiVerdict(result.verdict) : "Wait / Monitor";
+      if (
+        result.source !== "openai" ||
+        typeof result.verdict !== "string" ||
+        !Number.isFinite(result.confidenceScore) ||
+        typeof result.summary !== "string" ||
+        typeof result.suggestedAction !== "string"
+      ) {
+        throw new Error("OpenAI returned an incomplete signal review.");
+      }
+      const verdict = normalizeAiVerdict(result.verdict);
       const riskFlags = Array.isArray(result.riskFlags) ? result.riskFlags.filter((flag): flag is string => typeof flag === "string") : [];
       const reasons = Array.isArray(result.reasons) ? result.reasons.filter((flag): flag is string => typeof flag === "string") : [];
-      if (typeof result.summary !== "string" || typeof result.suggestedAction !== "string") {
-        throw new Error("AI analysis payload is incomplete.");
-      }
 
       return {
+        source: "openai",
         verdict,
         confidenceScore: typeof result.confidenceScore === "number" ? Math.max(0, Math.min(100, Math.round(result.confidenceScore))) : 0,
         summary: result.summary,
@@ -539,8 +567,18 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
           ? result.suggestedAction
           : "Wait",
       } satisfies Awaited<ReturnType<typeof analyzeSignalWithAi>>;
-    } catch {
-      return analyzeSignalWithAi(request);
+    } catch (error) {
+      const fallback = analyzeSignalWithAi(request);
+      const reason = error instanceof Error ? error.message : "Unknown provider error.";
+      console.error("OpenAI review unavailable; showing local rule-based fallback.", reason);
+      return {
+        ...fallback,
+        summary: `OpenAI review unavailable (${reason}). Showing a local rule-based assessment instead. ${fallback.summary}`,
+        riskFlags: [
+          ...fallback.riskFlags,
+          "This is a local rules fallback, not an external AI response.",
+        ],
+      };
     }
   }
 
@@ -704,13 +742,15 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   return (
     <div className="app-shell">
       {mobileNav && (
-        <button
-          aria-label="Close navigation overlay"
+        <div
+          aria-hidden="true"
           className="mobile-scrim"
           onClick={() => setMobileNav(false)}
         />
       )}
       <aside
+        id="primary-sidebar"
+        aria-label="Primary navigation"
         className={cx(
           "sidebar",
           collapsed && "sidebar-collapsed",
@@ -721,7 +761,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
           <div className="brand-mark">
             <Activity size={19} />
           </div>
-          {!collapsed && (
+          {(!collapsed || mobileNav) && (
             <div className="brand-copy">
               <strong>
                 TradeMind <span>AI</span>
@@ -729,8 +769,10 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               <small>FOREX INTELLIGENCE</small>
             </div>
           )}
-          <button
-            className="icon-button sidebar-collapse"
+          <Button
+            variant="ghost"
+            size="icon"
+            className="sidebar-collapse h-8 w-8 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800 hover:text-white"
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed}
             onClick={() => setCollapsed((v) => !v)}
@@ -740,12 +782,14 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             ) : (
               <PanelLeftClose size={16} />
             )}
-          </button>
+          </Button>
         </div>
         <div className="sidebar-scroll">
           {navGroups.map((group) => (
             <div className="nav-group" key={group.label}>
-              {!collapsed && <div className="nav-label">{group.label}</div>}
+              {(!collapsed || mobileNav) && (
+                <div className="nav-label">{group.label}</div>
+              )}
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = page === item.id;
@@ -762,8 +806,8 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                     aria-current={isActive ? "page" : undefined}
                   >
                     <Icon size={17} />
-                    {!collapsed && <span>{item.label}</span>}
-                    {!collapsed && isActive && (
+                    {(!collapsed || mobileNav) && <span>{item.label}</span>}
+                    {(!collapsed || mobileNav) && isActive && (
                       <span className="active-indicator" />
                     )}
                   </Link>
@@ -772,7 +816,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             </div>
           ))}
         </div>
-        {!collapsed && (
+        {(!collapsed || mobileNav) && (
           <div className="sidebar-bottom">
             <div className="feed-card">
               <div className="feed-heading">
@@ -798,13 +842,15 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 <strong>Adebola Badejo</strong>
                 <small>Quantitative Trader</small>
               </div>
-              <button
-                className="icon-button"
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800 hover:text-white"
                 aria-label="Open settings"
                 onClick={() => go("settings")}
               >
                 <Settings size={16} />
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -813,14 +859,17 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       <div className={cx("main-shell", collapsed && "main-shell-collapsed")}>
         <header className="topbar">
           <div className="topbar-left">
-            <button
-              className="icon-button mobile-menu"
+            <Button
+              variant="ghost"
+              size="icon"
+              className="mobile-menu h-9 w-9 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-200 hover:bg-slate-800"
               aria-label={mobileNav ? "Close navigation" : "Open navigation"}
+              aria-controls="primary-sidebar"
               aria-expanded={mobileNav}
               onClick={() => setMobileNav((value) => !value)}
             >
               <Menu size={19} />
-            </button>
+            </Button>
             <div className="breadcrumbs">
               <span>Workspace</span>
               <ChevronRight size={14} />
@@ -833,8 +882,10 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               <span>PAPER SESSION</span>
             </div>
             <div className="topbar-divider" />
-            <button
-              className="icon-button"
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-200 hover:bg-slate-800"
               aria-label="Search"
               onClick={() => {
                 const el = document.getElementById("global-search");
@@ -842,15 +893,17 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               }}
             >
               <Search size={17} />
-            </button>
-            <button
-              className="icon-button notification-button"
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="notification-button relative h-9 w-9 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-200 hover:bg-slate-800"
               aria-label="Notifications"
               onClick={() => notify("You are all caught up.")}
             >
               <Bell size={17} />
               <i />
-            </button>
+            </Button>
             <div className="topbar-avatar">AV</div>
           </div>
         </header>
@@ -878,24 +931,28 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               <span className="demo-pill">
                 <span className="status-dot" /> PAPER SIMULATION
               </span>
-              <button
-                className="button secondary-button"
+              <Button
+                variant="secondary"
                 onClick={() => window.location.reload()}
+                className="h-9 rounded-md border border-slate-700/80 bg-slate-900/70 text-slate-100 hover:bg-slate-800"
               >
                 <RotateCcw size={14} /> Refresh
-              </button>
+              </Button>
             </div>
           </div>
           {notice && (
             <div role="status" className="toast">
               <CheckCircle2 size={16} />
               {notice}
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-1.25 h-7 w-7 text-slate-400"
                 onClick={() => setNotice("")}
                 aria-label="Dismiss message"
               >
                 <X size={15} />
-              </button>
+              </Button>
             </div>
           )}
           {persistenceError && (
@@ -1020,16 +1077,20 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
         </footer>
       </div>
       {selectedSignal && (
-        <SignalModal
-          signal={selectedSignal}
-          onClose={() => setSelectedSignal(null)}
-          onAccept={() => acceptSignal(selectedSignal)}
-          onReject={() => {
-            setSignals((s) => s.filter((item) => item !== selectedSignal));
-            setSelectedSignal(null);
-            notify("Signal removed from your active review list.");
-          }}
-        />
+        <Dialog open={Boolean(selectedSignal)} onOpenChange={(open) => !open && setSelectedSignal(null)}>
+          <DialogContent aria-labelledby="signal-modal-title">
+            <SignalModal
+              signal={selectedSignal}
+              onClose={() => setSelectedSignal(null)}
+              onAccept={() => acceptSignal(selectedSignal)}
+              onReject={() => {
+                setSignals((s) => s.filter((item) => item !== selectedSignal));
+                setSelectedSignal(null);
+                notify("Signal removed from your active review list.");
+              }}
+            />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );
@@ -1063,135 +1124,127 @@ function SignalModal({
   onReject: () => void;
 }) {
   return (
-    <div
-      className="modal-scrim"
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="signal-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="signal-modal-title"
-      >
-        <div className="modal-header">
-          <div>
-            <span
-              className={cx("direction-pill", signal.direction.toLowerCase())}
-            >
-              {signal.direction} CANDIDATE
-            </span>
-            <h2 id="signal-modal-title">
-              {signal.pair} <span>{signal.timeframe}</span>
-            </h2>
-          </div>
-          <button
-            className="icon-button"
-            aria-label="Close signal details"
-            onClick={onClose}
-          >
-            <X size={18} />
-          </button>
+    <div className="space-y-4">
+      <div className="modal-header">
+        <div>
+          <span className={cx("direction-pill", signal.direction.toLowerCase())}>
+            {signal.direction} CANDIDATE
+          </span>
+          <h2 id="signal-modal-title">
+            {signal.pair} <span>{signal.timeframe}</span>
+          </h2>
         </div>
-        <div className="modal-prob">
-          <div>
-          <span>TRADE INTELLIGENCE SCORE</span>
-          <strong>{signal.confidenceScore}%</strong>
-          </div>
-          <div className="modal-progress">
-          <span style={{ width: `${signal.confidenceScore}%` }} />
-          </div>
-          <div className="score-row">
-            <span className={`confidence-badge ${signal.confidenceGrade.toLowerCase()}`}>
-              {signal.confidenceGrade} grade
-            </span>
-            <span className="muted tiny">RSI {signal.rsi14.toFixed(1)}</span>
-          </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800 hover:text-white"
+          aria-label="Close signal details"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </Button>
+      </div>
+      <div className="modal-prob">
+        <div>
+          <span>
+            {signal.aiAnalysis?.source === "openai"
+              ? "OPENAI REVIEW SCORE · NOT A PROBABILITY"
+              : "LOCAL RULE REVIEW · NOT A PROBABILITY"}
+          </span>
+          <strong>{signal.aiAnalysis?.confidenceScore ?? signal.confidenceScore}%</strong>
         </div>
-        <p className="modal-note">{signal.note}</p>
-        <div className="modal-stage-grid">
-          <div><span>Daily trend</span><strong>{signal.dailyTrend}</strong></div>
-          <div><span>Pullback</span><strong>{signal.pullbackDetected}</strong></div>
-          <div><span>Entry confirmation</span><strong>{signal.entryConfirmation}</strong></div>
-          <div><span>Risk validation</span><strong>{signal.riskValidation}</strong></div>
+        <div className="modal-progress">
+          <span style={{ width: `${signal.aiAnalysis?.confidenceScore ?? signal.confidenceScore}%` }} />
         </div>
-        <div className="modal-facts">
-          <div>
-            <span>Final decision</span>
-            <strong>{signal.finalDecision}</strong>
-          </div>
-          <div>
-            <span>EMA20 / EMA50</span>
-            <strong>{signal.ema20.toFixed(5)} / {signal.ema50.toFixed(5)}</strong>
-          </div>
-          <div>
-            <span>Price / ATR (14)</span>
-            <strong>{signal.price.toFixed(5)} / {signal.atr14.toFixed(5)}</strong>
-          </div>
+        <div className="score-row">
+          <span className={`confidence-badge ${signal.confidenceGrade.toLowerCase()}`}>
+            {signal.confidenceGrade} grade
+          </span>
+          <span className="muted tiny">RSI {signal.rsi14.toFixed(1)}</span>
         </div>
-        <div className="ai-explanation">
-          <div className="ai-explanation-title">
-            <BrainCircuit size={14} /> AI TRADE REVIEW
-          </div>
-          <p>{signal.aiAnalysis?.summary ?? "AI review is unavailable for this setup."}</p>
-          <div className="score-row">
-            <span className="confidence-badge a">{signal.aiAnalysis?.verdict ?? "Wait / Monitor"}</span>
-            <span className="muted tiny">Suggested action: {signal.aiAnalysis?.suggestedAction ?? "Wait"}</span>
-          </div>
+      </div>
+      <p className="modal-note">{signal.note}</p>
+      <div className="modal-stage-grid">
+        <div><span>Daily trend</span><strong>{signal.dailyTrend}</strong></div>
+        <div><span>Pullback</span><strong>{signal.pullbackDetected}</strong></div>
+        <div><span>Entry confirmation</span><strong>{signal.entryConfirmation}</strong></div>
+        <div><span>Risk validation</span><strong>{signal.riskValidation}</strong></div>
+      </div>
+      <div className="modal-facts">
+        <div>
+          <span>Final decision</span>
+          <strong>{signal.finalDecision}</strong>
         </div>
-        <div className="rationale-list">
-          {(signal.aiAnalysis?.reasons ?? signal.rationale).map((reason) => (
-            <div key={reason} className="rationale-item">
-              <span className="dot" />
-              <span>{reason}</span>
-            </div>
-          ))}
+        <div>
+          <span>EMA20 / EMA50</span>
+          <strong>{signal.ema20.toFixed(5)} / {signal.ema50.toFixed(5)}</strong>
         </div>
-        {signal.aiAnalysis?.riskFlags && signal.aiAnalysis.riskFlags.length > 0 && (
-          <div className="notice-box">
-            <AlertTriangle size={17} />
-            <p>
-              <strong>AI risk flags</strong>
-              <br />
-              {signal.aiAnalysis.riskFlags.join(" ")}
-            </p>
+        <div>
+          <span>Price / ATR (14)</span>
+          <strong>{signal.price.toFixed(5)} / {signal.atr14.toFixed(5)}</strong>
+        </div>
+      </div>
+      <div className="ai-explanation">
+        <div className="ai-explanation-title">
+          <BrainCircuit size={14} /> {signal.aiAnalysis?.source === "openai" ? "OPENAI MODEL REVIEW" : "RULE-BASED FALLBACK REVIEW"}
+        </div>
+        <p>{signal.aiAnalysis?.summary ?? "AI review is unavailable for this setup."}</p>
+        <div className="score-row">
+          <span className="confidence-badge a">{signal.aiAnalysis?.verdict ?? "Wait / Monitor"}</span>
+          <span className="muted tiny">Suggested action: {signal.aiAnalysis?.suggestedAction ?? "Wait"}</span>
+        </div>
+      </div>
+      <div className="rationale-list">
+        {(signal.aiAnalysis?.reasons ?? signal.rationale).map((reason) => (
+          <div key={reason} className="rationale-item">
+            <span className="dot" />
+            <span>{reason}</span>
           </div>
-        )}
-        {"aiDisagreement" in signal && Boolean(signal.aiDisagreement) && (
-          <div className="notice-box" style={{ borderColor: "#8a653d" }}>
-            <AlertTriangle size={17} />
-            <p>
-              <strong>AI disagreement</strong>
-              <br />
-              The strategy engine and the AI review are not aligned. Treat the setup as monitor-only until the setup confirms.
-            </p>
-          </div>
-        )}
+        ))}
+      </div>
+      {signal.aiAnalysis?.riskFlags && signal.aiAnalysis.riskFlags.length > 0 && (
         <div className="notice-box">
           <AlertTriangle size={17} />
           <p>
-            This rule-based candidate is computed from historical candles, not a
-            forecast or verified probability. Review risk and data freshness.
+            <strong>AI risk flags</strong>
+            <br />
+            {signal.aiAnalysis.riskFlags.join(" ")}
           </p>
         </div>
-        <div className="modal-actions">
-          <button className="button secondary-button" onClick={onReject}>
-            Reject
-          </button>
-          <button
-            className="button primary-button"
-            disabled={signal.direction === "WAIT"}
-            onClick={onAccept}
-          >
-            {signal.direction === "WAIT"
-              ? "Await confirmation"
-              : "Load paper order"}{" "}
-            <ChevronRight size={15} />
-          </button>
+      )}
+      {"aiDisagreement" in signal && Boolean(signal.aiDisagreement) && (
+        <div className="notice-box" style={{ borderColor: "#8a653d" }}>
+          <AlertTriangle size={17} />
+          <p>
+            <strong>AI disagreement</strong>
+            <br />
+            The strategy engine and the AI review are not aligned. Treat the setup as monitor-only until the setup confirms.
+          </p>
         </div>
-      </section>
+      )}
+      <div className="notice-box">
+        <AlertTriangle size={17} />
+        <p>
+          This rule-based candidate is computed from historical candles, not a
+          forecast or verified probability. Review risk and data freshness.
+        </p>
+      </div>
+      <div className="modal-actions">
+        <Button variant="secondary" className="w-full sm:w-auto" onClick={onReject}>
+          Reject
+        </Button>
+        <Button
+          variant="default"
+          className="w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200 sm:w-auto"
+          disabled={signal.direction === "WAIT"}
+          onClick={onAccept}
+        >
+          {signal.direction === "WAIT"
+            ? "Await confirmation"
+            : "Load paper order"}{" "}
+          <ChevronRight size={15} />
+        </Button>
+      </div>
     </div>
   );
 }

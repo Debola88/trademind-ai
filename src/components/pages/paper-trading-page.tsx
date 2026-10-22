@@ -3,6 +3,9 @@
 import { Activity, Check, ShieldCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { MetricCard, PanelTitle, PositionsTable, estimateFxRiskUsd, money } from "./shared";
 import type { PaperRiskPolicy, Position } from "@/lib/trademind-types";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function PaperTrading({
   positions,
@@ -96,34 +99,40 @@ export function PaperTrading({
             subtitle="Validate levels before persisting a simulated order"
           />
           <div className="side-selector">
-            <button
-              className={side === "BUY" ? "buy-selected" : ""}
+            <Button
+              variant="ghost"
+              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-[6px] py-[11px] text-[11px] ${side === "BUY" ? "buy-selected border-emerald-500/50 bg-emerald-950/60 text-emerald-300" : "text-slate-400"}`}
               onClick={() => setSide("BUY")}
             >
               <TrendingUp size={16} /> Buy / Long
-            </button>
-            <button
-              className={side === "SELL" ? "sell-selected" : ""}
+            </Button>
+            <Button
+              variant="ghost"
+              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-[6px] py-[11px] text-[11px] ${side === "SELL" ? "sell-selected border-rose-500/50 bg-rose-950/60 text-rose-300" : "text-slate-400"}`}
               onClick={() => setSide("SELL")}
             >
               <TrendingDown size={16} /> Sell / Short
-            </button>
+            </Button>
           </div>
           <label className="field-label">CURRENCY PAIR</label>
-          <select
-            className="input-control full-input"
+          <Select
             value={pair}
-            onChange={(e) => setPair(e.target.value)}
+            onValueChange={setPair}
           >
-            <option>EUR/USD</option>
-            <option>GBP/USD</option>
-            <option>USD/JPY</option>
-            <option>AUD/USD</option>
-          </select>
+            <SelectTrigger className="input-control full-input">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="EUR/USD">EUR/USD</SelectItem>
+              <SelectItem value="GBP/USD">GBP/USD</SelectItem>
+              <SelectItem value="USD/JPY">USD/JPY</SelectItem>
+              <SelectItem value="AUD/USD">AUD/USD</SelectItem>
+            </SelectContent>
+          </Select>
           <div className="two-field-grid">
             <div>
               <label className="field-label">POSITION SIZE (LOTS)</label>
-              <input
+              <Input
                 className="input-control"
                 type="number"
                 min="0.01"
@@ -134,7 +143,7 @@ export function PaperTrading({
             </div>
             <div>
               <label className="field-label">ENTRY PRICE</label>
-              <input
+              <Input
                 className="input-control"
                 type="number"
                 step={pair.endsWith("JPY") ? "0.001" : "0.00001"}
@@ -144,7 +153,7 @@ export function PaperTrading({
             </div>
             <div>
               <label className="field-label">STOP LOSS</label>
-              <input
+              <Input
                 className="input-control"
                 type="number"
                 step={pair.endsWith("JPY") ? "0.001" : "0.00001"}
@@ -154,7 +163,7 @@ export function PaperTrading({
             </div>
             <div>
               <label className="field-label">TAKE PROFIT</label>
-              <input
+              <Input
                 className="input-control"
                 type="number"
                 step={pair.endsWith("JPY") ? "0.001" : "0.00001"}
@@ -202,12 +211,13 @@ export function PaperTrading({
             . USD/JPY converts JPY exposure at entry; gaps, spreads, swaps,
             margin and slippage are excluded.
           </p>
-          <button
-            className="button primary-button full-width"
+          <Button
+            variant="default"
+            className="button primary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
             onClick={onPlace}
           >
             <Check size={15} /> Place paper trade
-          </button>
+          </Button>
           <p className="micro-disclaimer centered">
             This action persists a paper position in PostgreSQL. It never
             contacts a broker.

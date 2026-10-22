@@ -1,10 +1,14 @@
 "use client";
 
 import { ShieldCheck, Save, BrainCircuit, FlaskConical } from "lucide-react";
-import { PanelTitle, cx } from "./shared";
+import { PanelTitle } from "./shared";
 import type { PageId, PaperRiskPolicy } from "@/lib/trademind-types";
 import { londonMomentumRuleDefinitions } from "@/lib/london-momentum-rules.mjs";
 import type { CSSProperties } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 
 export function StrategyBuilder({
   name,
@@ -59,7 +63,7 @@ export function StrategyBuilder({
               subtitle="Rules are persisted in this browser and shared with backtests"
             />
             <label className="field-label">STRATEGY NAME</label>
-            <input
+            <Input
               className="input-control full-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -67,20 +71,24 @@ export function StrategyBuilder({
             <div className="two-field-grid">
               <div>
                 <label className="field-label">PRIMARY PAIR</label>
-                <select
-                  className="input-control"
+                <Select
                   value={pair}
-                  onChange={(event) => setPair(event.target.value)}
+                  onValueChange={setPair}
                 >
-                  <option>EUR/USD</option>
-                  <option>GBP/USD</option>
-                  <option>USD/JPY</option>
-                  <option>AUD/USD</option>
-                </select>
+                  <SelectTrigger className="input-control">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="EUR/USD">EUR/USD</SelectItem>
+                    <SelectItem value="GBP/USD">GBP/USD</SelectItem>
+                    <SelectItem value="USD/JPY">USD/JPY</SelectItem>
+                    <SelectItem value="AUD/USD">AUD/USD</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div>
                 <label className="field-label">PRIMARY TIMEFRAME</label>
-                <input
+                <Input
                   className="input-control"
                   value="1H"
                   readOnly
@@ -105,17 +113,15 @@ export function StrategyBuilder({
                         <strong>{title}</strong>
                         <span>{desc}</span>
                       </div>
-                      <button
+                      <Switch
+                        checked={rules[idx]}
                         aria-label={`${rules[idx] ? "Disable" : "Enable"} rule: ${title}`}
-                        className={cx("toggle", rules[idx] && "on")}
-                        onClick={() =>
+                        onCheckedChange={() =>
                           setRules((r: boolean[]) =>
                             r.map((v, i) => (i === idx ? !v : v)),
                           )
                         }
-                      >
-                        <span />
-                      </button>
+                      />
                     </div>
                   );
                 })}
@@ -173,21 +179,23 @@ export function StrategyBuilder({
               <span>Live execution</span>
               <strong className="red">Disabled</strong>
             </div>
-            <button
-              className="button primary-button full-width"
+            <Button
+              className="button primary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
+              variant="default"
               onClick={() => {
                 notify("Strategy saved in this browser.");
               }}
             >
               {" "}
               <Save size={14} /> Save strategy
-            </button>
-            <button
-              className="button secondary-button full-width"
+            </Button>
+            <Button
+              variant="secondary"
+              className="button secondary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
               onClick={() => go("backtesting")}
             >
               <FlaskConical size={14} /> Backtest strategy
-            </button>
+            </Button>
           </section>
           <div className="notice-box">
             <ShieldCheck size={17} />

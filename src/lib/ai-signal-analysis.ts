@@ -27,6 +27,7 @@ export function normalizeAiVerdict(
 }
 
 export type AiSignalAnalysis = {
+  source: "openai" | "local-rules";
   verdict: AiSignalVerdict;
   confidenceScore: number;
   summary: string;
@@ -145,10 +146,11 @@ export function analyzeSignalWithAi({
     const verdict: AiSignalVerdict = direction === "BUY" ? "Strong Buy" : "Strong Sell";
     const suggestedAction: AiSignalAnalysis["suggestedAction"] = "Consider entry";
     return {
+      source: "local-rules",
       verdict,
       confidenceScore: normalizedScore,
       summary:
-        "The adaptive AI review sees a strong continuation setup with trend, pullback, and risk alignment. This is the cleanest form of setup for manual execution.",
+        "The local rule-based review sees a strong continuation setup with trend, pullback, and risk alignment. This is a rules assessment, not an AI-generated forecast.",
       reasons,
       riskFlags: riskFlags.length ? riskFlags : ["No major AI risk flags are present at this time."],
       suggestedAction,
@@ -158,10 +160,11 @@ export function analyzeSignalWithAi({
   if (normalizedScore >= 60 && direction !== "WAIT") {
     const verdict: AiSignalVerdict = direction === "BUY" ? "Weak Buy" : "Weak Sell";
     return {
+      source: "local-rules",
       verdict,
       confidenceScore: normalizedScore,
       summary:
-        "The setup has a valid structure, but the AI review sees mixed conviction and would prefer to monitor closely for confirmation before acting.",
+        "The setup has a valid structure, but the local rules see mixed conviction and would prefer to monitor closely for confirmation before acting.",
       reasons,
       riskFlags: riskFlags.length ? riskFlags : ["No major AI risk flags are present at this time."],
       suggestedAction: "Monitor",
@@ -169,10 +172,11 @@ export function analyzeSignalWithAi({
   }
 
   return {
+    source: "local-rules",
     verdict: "Wait / Monitor",
     confidenceScore: normalizedScore,
     summary:
-      "The AI review is not comfortable with the current setup. The trade remains conservative until trend, pullback, and risk conditions are clearly aligned.",
+      "The local rules are not comfortable with the current setup. The trade remains conservative until trend, pullback, and risk conditions are clearly aligned.",
     reasons,
     riskFlags: riskFlags.length ? riskFlags : ["Wait for a stronger confirmation signal before acting."],
     suggestedAction: "Wait",

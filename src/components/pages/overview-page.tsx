@@ -5,6 +5,8 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, pairDetails, money } from "./shared";
 import type { PageId, Signal, Position } from "@/lib/trademind-types";
 import type { BacktestResult } from "@/lib/backtest-engine";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function Dashboard({
   go,
@@ -72,16 +74,20 @@ export function Dashboard({
               </div>
               <div>
                 <div className="pair-select-row">
-                  <select
-                    aria-label="Currency pair"
+                  <Select
                     value={pair}
-                    onChange={(e) => setPair(e.target.value)}
+                    onValueChange={setPair}
                   >
-                    <option>EUR/USD</option>
-                    <option>GBP/USD</option>
-                    <option>USD/JPY</option>
-                    <option>AUD/USD</option>
-                  </select>
+                    <SelectTrigger aria-label="Currency pair">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="EUR/USD">EUR/USD</SelectItem>
+                      <SelectItem value="GBP/USD">GBP/USD</SelectItem>
+                      <SelectItem value="USD/JPY">USD/JPY</SelectItem>
+                      <SelectItem value="AUD/USD">AUD/USD</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <span className="market-tag">STORED FX</span>
                 </div>
                 <span className="muted small">
@@ -99,13 +105,16 @@ export function Dashboard({
           <div className="chart-toolbar">
             <div className="segmented">
               {["15m", "1H", "4H", "1D"].map((t) => (
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={t}
-                  className={timeframe === t ? "selected" : ""}
+                  className={`h-auto rounded-sm px-[8px] py-[5px] text-[10px] ${timeframe === t ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                  aria-pressed={timeframe === t}
                   onClick={() => setTimeframe(t)}
                 >
                   {t}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="chart-indicators">
@@ -117,9 +126,9 @@ export function Dashboard({
               </span>
               <span className="optional-indicator">ATR 14</span>
             </div>
-            <button className="icon-button" title="Chart options">
+            <Button variant="ghost" size="icon" className="icon-button h-[31px] min-w-[31px] w-auto px-[7px]" title="Chart options" aria-label="Chart options">
               <SlidersHorizontal size={15} />
-            </button>
+            </Button>
           </div>
           <CandlestickChartView pair={pair} timeframe={timeframe} />
           <div className="chart-legend">
@@ -252,12 +261,13 @@ export function Dashboard({
               forecast.
             </span>
           </div>
-          <button
-            className="button primary-button full-width"
+          <Button
+            variant="default"
+            className="button primary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
             onClick={() => go("market-analysis")}
           >
             View full analysis <ChevronRight size={15} />
-          </button>
+          </Button>
           <p className="micro-disclaimer">
             Technical indicators are not predictions or verified probabilities.
           </p>
@@ -269,9 +279,9 @@ export function Dashboard({
             title="Recent technical signals"
             subtitle="Rule evidence calculated from real stored candles"
             action={
-              <button className="text-button" onClick={() => go("ai-signals")}>
+              <Button variant="ghost" size="sm" className="text-button h-auto p-0 text-[10px]" onClick={() => go("ai-signals")}>
                 View all <ChevronRight size={14} />
-              </button>
+              </Button>
             }
           />
           <div className="signal-list">
@@ -370,9 +380,9 @@ export function Dashboard({
           title="Open paper positions"
           subtitle="Simulated exposure · no real orders"
           action={
-            <button className="text-button" onClick={() => go("paper-trading")}>
+            <Button variant="ghost" size="sm" className="text-button h-auto p-0 text-[10px]" onClick={() => go("paper-trading")}>
               Manage positions <ChevronRight size={14} />
-            </button>
+            </Button>
           }
         />
         <PositionsTable positions={positions.slice(0, 4)} />

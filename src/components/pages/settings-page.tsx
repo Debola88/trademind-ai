@@ -16,8 +16,8 @@ export function SettingsPage() {
           <strong>Historical candles stored in PostgreSQL</strong>
         </div>
         <div className="settings-info">
-          <span>AI inference</span>
-          <strong>Not used for signals</strong>
+          <span>Signal review</span>
+          <strong>OpenAI model via server-side API</strong>
         </div>
         <div className="settings-info">
           <span>Broker execution</span>
@@ -30,9 +30,12 @@ export function SettingsPage() {
         <div className="notice-box">
           <ShieldCheck size={17} />
           <p>
-            Market-data credentials are server-configured. Broker credentials,
-            live order endpoints, and a hard maximum-drawdown stop are not part
-            of this prototype.
+            OpenAI reviews historical indicator and rule context only. Its
+            qualitative score is not a probability, prediction, or trade order.
+            Configure OPENAI_API_KEY on the server; if the provider is
+            unavailable, the interface labels the local rules fallback.
+            Broker credentials, live order endpoints, and a hard
+            maximum-drawdown stop are not part of this prototype.
           </p>
         </div>
       </section>

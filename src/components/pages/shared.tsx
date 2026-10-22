@@ -5,6 +5,9 @@ import type { ElementType, ReactNode } from "react";
 import type { MarketCandle, MarketDataResponse, Position, Signal } from "@/lib/trademind-types";
 import { calculatePaperTradePnl } from "@/lib/paper-trade-math.mjs";
 import { AlertTriangle, ChevronRight, Clock3, RotateCcw, TrendingDown, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 
 export const pairDetails: Record<string, { label: string; symbol: string }> = {
   "EUR/USD": { label: "Euro / US Dollar", symbol: "€" },
@@ -325,7 +328,7 @@ export function CandlestickChartView({
 
   if (loading && !data) {
     return (
-      <div className="candle-chart flex min-h-[310px] items-center justify-center">
+      <div className="candle-chart flex min-h-77.5 items-center justify-center">
         <p className="text-sm text-slate-400">
           <span className="mr-2 inline-block animate-pulse">
             ●
@@ -338,7 +341,7 @@ export function CandlestickChartView({
 
   if (error || !chart || !data) {
     return (
-      <div className="candle-chart flex min-h-[310px] flex-col items-center justify-center gap-3 p-6">
+      <div className="candle-chart flex min-h-77.5 flex-col items-center justify-center gap-3 p-6">
         <AlertTriangle
           size={24}
           className="text-amber-400"
@@ -348,14 +351,15 @@ export function CandlestickChartView({
           {error ?? "Market data is currently unavailable."}
         </p>
 
-        <button
+        <Button
           type="button"
-          className="button secondary-button"
+          variant="secondary"
+          className="button secondary-button h-auto px-3 py-2.25 text-[11px]"
           onClick={() => setRetry((value) => value + 1)}
         >
           <RotateCcw size={14} />
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
@@ -682,7 +686,11 @@ export function SignalRow({
   onClick: () => void;
 }) {
   return (
-    <button className="signal-row" onClick={onClick}>
+    <Button
+      variant="ghost"
+      className="signal-row h-auto justify-start whitespace-normal rounded-none border-0 px-0 py-3 text-left text-slate-100"
+      onClick={onClick}
+    >
       <div className={cx("signal-icon", signal.direction.toLowerCase())}>
         {signal.direction === "BUY" ? (
           <TrendingUp size={16} />
@@ -711,7 +719,7 @@ export function SignalRow({
         <span>RSI (14)</span>
       </div>
       <ChevronRight size={15} className="signal-chevron" />
-    </button>
+    </Button>
   );
 }
 
@@ -763,20 +771,18 @@ export function PositionsTable({
               {(onClose || onJournal) && (
                 <td>
                   {onJournal && (
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        const journal = window.prompt("Journal note", p.journal);
-                        if (journal !== null) onJournal(p.id, journal);
-                      }}
-                    >
-                      {p.journal ? "Edit note" : "Add note"}
-                    </button>
+                    <Dialog>
+                      <JournalDialog
+                        tradeId={p.id}
+                        currentNote={p.journal}
+                        onSave={(journal) => onJournal(p.id, journal)}
+                      />
+                    </Dialog>
                   )}
                   {onClose && p.status === "OPEN" && (
-                    <button className="text-button red" onClick={() => onClose(p.id)}>
+                    <Button variant="ghost" size="sm" className="text-button red h-auto p-0 text-[10px]" onClick={() => onClose(p.id)}>
                       Close
-                    </button>
+                    </Button>
                   )}
                 </td>
               )}
@@ -785,5 +791,56 @@ export function PositionsTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function JournalDialog({
+  tradeId,
+  currentNote,
+  onSave,
+}: {
+  tradeId: string;
+  currentNote: string;
+  onSave: (note: string) => void;
+}) {
+  const [note, setNote] = useState(currentNote);
+  useEffect(() => setNote(currentNote), [currentNote]);
+  return (
+    <>
+      <DialogTrigger
+        className="text-button inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[10px] text-cyan-300 hover:text-cyan-100"
+      >
+        {currentNote ? "Edit note" : "Add note"}
+      </DialogTrigger>
+      <DialogContent className="max-w-115">
+        <DialogTitle>{currentNote ? "Edit journal note" : "Add journal note"}</DialogTitle>
+        <DialogDescription>
+          Keep a private note with this simulated trade.
+        </DialogDescription>
+        <label className="mt-4 block text-sm font-medium text-slate-200" htmlFor={`journal-${tradeId}`}>
+          Journal note
+        </label>
+        <Textarea
+          id={`journal-${tradeId}`}
+          className="mt-2"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="What did you observe?"
+          rows={5}
+          maxLength={2000}
+        />
+        <DialogFooter>
+          <DialogClose className="inline-flex h-10 items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-800">
+            Cancel
+          </DialogClose>
+          <DialogClose
+            className="inline-flex h-10 items-center justify-center rounded-md bg-cyan-300 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-cyan-200"
+            onClick={() => onSave(note)}
+          >
+            Save note
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </>
   );
 }

@@ -3,6 +3,8 @@
 import { Activity, ChevronRight, Clock3, Database, Filter, Search, ShieldCheck, TrendingDown } from "lucide-react";
 import { MetricCard, PanelTitle, cx } from "./shared";
 import type { Signal } from "@/lib/trademind-types";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export function SignalsPage({
   signals,
@@ -58,13 +60,14 @@ export function SignalsPage({
       <section className="panel">
         <PanelTitle
           title="Signal candidates"
-          subtitle="Rule-based technical evidence from stored hourly candles; no model probabilities"
+          subtitle="Rule-based candidates with an external OpenAI review of stored hourly-candle evidence; scores are not probabilities"
         />
         <div className="filters-row">
           <div className="search-field">
             <Search size={15} />
-            <input
+            <Input
               id="global-search"
+              className="h-[34px] border-0 bg-transparent px-0 py-0 text-[10px] shadow-none"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search pair or market regime"
@@ -72,30 +75,35 @@ export function SignalsPage({
           </div>
           <div className="filter-pills">
             {["ALL", "BUY", "SELL", "WAIT"].map((v) => (
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 key={v}
-                className={filter === v ? "selected" : ""}
+                className={`h-auto rounded-sm px-[9px] py-[6px] text-[9px] ${filter === v ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                aria-pressed={filter === v}
                 onClick={() => setFilter(v)}
               >
                 {v}
-              </button>
+              </Button>
             ))}
           </div>
-          <button
-            className="button secondary-button"
+          <Button
+            variant="secondary"
+            className="button secondary-button h-auto px-[12px] py-[9px] text-[11px]"
             onClick={() => {
               setSearch("");
               setFilter("ALL");
             }}
           >
             <Filter size={14} /> Reset
-          </button>
+          </Button>
         </div>
         <div className="signal-cards">
           {signals.map((s) => (
-            <button
+            <Button
+              variant="ghost"
+              className="signal-card h-auto w-full flex-col items-stretch whitespace-normal border border-slate-800 bg-gradient-to-br from-slate-900/90 to-slate-950/90 p-[14px] text-left hover:border-slate-600 hover:bg-slate-900/90"
               key={s.pair}
-              className="signal-card"
               onClick={() => onSelect(s)}
             >
               <div className="signal-card-top">
@@ -129,7 +137,7 @@ export function SignalsPage({
               </div>
               <div className="ai-explanation" style={{ margin: "12px 0" }}>
                 <div className="ai-explanation-title">
-                  <ShieldCheck size={14} /> AI REVIEW
+                  <ShieldCheck size={14} /> {s.aiAnalysis?.source === "openai" ? "OPENAI MODEL REVIEW" : "RULE-BASED REVIEW"}
                 </div>
                 <p>{s.aiAnalysis?.summary ?? "No AI verdict is available yet."}</p>
                 <small className="muted tiny">{s.aiAnalysis?.verdict ?? "Monitor"} · {s.aiAnalysis?.suggestedAction ?? "Monitor"}</small>
@@ -144,7 +152,7 @@ export function SignalsPage({
               <div className="signal-card-footer">
                 Review signal <ChevronRight size={14} />
               </div>
-            </button>
+            </Button>
           ))}
         </div>
         {loading && <div className="empty-state"><Activity size={24} /><strong>Loading stored candle data</strong><span>Calculating technical indicators.</span></div>}
