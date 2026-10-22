@@ -3,9 +3,6 @@ name: Refresh market data
 on:
   # The job currently ingests 1-hour candles, so run shortly after each hour.
   schedule:
-<<<<<<< HEAD
-    - cron: "13 * * * *"
-=======
     # Refresh fast candles every 15 minutes.
     - cron: "*/15 * * * *"
     # Refresh completed hourly candles and advance the forward test 7 minutes after each hour.
@@ -14,7 +11,6 @@ on:
     - cron: "17 */4 * * *"
     # Refresh daily candles 27 minutes after midnight UTC.
     - cron: "27 0 * * *"
->>>>>>> 27af12d (Optimize market data refresh scheduling)
   workflow_dispatch:
 
 permissions:
