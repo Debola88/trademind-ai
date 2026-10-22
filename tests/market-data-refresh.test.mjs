@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  getTimeframesForSchedule,
   isForexMarketOpen,
   loadProjectEnv,
   refreshMarketData,
@@ -43,6 +44,15 @@ test("isForexMarketOpen enforces Sunday reopening grace period and weekly bounda
   // Saturday:
   // Saturday 12:00 EDT = 16:00 UTC (closed)
   assert.equal(isForexMarketOpen(new Date("2026-10-24T16:00:00Z")), false);
+});
+
+test("schedule selects the timeframe cadence without excess provider calls", () => {
+  assert.deepEqual(getTimeframesForSchedule("*/15 * * * *"), ["15min"]);
+  assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
+  assert.deepEqual(getTimeframesForSchedule("17 */4 * * *"), ["4h"]);
+  assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
+  assert.deepEqual(getTimeframesForSchedule(""), ["15min", "1h", "4h", "1day"]);
+  assert.throws(() => getTimeframesForSchedule("*/5 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
 });
 
 test("loadProjectEnv loads .env.local with precedence over .env and preserves existing env", async () => {
@@ -84,6 +94,50 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
   }
 });
 
+
+test("quarter-hour scheduled refresh only ingests 15-minute candles and does not run hourly sync", async () => {
+  const originalFetch = globalThis.fetch;
+  const ingestionCalls = [];
+  let autoSyncCalled = false;
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      const body = JSON.parse(init.body);
+      ingestionCalls.push(body);
+      return new Response(JSON.stringify({ candlesStored: 10, oldCandlesDeleted: 0, retentionLimit: 3000 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/market") {
+      return new Response(JSON.stringify({
+        latestCandleAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname === "/api/paper-trades/auto") {
+      autoSyncCalled = true;
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error(`Unexpected test request: ${url.toString()}`);
+  };
+
+  try {
+    await refreshMarketData({
+      apiUrl: "https://trademind-test.example",
+      secret: "test-secret",
+      requestDelayMs: 0,
+      symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+      schedule: "*/15 * * * *",
+      now: new Date("2026-10-22T14:15:00.000Z"),
+    });
+    assert.equal(ingestionCalls.length, 4);
+    assert.ok(ingestionCalls.every((call) => call.timeframe === "15min"));
+    assert.equal(autoSyncCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("refresh updates every chart timeframe and then synchronizes the forward test", async () => {
   const originalFetch = globalThis.fetch;
@@ -136,6 +190,7 @@ test("refresh updates every chart timeframe and then synchronizes the forward te
       secret: "test-secret",
       requestDelayMs: 0,
       symbols: ["EUR/USD"],
+      now: new Date("2026-10-22T14:05:00.000Z"),
     });
 
     assert.deepEqual(

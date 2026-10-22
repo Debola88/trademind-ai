@@ -3,7 +3,18 @@ name: Refresh market data
 on:
   # The job currently ingests 1-hour candles, so run shortly after each hour.
   schedule:
+<<<<<<< HEAD
     - cron: "13 * * * *"
+=======
+    # Refresh fast candles every 15 minutes.
+    - cron: "*/15 * * * *"
+    # Refresh completed hourly candles and advance the forward test 7 minutes after each hour.
+    - cron: "7 * * * *"
+    # Refresh 4-hour candles 17 minutes after every 4-hour boundary (UTC).
+    - cron: "17 */4 * * *"
+    # Refresh daily candles 27 minutes after midnight UTC.
+    - cron: "27 0 * * *"
+>>>>>>> 27af12d (Optimize market data refresh scheduling)
   workflow_dispatch:
 
 permissions:
@@ -20,6 +31,8 @@ jobs:
     env:
       MARKET_DATA_API_URL: ${{ vars.MARKET_DATA_API_URL }}
       MARKET_DATA_INGEST_SECRET: ${{ secrets.MARKET_DATA_INGEST_SECRET }}
+      MARKET_DATA_SCHEDULE: ${{ github.event.schedule || '' }}
+      MARKET_DATA_FORCE_REFRESH: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,9 +45,13 @@ jobs:
             echo "Configure the MARKET_DATA_API_URL repository variable and MARKET_DATA_INGEST_SECRET repository secret."
             exit 1
           fi
-          if [[ "$MARKET_DATA_API_URL" != https://* ]]; then
+          if [[ "$MARKET_DATA_API_URL" != https\://\* ]]; then
             echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
             exit 1
           fi
+<<<<<<< HEAD
       - name: Refresh candles and verify freshness
+=======
+      - name: Refresh scheduled candle timeframe and verify freshness
+>>>>>>> 27af12d (Optimize market data refresh scheduling)
         run: node scripts/refresh-market-data.mjs

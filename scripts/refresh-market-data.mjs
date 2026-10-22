@@ -50,20 +50,46 @@ export function isForexMarketOpen(date) {
   );
 }
 
+const allTimeframes = ["15min", "1h", "4h", "1day"];
+
+// Workflow cron strings are intentionally staggered so each scheduled run
+// makes only four Twelve Data requests, rather than all 16 every 15 minutes.
+const timeframeBySchedule = {
+  "*/15 * * * *": ["15min"],
+  "7 * * * *": ["1h"],
+  "17 */4 * * *": ["4h"],
+  "27 0 * * *": ["1day"],
+};
+
+export function getTimeframesForSchedule(schedule = "") {
+  if (!schedule) return [...allTimeframes]; // Manual workflow dispatch.
+  const selected = timeframeBySchedule[schedule];
+  if (!selected) {
+    throw new Error(`Unrecognized MARKET_DATA_SCHEDULE: ${schedule}`);
+  }
+  return [...selected];
+}
+
 export async function refreshMarketData({
   apiUrl = process.env.MARKET_DATA_API_URL ?? "http://localhost:3000",
   maxAgeHours = Number(process.env.MARKET_DATA_MAX_CANDLE_AGE_HOURS ?? "3"),
   requestDelayMs = Number(process.env.MARKET_DATA_REFRESH_REQUEST_DELAY_MS ?? "8000"),
   secret = process.env.MARKET_DATA_INGEST_SECRET,
   symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+  schedule = process.env.MARKET_DATA_SCHEDULE ?? "",
+  forceRefresh = process.env.MARKET_DATA_FORCE_REFRESH === "true",
+  now = new Date(),
 } = {}) {
   const apiBaseUrl = apiUrl.replace(/\/+$/, "");
-  const timeframes = [
+  const allTimeframeConfigs = [
     { timeframe: "15min", maxAgeHours: 2 },
     { timeframe: "1h", maxAgeHours },
     { timeframe: "4h", maxAgeHours: 10 },
     { timeframe: "1day", maxAgeHours: 40 },
   ];
+  const selectedTimeframes = getTimeframesForSchedule(schedule).map((timeframe) =>
+    allTimeframeConfigs.find((item) => item.timeframe === timeframe),
+  );
 
   if (!secret) {
     throw new Error(
@@ -78,77 +104,93 @@ export async function refreshMarketData({
       "MARKET_DATA_REFRESH_REQUEST_DELAY_MS must be a non-negative integer.",
     );
   }
-  if (timeframes.some((item) => !Number.isFinite(item.maxAgeHours) || item.maxAgeHours <= 0)) {
+  if (selectedTimeframes.some((item) => !item || !Number.isFinite(item.maxAgeHours) || item.maxAgeHours <= 0)) {
     throw new Error("Every market timeframe must have a positive freshness threshold.");
   }
 
   const failures = [];
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let ingestionRequests = 0;
-  const checkedAt = new Date();
+  const checkedAt = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(checkedAt.getTime())) {
+    throw new Error("The refresh timestamp is invalid.");
+  }
   const marketOpen = isForexMarketOpen(checkedAt);
+  const shouldIngest = marketOpen || forceRefresh;
 
-  // Refresh every chart timeframe. The delay keeps bursts below a typical
-  // provider's per-minute request limit; this runs hourly in GitHub Actions.
-  for (const symbol of symbols) {
-    for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of timeframes) {
-      if (ingestionRequests > 0 && requestDelayMs > 0) {
-        await sleep(requestDelayMs);
-      }
-      ingestionRequests += 1;
+  console.log(
+    `Market refresh schedule: ${schedule || "manual (all timeframes)"}. ` +
+      `Selected timeframes: ${selectedTimeframes.map((item) => item.timeframe).join(", ")}.`,
+  );
 
-      try {
-        const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${secret}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            symbol,
-            timeframe,
-            mode: "refresh",
-            count: 10,
-          }),
-          signal: AbortSignal.timeout(60_000),
-        });
-        const ingestResult = await ingestResponse.json();
-        if (!ingestResponse.ok) {
-          throw new Error(
-            ingestResult.error ?? `Ingestion returned HTTP ${ingestResponse.status}.`,
+  if (!shouldIngest) {
+    console.log("Forex market is closed; skipping Twelve Data ingestion to save API credits.");
+  } else {
+    // Scheduled runs are staggered: 15min candles every 15 minutes, 1h candles
+    // hourly, 4h candles every four hours, and daily candles once per day.
+    for (const symbol of symbols) {
+      for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of selectedTimeframes) {
+        if (ingestionRequests > 0 && requestDelayMs > 0) {
+          await sleep(requestDelayMs);
+        }
+        ingestionRequests += 1;
+
+        try {
+          const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${secret}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              symbol,
+              timeframe,
+              mode: "refresh",
+              count: 10,
+            }),
+            signal: AbortSignal.timeout(45_000),
+          });
+          const ingestResult = await ingestResponse.json().catch(() => ({}));
+          if (!ingestResponse.ok) {
+            throw new Error(
+              ingestResult.error ?? `Ingestion returned HTTP ${ingestResponse.status}.`,
+            );
+          }
+
+          const params = new URLSearchParams({ symbol, timeframe });
+          const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
+            cache: "no-store",
+            signal: AbortSignal.timeout(20_000),
+          });
+          const marketResult = await marketResponse.json().catch(() => ({}));
+          if (!marketResponse.ok || typeof marketResult.latestCandleAt !== "string") {
+            throw new Error(
+              marketResult.error ?? "Latest stored candle timestamp is unavailable.",
+            );
+          }
+
+          const latestTime = Date.parse(marketResult.latestCandleAt);
+          if (!Number.isFinite(latestTime)) {
+            throw new Error("Latest stored candle timestamp is invalid.");
+          }
+          const ageHours = (Date.now() - latestTime) / 3_600_000;
+          if (marketOpen && ageHours > timeframeMaxAgeHours) {
+            throw new Error(
+              `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
+            );
+          }
+
+          console.log(
+            `${symbol} ${timeframe}: refreshed ${ingestResult.candlesStored ?? 0} candle(s); ` +
+              `deleted ${ingestResult.oldCandlesDeleted ?? 0} old candle(s); ` +
+              `retained at most ${ingestResult.retentionLimit ?? "configured"}; ` +
+              `latest candle ${marketResult.latestCandleAt} (${ageHours.toFixed(1)} hours old).`,
           );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          failures.push(`${symbol} ${timeframe}: ${message}`);
+          console.error(`${symbol} ${timeframe}: refresh/freshness check failed: ${message}`);
         }
-
-        const params = new URLSearchParams({ symbol, timeframe });
-        const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(30_000),
-        });
-        const marketResult = await marketResponse.json();
-        if (!marketResponse.ok || typeof marketResult.latestCandleAt !== "string") {
-          throw new Error(
-            marketResult.error ?? "Latest stored candle timestamp is unavailable.",
-          );
-        }
-
-        const latestTime = Date.parse(marketResult.latestCandleAt);
-        if (!Number.isFinite(latestTime)) {
-          throw new Error("Latest stored candle timestamp is invalid.");
-        }
-        const ageHours = (Date.now() - latestTime) / 3_600_000;
-        if (marketOpen && ageHours > timeframeMaxAgeHours) {
-          throw new Error(
-            `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
-          );
-        }
-
-        console.log(
-          `${symbol} ${timeframe}: refreshed ${ingestResult.candlesStored ?? 0} candle(s); deleted ${ingestResult.oldCandlesDeleted ?? 0} old candle(s); retained at most ${ingestResult.retentionLimit ?? "configured"}; latest candle ${marketResult.latestCandleAt} (${ageHours.toFixed(1)} hours old).`,
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        failures.push(`${symbol} ${timeframe}: ${message}`);
-        console.error(`${symbol} ${timeframe}: refresh/freshness check failed: ${message}`);
       }
     }
   }
@@ -156,34 +198,39 @@ export async function refreshMarketData({
   // Automate the forward test after trying all market-data refreshes. A failure
   // in an optional chart timeframe should not skip the hourly paper-trade sync.
   let autoSyncError = null;
-  try {
-    const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${secret}`,
-        "content-type": "application/json",
-      },
-      signal: AbortSignal.timeout(60_000),
-    });
-    const autoResult = await autoResponse.json().catch(() => ({}));
-    if (!autoResponse.ok) {
-      throw new Error(
-        `Forward test sync failed with HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
+  const shouldSyncForwardTest = !schedule || schedule === "7 * * * *";
+  if (shouldSyncForwardTest && (marketOpen || forceRefresh)) {
+    try {
+      const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${secret}`,
+          "content-type": "application/json",
+        },
+        signal: AbortSignal.timeout(60_000),
+      });
+      const autoResult = await autoResponse.json().catch(() => ({}));
+      if (!autoResponse.ok) {
+        throw new Error(
+          `Forward test sync failed with HTTP ${autoResponse.status}: ${autoResult.error ?? "Unknown response"}`,
+        );
+      }
+      console.log(
+        `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
       );
+      const notTraded = (autoResult.details ?? []).filter(
+        (detail) =>
+          detail.action === "STALE_DATA" || detail.action === "INSUFFICIENT_DATA",
+      );
+      for (const detail of notTraded) {
+        console.warn(`Forward test skipped ${detail.symbol}: ${detail.action}.`);
+      }
+    } catch (error) {
+      autoSyncError = error instanceof Error ? error.message : String(error);
+      console.error(autoSyncError);
     }
-    console.log(
-      `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
-    );
-    const notTraded = (autoResult.details ?? []).filter(
-      (detail) =>
-        detail.action === "STALE_DATA" || detail.action === "INSUFFICIENT_DATA",
-    );
-    for (const detail of notTraded) {
-      console.warn(`Forward test skipped ${detail.symbol}: ${detail.action}.`);
-    }
-  } catch (error) {
-    autoSyncError = error instanceof Error ? error.message : String(error);
-    console.error(autoSyncError);
+  } else if (shouldSyncForwardTest) {
+    console.log("Forex market is closed; skipping forward-test sync.");
   }
 
   if (failures.length > 0 || autoSyncError) {
