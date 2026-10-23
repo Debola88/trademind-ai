@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   getTimeframesForSchedule,
+  getScheduledDailyApiCallUpperBound,
   isForexMarketOpen,
   loadProjectEnv,
   refreshMarketData,
@@ -50,6 +51,7 @@ test("schedule selects the timeframe cadence without excess provider calls", () 
   assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
   assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
   assert.deepEqual(getTimeframesForSchedule("manual-budgeted"), []);
+  assert.equal(getScheduledDailyApiCallUpperBound(), 100);
   assert.deepEqual(getTimeframesForSchedule(""), []);
   assert.throws(() => getTimeframesForSchedule("*/15 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
   assert.throws(() => getTimeframesForSchedule("17 */4 * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
@@ -96,7 +98,7 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
 });
 
 
-test("manual workflow dispatch skips ingestion to preserve the daily provider-call budget", async () => {
+test("manual workflow dispatch is maintenance-only and skips ingestion", async () => {
   const originalFetch = globalThis.fetch;
 
   globalThis.fetch = async (input) => {
@@ -116,6 +118,21 @@ test("manual workflow dispatch skips ingestion to preserve the daily provider-ca
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("refresh rejects a scheduled call upper bound that exceeds the explicit budget", async () => {
+  await assert.rejects(
+    refreshMarketData({
+      apiUrl: "https://trademind-test.example",
+      secret: "test-secret",
+      requestDelayMs: 0,
+      symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+      schedule: "7 * * * *",
+      dailyApiCallBudget: 99,
+      now: new Date("2026-10-22T14:05:00.000Z"),
+    }),
+    /could make up to 100 provider calls per day, exceeding the daily budget of 99/,
+  );
 });
 
 test("hourly refresh uses four calls for four pairs and synchronizes the forward test", async () => {

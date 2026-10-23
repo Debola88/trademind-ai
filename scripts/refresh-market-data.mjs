@@ -50,12 +50,12 @@ export function isForexMarketOpen(date) {
   );
 }
 
-// Four symbols refreshed hourly plus four daily candles stays within a
-// 100-provider-call daily quota. Faster and 4-hour refreshes are not scheduled.
+const MAX_DAILY_API_CALL_BUDGET = 100;
+
 const timeframeBySchedule = {
-  "7 * * * *": ["1h"],
-  "27 0 * * *": ["1day"],
-  "manual-budgeted": [],
+  "7 * * * *": { timeframes: ["1h"], runsPerDay: 24 },
+  "27 0 * * *": { timeframes: ["1day"], runsPerDay: 1 },
+  "manual-budgeted": { timeframes: [], runsPerDay: 0 },
 };
 
 export function getTimeframesForSchedule(schedule = "") {
@@ -64,12 +64,21 @@ export function getTimeframesForSchedule(schedule = "") {
   if (!selected) {
     throw new Error(`Unrecognized MARKET_DATA_SCHEDULE: ${schedule}`);
   }
-  return [...selected];
+  return [...selected.timeframes];
+}
+
+export function getScheduledDailyApiCallUpperBound(symbolCount = 4) {
+  return Object.values(timeframeBySchedule).reduce(
+    (total, { timeframes, runsPerDay }) =>
+      total + symbolCount * timeframes.length * runsPerDay,
+    0,
+  );
 }
 
 export async function refreshMarketData({
   apiUrl = process.env.MARKET_DATA_API_URL ?? "http://localhost:3000",
   maxAgeHours = Number(process.env.MARKET_DATA_MAX_CANDLE_AGE_HOURS ?? "3"),
+  dailyApiCallBudget = Number(process.env.MARKET_DATA_DAILY_API_CALL_BUDGET ?? "100"),
   requestDelayMs = Number(process.env.MARKET_DATA_REFRESH_REQUEST_DELAY_MS ?? "8000"),
   secret = process.env.MARKET_DATA_INGEST_SECRET,
   symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
@@ -96,6 +105,21 @@ export async function refreshMarketData({
   if (!Number.isFinite(maxAgeHours) || maxAgeHours <= 0) {
     throw new Error("MARKET_DATA_MAX_CANDLE_AGE_HOURS must be a positive number.");
   }
+  if (
+    !Number.isInteger(dailyApiCallBudget) ||
+    dailyApiCallBudget <= 0 ||
+    dailyApiCallBudget > MAX_DAILY_API_CALL_BUDGET
+  ) {
+    throw new Error(
+      `MARKET_DATA_DAILY_API_CALL_BUDGET must be a positive integer no greater than ${MAX_DAILY_API_CALL_BUDGET}.`,
+    );
+  }
+  const scheduledDailyApiCallUpperBound = getScheduledDailyApiCallUpperBound(symbols.length);
+  if (scheduledDailyApiCallUpperBound > dailyApiCallBudget) {
+    throw new Error(
+      `The configured refresh schedule could make up to ${scheduledDailyApiCallUpperBound} provider calls per day, exceeding the daily budget of ${dailyApiCallBudget}.`,
+    );
+  }
   if (!Number.isInteger(requestDelayMs) || requestDelayMs < 0) {
     throw new Error(
       "MARKET_DATA_REFRESH_REQUEST_DELAY_MS must be a non-negative integer.",
@@ -117,8 +141,9 @@ export async function refreshMarketData({
     selectedTimeframes.length > 0 && (marketOpen || forceRefresh);
 
   console.log(
-    `Market refresh schedule: ${schedule || "manual (all timeframes)"}. ` +
-      `Selected timeframes: ${selectedTimeframes.map((item) => item.timeframe).join(", ")}.`,
+    `Market refresh schedule: ${schedule || "manual maintenance"}. ` +
+      `Selected timeframes: ${selectedTimeframes.map((item) => item.timeframe).join(", ") || "none"}. ` +
+      `Scheduled provider-call upper bound: ${scheduledDailyApiCallUpperBound}/${dailyApiCallBudget} per day.`,
   );
 
   if (!shouldIngest) {

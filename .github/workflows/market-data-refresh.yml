@@ -2,9 +2,9 @@ name: Refresh market data
 
 on:
   schedule:
-    # Four symbols once per hour: 96 provider calls in a full 24-hour day.
+    # Four symbols hourly: 96 provider calls in a full day.
     - cron: "7 * * * *"
-    # Four symbols once daily: at most 100 scheduled provider calls per day.
+    # Four daily candles: a maximum of 100 scheduled provider calls per day.
     - cron: "27 0 * * *"
   workflow_dispatch:
 
@@ -24,6 +24,7 @@ jobs:
       MARKET_DATA_INGEST_SECRET: ${{ secrets.MARKET_DATA_INGEST_SECRET }}
       MARKET_DATA_SCHEDULE: ${{ github.event.schedule || 'manual-budgeted' }}
       MARKET_DATA_FORCE_REFRESH: "false"
+      MARKET_DATA_DAILY_API_CALL_BUDGET: "100"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,9 +37,10 @@ jobs:
             echo "Configure the MARKET_DATA_API_URL repository variable and MARKET_DATA_INGEST_SECRET repository secret."
             exit 1
           fi
+
           if [[ "$MARKET_DATA_API_URL" != https://* ]]; then
-          echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
-          exit 1
+            echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
+            exit 1
           fi
       - name: Refresh scheduled candle timeframe and verify freshness
         run: node scripts/refresh-market-data.mjs
