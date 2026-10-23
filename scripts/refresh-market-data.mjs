@@ -50,19 +50,16 @@ export function isForexMarketOpen(date) {
   );
 }
 
-const allTimeframes = ["15min", "1h", "4h", "1day"];
-
-// Workflow cron strings are intentionally staggered so each scheduled run
-// makes only four Twelve Data requests, rather than all 16 every 15 minutes.
+// Four symbols refreshed hourly plus four daily candles stays within a
+// 100-provider-call daily quota. Faster and 4-hour refreshes are not scheduled.
 const timeframeBySchedule = {
-  "*/15 * * * *": ["15min"],
   "7 * * * *": ["1h"],
-  "17 */4 * * *": ["4h"],
   "27 0 * * *": ["1day"],
+  "manual-budgeted": [],
 };
 
 export function getTimeframesForSchedule(schedule = "") {
-  if (!schedule) return [...allTimeframes]; // Manual workflow dispatch.
+  if (!schedule) return [];
   const selected = timeframeBySchedule[schedule];
   if (!selected) {
     throw new Error(`Unrecognized MARKET_DATA_SCHEDULE: ${schedule}`);
@@ -116,7 +113,8 @@ export async function refreshMarketData({
     throw new Error("The refresh timestamp is invalid.");
   }
   const marketOpen = isForexMarketOpen(checkedAt);
-  const shouldIngest = marketOpen || forceRefresh;
+  const shouldIngest =
+    selectedTimeframes.length > 0 && (marketOpen || forceRefresh);
 
   console.log(
     `Market refresh schedule: ${schedule || "manual (all timeframes)"}. ` +
@@ -124,10 +122,13 @@ export async function refreshMarketData({
   );
 
   if (!shouldIngest) {
-    console.log("Forex market is closed; skipping Twelve Data ingestion to save API credits.");
+    console.log(
+      selectedTimeframes.length === 0
+        ? "No timeframe is scheduled for this run; skipping ingestion to preserve the provider-call budget."
+        : "Forex market is closed; skipping Twelve Data ingestion to save API credits.",
+    );
   } else {
-    // Scheduled runs are staggered: 15min candles every 15 minutes, 1h candles
-    // hourly, 4h candles every four hours, and daily candles once per day.
+    // The hourly and daily schedules each make one provider request per symbol.
     for (const symbol of symbols) {
       for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of selectedTimeframes) {
         if (ingestionRequests > 0 && requestDelayMs > 0) {
@@ -198,7 +199,7 @@ export async function refreshMarketData({
   // Automate the forward test after trying all market-data refreshes. A failure
   // in an optional chart timeframe should not skip the hourly paper-trade sync.
   let autoSyncError = null;
-  const shouldSyncForwardTest = !schedule || schedule === "7 * * * *";
+  const shouldSyncForwardTest = schedule === "7 * * * *";
   if (shouldSyncForwardTest && (marketOpen || forceRefresh)) {
     try {
       const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {

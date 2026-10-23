@@ -47,11 +47,12 @@ test("isForexMarketOpen enforces Sunday reopening grace period and weekly bounda
 });
 
 test("schedule selects the timeframe cadence without excess provider calls", () => {
-  assert.deepEqual(getTimeframesForSchedule("*/15 * * * *"), ["15min"]);
   assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
-  assert.deepEqual(getTimeframesForSchedule("17 */4 * * *"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
-  assert.deepEqual(getTimeframesForSchedule(""), ["15min", "1h", "4h", "1day"]);
+  assert.deepEqual(getTimeframesForSchedule("manual-budgeted"), []);
+  assert.deepEqual(getTimeframesForSchedule(""), []);
+  assert.throws(() => getTimeframesForSchedule("*/15 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
+  assert.throws(() => getTimeframesForSchedule("17 */4 * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
   assert.throws(() => getTimeframesForSchedule("*/5 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
 });
 
@@ -95,31 +96,11 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
 });
 
 
-test("quarter-hour scheduled refresh only ingests 15-minute candles and does not run hourly sync", async () => {
+test("manual workflow dispatch skips ingestion to preserve the daily provider-call budget", async () => {
   const originalFetch = globalThis.fetch;
-  const ingestionCalls = [];
-  let autoSyncCalled = false;
 
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(typeof input === "string" ? input : input.url);
-    if (url.pathname === "/api/market/ingest") {
-      const body = JSON.parse(init.body);
-      ingestionCalls.push(body);
-      return new Response(JSON.stringify({ candlesStored: 10, oldCandlesDeleted: 0, retentionLimit: 3000 }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    if (url.pathname === "/api/market") {
-      return new Response(JSON.stringify({
-        latestCandleAt: new Date(Date.now() - 15 * 60_000).toISOString(),
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    }
-    if (url.pathname === "/api/paper-trades/auto") {
-      autoSyncCalled = true;
-      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
-    }
-    throw new Error(`Unexpected test request: ${url.toString()}`);
+  globalThis.fetch = async (input) => {
+    throw new Error(`Manual budgeted run must not make provider requests: ${String(input)}`);
   };
 
   try {
@@ -128,18 +109,16 @@ test("quarter-hour scheduled refresh only ingests 15-minute candles and does not
       secret: "test-secret",
       requestDelayMs: 0,
       symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
-      schedule: "*/15 * * * *",
+      schedule: "manual-budgeted",
+      forceRefresh: true,
       now: new Date("2026-10-22T14:15:00.000Z"),
     });
-    assert.equal(ingestionCalls.length, 4);
-    assert.ok(ingestionCalls.every((call) => call.timeframe === "15min"));
-    assert.equal(autoSyncCalled, false);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("refresh updates every chart timeframe and then synchronizes the forward test", async () => {
+test("hourly refresh uses four calls for four pairs and synchronizes the forward test", async () => {
   const originalFetch = globalThis.fetch;
   const ingestionCalls = [];
   const requestedMarketTimeframes = [];
@@ -189,17 +168,53 @@ test("refresh updates every chart timeframe and then synchronizes the forward te
       apiUrl: "https://trademind-test.example",
       secret: "test-secret",
       requestDelayMs: 0,
-      symbols: ["EUR/USD"],
+      symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+      schedule: "7 * * * *",
       now: new Date("2026-10-22T14:05:00.000Z"),
     });
 
-    assert.deepEqual(
-      ingestionCalls.map((call) => call.timeframe),
-      ["15min", "1h", "4h", "1day"],
-    );
-    assert.deepEqual(requestedMarketTimeframes, ["15min", "1h", "4h", "1day"]);
+    assert.equal(ingestionCalls.length, 4);
+    assert.ok(ingestionCalls.every((call) => call.timeframe === "1h"));
+    assert.equal(requestedMarketTimeframes.length, 4);
+    assert.ok(requestedMarketTimeframes.every((timeframe) => timeframe === "1h"));
     assert.ok(ingestionCalls.every((call) => call.mode === "refresh" && call.count === 10));
     assert.equal(autoSyncCalled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("daily refresh uses one provider call per pair", async () => {
+  const originalFetch = globalThis.fetch;
+  const ingestionCalls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      ingestionCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ candlesStored: 10, oldCandlesDeleted: 0, retentionLimit: 1000 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/market") {
+      return new Response(JSON.stringify({
+        latestCandleAt: new Date(Date.now() - 12 * 3_600_000).toISOString(),
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error(`Unexpected test request: ${url.toString()}`);
+  };
+
+  try {
+    await refreshMarketData({
+      apiUrl: "https://trademind-puce.vercel.app",
+      secret: "test-secret",
+      requestDelayMs: 0,
+      symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+      schedule: "27 0 * * *",
+      now: new Date("2026-10-22T00:30:00.000Z"),
+    });
+    assert.equal(ingestionCalls.length, 4);
+    assert.ok(ingestionCalls.every((call) => call.timeframe === "1day"));
   } finally {
     globalThis.fetch = originalFetch;
   }
