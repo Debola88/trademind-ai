@@ -29,6 +29,7 @@ export type Signal = {
   entry: number;
   stop: number;
   target: number;
+  targetBasis?: string;
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
   pullbackDetected: "Detected" | "Not detected";
   entryConfirmation: "Confirmed" | "Waiting";

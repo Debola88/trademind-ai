@@ -81,6 +81,32 @@ function isSavedStrategy(value: unknown): value is SavedStrategy {
   );
 }
 
+function formatNigeriaTime(timestamp: string) {
+  return new Intl.DateTimeFormat("en-NG", {
+    timeZone: "Africa/Lagos",
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(timestamp));
+}
+
+function getLondonSessionWindowWAT() {
+  const now = new Date();
+  const noonUtc = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12),
+  );
+  const londonHour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(noonUtc),
+  );
+  const londonUtcOffset = londonHour - 12;
+  const startHour = 8 - londonUtcOffset;
+  const formatHour = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+  return `${formatHour(startHour)}–${formatHour(startHour + 4)}`;
+}
+
 function isPositionList(value: unknown): value is Position[] {
   return (
     Array.isArray(value) &&
@@ -407,6 +433,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               generatedAt: new Date().toISOString(),
               accountRiskPercent: 1,
             } as any);
+            if (typeof trendSignal.reason !== "string") {
+              throw new Error(`The trend-pullback strategy returned no explanation for ${pair}.`);
+            }
 
             const indicatorSet = hourly.length > 0 ? calculateTechnicalIndicators(hourly.slice(0, -1)) : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
             const price = hourly.at(-1)?.close ?? daily.at(-1)?.close ?? 0;
@@ -466,6 +495,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               entry: entryValue,
               stop: stopValue,
               target: targetValue,
+              targetBasis: typeof trendSignal.targetBasis === "string"
+                ? trendSignal.targetBasis
+                : undefined,
               dailyTrend,
               pullbackDetected,
               entryConfirmation,
@@ -1267,6 +1299,56 @@ function SignalModal({
           <strong>{signal.price.toFixed(5)} / {signal.atr14.toFixed(5)}</strong>
         </div>
       </div>
+      <div className="modal-facts">
+        <div>
+          <span>Trend / direction analysis</span>
+          <strong>D1 · Daily candles</strong>
+        </div>
+        <div>
+          <span>Entry setup / confirmation</span>
+          <strong>{signal.timeframe} · Intraday candles</strong>
+        </div>
+        <div>
+          <span>Take-profit structure</span>
+          <strong>D1 · Daily swing levels</strong>
+        </div>
+        <div>
+          <span>Latest signal candle · WAT</span>
+          <strong>{formatNigeriaTime(signal.time)}</strong>
+        </div>
+        <div>
+          <span>Suggested entry window · WAT</span>
+          <strong>{getLondonSessionWindowWAT()} · weekdays</strong>
+        </div>
+      </div>
+      <div className="modal-facts">
+        <div>
+          <span>Entry</span>
+          <strong>{formatPrice(signal.pair, signal.entry)}</strong>
+        </div>
+        <div>
+          <span>Stop loss · {(
+            Math.abs(signal.entry - signal.stop) /
+            (signal.pair.endsWith("JPY") ? 0.01 : 0.0001)
+          ).toFixed(1)} pips</span>
+          <strong>{signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.stop)}</strong>
+        </div>
+        <div>
+          <span>Take profit</span>
+          <strong>{signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.target)}</strong>
+        </div>
+        <div>
+          <span>TP basis · reward:risk</span>
+          <strong>
+            {signal.direction === "WAIT"
+              ? "No valid target"
+              : `${signal.targetBasis ?? "Strategy target"} · ${signal.rr}`}
+          </strong>
+        </div>
+      </div>
+      <p className="micro-disclaimer">
+        You do not need to wait for the daily candle to close to take an hourly setup. Review entry confirmation after each completed {signal.timeframe} candle during the suggested session. Daily candles provide trend and TP structure context; the TP is a price level, not a requirement to hold until day-end. Nigeria uses WAT (UTC+1); the London session window shifts with UK daylight saving time. Recheck that the setup is still valid before entry.
+      </p>
       <div className="ai-explanation">
         <div className="ai-explanation-title">
           <BrainCircuit size={14} /> {signal.aiAnalysis?.source === "openai" ? "OPENAI MODEL REVIEW" : "RULE-BASED FALLBACK REVIEW"}

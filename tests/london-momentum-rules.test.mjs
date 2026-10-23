@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluateLondonMomentumRules } from "../src/lib/london-momentum-rules.mjs";
-import { buildTrendPullbackSignal, identifyDailyTrend } from "../src/lib/strategy/trend-pullback.mjs";
+import {
+  buildTrendPullbackSignal,
+  chooseTakeProfit,
+  identifyDailyTrend,
+} from "../src/lib/strategy/trend-pullback.mjs";
 import { runTrendPullbackBacktest } from "../src/lib/backtesting/trend-pullback-backtest.ts";
 
 function longCandles() {
@@ -243,11 +247,84 @@ test("trend-pullback signal emits BUY and SELL plans with valid zones and risk m
   assert.ok(bullishSignal.entryMin != null && bullishSignal.entryMax != null);
   assert.ok(bullishSignal.stopLoss != null && bullishSignal.takeProfit != null);
   assert.ok(bullishSignal.riskReward > 0);
+  const bullishEntry = (bullishSignal.entryMin + bullishSignal.entryMax) / 2;
+  assert.ok(
+    Math.abs(
+      bullishSignal.riskReward -
+        Math.abs(bullishSignal.takeProfit - bullishEntry) /
+          Math.abs(bullishEntry - bullishSignal.stopLoss),
+    ) < 0.01,
+  );
+  assert.match(bullishSignal.targetBasis, /2R fallback|daily swing|3R cap/);
 
   assert.equal(bearishSignal.direction, "SELL");
   assert.ok(bearishSignal.entryMin != null && bearishSignal.entryMax != null);
   assert.ok(bearishSignal.stopLoss != null && bearishSignal.takeProfit != null);
   assert.ok(bearishSignal.riskReward > 0);
+});
+
+test("trend-pullback stops use the recent swing instead of distant intraday extremes", () => {
+  const dailyCandles = makeDailyCandles("bullish", 1.09);
+  const hourlyCandles = makeH1Candles("bullish");
+  const baseline = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles,
+    h1Candles: hourlyCandles,
+  });
+  const withDistantLow = hourlyCandles.map((candle, index) =>
+    index === 6 ? { ...candle, low: candle.low - 0.5 } : candle,
+  );
+  const revised = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles,
+    h1Candles: withDistantLow,
+  });
+
+  assert.equal(baseline.direction, "BUY");
+  assert.equal(revised.direction, "BUY");
+  assert.equal(revised.stopLoss, baseline.stopLoss);
+});
+
+test("take profit uses the nearest confirmed daily swing and leaves a reward buffer", () => {
+  const dailyCandles = Array.from({ length: 10 }, (_, index) => ({
+    time: new Date(Date.UTC(2024, 0, index + 1)).toISOString(),
+    open: 1.1,
+    high: index === 5 ? 1.12 : 1.11,
+    low: 1.09,
+    close: 1.1,
+  }));
+  const plan = chooseTakeProfit({
+    direction: "BUY",
+    entry: 1.1,
+    riskDistance: 0.01,
+    dailyCandles,
+    symbol: "EUR/USD",
+  });
+
+  assert.ok(plan.takeProfit != null);
+  assert.ok(plan.takeProfit < 1.12);
+  assert.ok(plan.takeProfit > 1.1 + 0.01 * 1.5);
+  assert.equal(plan.basis, "Nearest confirmed daily swing · buffered");
+});
+
+test("take profit rejects a setup when nearby daily structure leaves less than 1.5R", () => {
+  const dailyCandles = Array.from({ length: 10 }, (_, index) => ({
+    time: new Date(Date.UTC(2024, 0, index + 1)).toISOString(),
+    open: 1.1,
+    high: index === 5 ? 1.103 : 1.102,
+    low: 1.09,
+    close: 1.1,
+  }));
+  const plan = chooseTakeProfit({
+    direction: "BUY",
+    entry: 1.1,
+    riskDistance: 0.002,
+    dailyCandles,
+    symbol: "EUR/USD",
+  });
+
+  assert.equal(plan.takeProfit, null);
+  assert.match(plan.reason, /less than 1\.5R/);
 });
 
 test("trend-pullback backtest produces a valid trade summary from historical-like data", () => {
