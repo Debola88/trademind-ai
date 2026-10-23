@@ -1,3 +1,13 @@
+import { buildTrendPullbackSignal } from "@/lib/strategy/trend-pullback.mjs";
+
+type Candle = {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
 export type TrendBacktestTrade = {
   symbol: string;
   direction: "BUY" | "SELL";
@@ -5,10 +15,13 @@ export type TrendBacktestTrade = {
   entry: number;
   stopLoss: number;
   takeProfit: number;
+  lots: number;
+  commissionUsd: number;
   result: "Target" | "Stop" | "Open";
   exitTime: string | null;
   exit: number | null;
   pnl: number;
+  unrealizedPnl: number;
   netR: number;
 };
 
@@ -21,228 +34,363 @@ export type TrendBacktestSummary = {
   avgR: number;
   profitFactor: number | null;
   maxDrawdownPct: number;
+  startingBalance: number;
+  endingBalance: number;
+  endingEquity: number;
+  commissionPaidUsd: number;
+  inSampleCandleCount: number;
+  outOfSampleCandleCount: number;
+  startTime: string;
+  endTime: string;
+  outOfSampleStartTime: string;
+  equityCurve: Array<{ time: string; value: number }>;
   trades: TrendBacktestTrade[];
 };
 
-function ema(values: number[], period: number) {
-  if (values.length === 0) return [];
-  const multiplier = 2 / (period + 1);
-  const output: number[] = new Array(values.length).fill(NaN);
-  let average = values.slice(0, Math.min(period, values.length)).reduce((sum, value) => sum + value, 0) / Math.min(period, values.length);
-
-  for (let index = 0; index < values.length; index += 1) {
-    if (index < Math.min(period, values.length) - 1) {
-      continue;
-    }
-    if (index === Math.min(period, values.length) - 1) {
-      output[index] = average;
-      continue;
-    }
-    average = (values[index] - average) * multiplier + average;
-    output[index] = average;
-  }
-
-  return output;
-}
-
-function atr(candles: Array<{ high: number; low: number; close: number }>, period = 14) {
-  const window = candles.slice(-period);
-  if (window.length === 0) return 0;
-
-  let total = 0;
-  for (let index = 0; index < window.length; index += 1) {
-    const candle = window[index];
-    const previousClose = index === 0 ? window[0].close : window[index - 1].close;
-    total += Math.max(
-      candle.high - candle.low,
-      Math.abs(candle.high - previousClose),
-      Math.abs(candle.low - previousClose),
-    );
-  }
-
-  return total / window.length;
-}
-
 function toTimestamp(value: string) {
   const isoTime = value.replace(" ", "T");
-  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime) ? isoTime : `${isoTime}Z`;
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime)
+    ? isoTime
+    : `${isoTime}Z`;
   return Date.parse(normalized);
 }
 
-function resolveTrend(dailyCandles: Array<{ close: number; time: string }>) {
-  if (dailyCandles.length < 200) {
-    return "WAIT";
-  }
+function pipSize(symbol: string) {
+  return symbol.endsWith("JPY") ? 0.01 : 0.0001;
+}
 
-  const dailyClose = dailyCandles.map((candle) => candle.close);
-  const ema50 = ema(dailyClose, 50).at(-1) ?? null;
-  const ema200 = ema(dailyClose, 200).at(-1) ?? null;
-  const currentClose = dailyCandles.at(-1)?.close ?? null;
+function pipValueUsdPerLot(symbol: string, price: number, pip: number) {
+  return symbol.endsWith("JPY") ? (100_000 * pip) / price : 100_000 * pip;
+}
 
-  if (currentClose == null || ema50 == null || ema200 == null) {
-    return "WAIT";
-  }
-  if (currentClose > ema200 && ema50 > ema200) return "BUY";
-  if (currentClose < ema200 && ema50 < ema200) return "SELL";
-  return "WAIT";
+function isValidCandle(candle: Candle) {
+  return (
+    Boolean(candle.time) &&
+    Number.isFinite(toTimestamp(candle.time)) &&
+    [candle.open, candle.high, candle.low, candle.close].every(
+      (price) => Number.isFinite(price) && price > 0,
+    ) &&
+    candle.high >= Math.max(candle.open, candle.close, candle.low) &&
+    candle.low <= Math.min(candle.open, candle.close, candle.high)
+  );
+}
+
+function emptySummary(
+  symbol: string,
+  startingBalance: number,
+  hourlyCandles: Candle[],
+  inSampleCandleCount: number,
+  testStartIndex: number,
+): TrendBacktestSummary {
+  const selectedCandles = hourlyCandles.slice(testStartIndex);
+  return {
+    symbol,
+    totalTrades: 0,
+    closedTrades: 0,
+    winRatePct: 0,
+    totalReturnPct: 0,
+    avgR: 0,
+    profitFactor: null,
+    maxDrawdownPct: 0,
+    startingBalance,
+    endingBalance: startingBalance,
+    endingEquity: startingBalance,
+    commissionPaidUsd: 0,
+    inSampleCandleCount,
+    outOfSampleCandleCount: selectedCandles.length,
+    startTime: selectedCandles[0]?.time ?? "",
+    endTime: selectedCandles.at(-1)?.time ?? "",
+    outOfSampleStartTime: selectedCandles[0]?.time ?? "",
+    equityCurve: selectedCandles.map((candle) => ({
+      time: candle.time,
+      value: startingBalance,
+    })),
+    trades: [],
+  };
 }
 
 export function runTrendPullbackBacktest({
   symbol,
   dailyCandles,
   hourlyCandles,
+  requestedDays,
   startingBalance,
   spreadPips,
   slippagePips,
   commissionPerLotPerSideUsd,
 }: {
   symbol: string;
-  dailyCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
-  hourlyCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
+  dailyCandles: Candle[];
+  hourlyCandles: Candle[];
+  requestedDays: number;
   startingBalance: number;
   spreadPips: number;
   slippagePips: number;
   commissionPerLotPerSideUsd: number;
 }): TrendBacktestSummary {
-  if (!dailyCandles.length || !hourlyCandles.length) {
-    return {
-      symbol,
-      totalTrades: 0,
-      closedTrades: 0,
-      winRatePct: 0,
-      totalReturnPct: 0,
-      avgR: 0,
-      profitFactor: null,
-      maxDrawdownPct: 0,
-      trades: [],
-    };
+  if (
+    !Number.isFinite(requestedDays) ||
+    requestedDays <= 0 ||
+    !Number.isFinite(startingBalance) ||
+    startingBalance <= 0 ||
+    !Number.isFinite(spreadPips) ||
+    spreadPips < 0 ||
+    !Number.isFinite(slippagePips) ||
+    slippagePips < 0 ||
+    !Number.isFinite(commissionPerLotPerSideUsd) ||
+    commissionPerLotPerSideUsd < 0
+  ) {
+    throw new Error("Backtest period, balance, and trading costs must be valid non-negative values.");
+  }
+  if (
+    [...dailyCandles, ...hourlyCandles].some((candle) => !isValidCandle(candle))
+  ) {
+    throw new Error("Historical data contains invalid candle values.");
   }
 
-  const trend = resolveTrend(dailyCandles);
+  const daily = [...dailyCandles].sort(
+    (a, b) => toTimestamp(a.time) - toTimestamp(b.time),
+  );
+  const hourly = [...hourlyCandles].sort(
+    (a, b) => toTimestamp(a.time) - toTimestamp(b.time),
+  );
+  const latestHourly = hourly.at(-1);
+  if (!latestHourly || daily.length < 200 || hourly.length < 21) {
+    return emptySummary(symbol, startingBalance, hourly, 0, 0);
+  }
+
+  const periodStart =
+    toTimestamp(latestHourly.time) +
+    60 * 60 * 1000 -
+    requestedDays * 24 * 60 * 60 * 1000;
+  const testStartIndex = Math.max(
+    0,
+    hourly.findIndex(
+      (candle) => toTimestamp(candle.time) + 60 * 60 * 1000 >= periodStart,
+    ),
+  );
+  const pip = pipSize(symbol);
+  const transactionCostPips = spreadPips + slippagePips * 2;
   const trades: TrendBacktestTrade[] = [];
+  const equityCurve: Array<{ time: string; value: number }> = [];
   let balance = startingBalance;
   let peak = startingBalance;
   let maxDrawdownPct = 0;
+  let activeTrade:
+    | {
+        trade: TrendBacktestTrade;
+        riskAmount: number;
+        riskPips: number;
+        pipValue: number;
+      }
+    | undefined;
 
-  const hourly = [...hourlyCandles].sort((a, b) => toTimestamp(a.time) - toTimestamp(b.time));
-  const recentWindow = hourly.slice(-30);
-  const ema20 = ema(recentWindow.map((candle) => candle.close), 20).at(-1) ?? recentWindow.at(-1)?.close ?? hourly.at(-1)?.close ?? 0;
-  const atrValue = atr(recentWindow, 14);
+  for (let index = testStartIndex; index < hourly.length; index += 1) {
+    const candle = hourly[index];
+    let markToMarketEquity = balance;
 
-  if (trend === "WAIT") {
-    return {
-      symbol,
-      totalTrades: 0,
-      closedTrades: 0,
-      winRatePct: 0,
-      totalReturnPct: 0,
-      avgR: 0,
-      profitFactor: null,
-      maxDrawdownPct: 0,
-      trades: [],
-    };
-  }
+    if (activeTrade) {
+      const { trade, riskAmount, riskPips, pipValue } = activeTrade;
+      const isLong = trade.direction === "BUY";
+      const stopGapped = isLong
+        ? candle.open <= trade.stopLoss
+        : candle.open >= trade.stopLoss;
+      const targetGapped = isLong
+        ? candle.open >= trade.takeProfit
+        : candle.open <= trade.takeProfit;
+      const stopTouched =
+        stopGapped ||
+        (isLong ? candle.low <= trade.stopLoss : candle.high >= trade.stopLoss);
+      const targetTouched =
+        targetGapped ||
+        (isLong ? candle.high >= trade.takeProfit : candle.low <= trade.takeProfit);
+      const result = stopTouched ? "Stop" : targetTouched ? "Target" : "Open";
+      const exit = stopTouched
+        ? stopGapped
+          ? candle.open
+          : trade.stopLoss
+        : targetTouched
+          ? targetGapped
+            ? candle.open
+            : trade.takeProfit
+          : candle.close;
+      const grossPnl =
+        (isLong ? exit - trade.entry : trade.entry - exit) *
+        (pipValue / pip) *
+        trade.lots;
+      const transactionCostUsd =
+        transactionCostPips * pipValue * trade.lots;
+      const pnl =
+        grossPnl - transactionCostUsd - trade.commissionUsd;
+      trade.netR = pnl / riskAmount;
 
-  const direction = trend === "BUY" ? "BUY" : "SELL";
-  const entryCandle = hourly.at(-1);
-  if (!entryCandle) {
-    return {
-      symbol,
-      totalTrades: 0,
-      closedTrades: 0,
-      winRatePct: 0,
-      totalReturnPct: 0,
-      avgR: 0,
-      profitFactor: null,
-      maxDrawdownPct: 0,
-      trades: [],
-    };
-  }
+      if (result !== "Open") {
+        trade.result = result;
+        trade.exit = exit;
+        trade.exitTime = candle.time;
+        trade.pnl = pnl;
+        trade.unrealizedPnl = 0;
+        balance += pnl;
+        activeTrade = undefined;
+      } else {
+        trade.exit = exit;
+        trade.unrealizedPnl = pnl;
+        markToMarketEquity = balance + pnl;
+      }
+    } else if (index > testStartIndex) {
+      const signalIndex = index - 1;
+      const signalCandle = hourly[signalIndex];
+      const signalCloseTime = toTimestamp(signalCandle.time) + 60 * 60 * 1000;
+      const availableDaily = daily.filter(
+        (dailyCandle) =>
+          toTimestamp(dailyCandle.time) + 24 * 60 * 60 * 1000 <=
+          signalCloseTime,
+      );
+      const signal = buildTrendPullbackSignal({
+        symbol,
+        dailyCandles: availableDaily,
+        h1Candles: hourly.slice(Math.max(0, signalIndex - 19), signalIndex + 1),
+        generatedAt: new Date(signalCloseTime).toISOString(),
+      });
 
-  const entry = direction === "BUY" ? entryCandle.close : entryCandle.close;
-  const stopLoss = direction === "BUY"
-    ? Math.min(...recentWindow.map((candle) => candle.low), ema20) - atrValue * 0.75
-    : Math.max(...recentWindow.map((candle) => candle.high), ema20) + atrValue * 0.75;
-  const riskDistance = Math.max(Math.abs(entry - stopLoss), 0.0000001);
-  const takeProfit = direction === "BUY" ? entry + riskDistance * 2 : entry - riskDistance * 2;
+      if (
+        (signal.direction === "BUY" || signal.direction === "SELL") &&
+        signal.stopLoss != null &&
+        signal.takeProfit != null
+      ) {
+        const isLong = signal.direction === "BUY";
+        const entry = candle.open;
+        const validLevels = isLong
+          ? signal.stopLoss < entry && signal.takeProfit > entry
+          : signal.stopLoss > entry && signal.takeProfit < entry;
+        if (validLevels) {
+          const riskDistance = Math.abs(entry - signal.stopLoss);
+          const riskPips = riskDistance / pip;
+          const pipValue = pipValueUsdPerLot(symbol, entry, pip);
+          const riskAmount = balance * 0.01;
+          const lots =
+            riskAmount /
+            (riskPips * pipValue +
+              transactionCostPips * pipValue +
+              commissionPerLotPerSideUsd * 2);
+          const commissionUsd = commissionPerLotPerSideUsd * 2 * lots;
+          const trade: TrendBacktestTrade = {
+            symbol,
+            direction: signal.direction,
+            entryTime: candle.time,
+            entry,
+            stopLoss: signal.stopLoss,
+            takeProfit: signal.takeProfit,
+            lots,
+            commissionUsd,
+            result: "Open",
+            exitTime: null,
+            exit: entry,
+            pnl: 0,
+            unrealizedPnl: 0,
+            netR: 0,
+          };
+          trades.push(trade);
+          activeTrade = { trade, riskAmount, riskPips, pipValue };
 
-  const trade: TrendBacktestTrade = {
-    symbol,
-    direction,
-    entryTime: entryCandle.time,
-    entry,
-    stopLoss,
-    takeProfit,
-    result: "Open",
-    exitTime: null,
-    exit: null,
-    pnl: 0,
-    netR: 0,
-  };
-
-  let exitPrice = entry;
-  let exitResult: "Target" | "Stop" | "Open" = "Open";
-  let exitTime: string | null = null;
-
-  for (const candle of hourly) {
-    const isTargetHit = direction === "BUY"
-      ? candle.high >= takeProfit
-      : candle.low <= takeProfit;
-    const isStopHit = direction === "BUY"
-      ? candle.low <= stopLoss
-      : candle.high >= stopLoss;
-
-    if (isStopHit) {
-      exitPrice = stopLoss;
-      exitResult = "Stop";
-      exitTime = candle.time;
-      break;
+          const isStopHit = isLong
+            ? candle.low <= trade.stopLoss
+            : candle.high >= trade.stopLoss;
+          const isTargetHit = isLong
+            ? candle.high >= trade.takeProfit
+            : candle.low <= trade.takeProfit;
+          if (isStopHit || isTargetHit) {
+            const stopFirst = isStopHit;
+            const exit = stopFirst ? trade.stopLoss : trade.takeProfit;
+            const grossPnl =
+              (isLong ? exit - entry : entry - exit) *
+              (pipValue / pip) *
+              lots;
+            const pnl =
+              grossPnl -
+              transactionCostPips * pipValue * lots -
+              commissionUsd;
+            trade.result = stopFirst ? "Stop" : "Target";
+            trade.exit = exit;
+            trade.exitTime = candle.time;
+            trade.pnl = pnl;
+            trade.netR = pnl / riskAmount;
+            balance += pnl;
+            activeTrade = undefined;
+          } else {
+            const grossPnl =
+              (isLong ? candle.close - entry : entry - candle.close) *
+              (pipValue / pip) *
+              lots;
+            const pnl =
+              grossPnl -
+              transactionCostPips * pipValue * lots -
+              commissionUsd;
+            trade.exit = candle.close;
+            trade.unrealizedPnl = pnl;
+            trade.netR = pnl / riskAmount;
+            markToMarketEquity = balance + pnl;
+          }
+        }
+      }
     }
-    if (isTargetHit) {
-      exitPrice = takeProfit;
-      exitResult = "Target";
-      exitTime = candle.time;
-      break;
-    }
-  }
 
-  if (exitResult !== "Open") {
-    const pnl = direction === "BUY"
-      ? (exitPrice - entry) * 100000
-      : (entry - exitPrice) * 100000;
-    const tradeCost = ((spreadPips + slippagePips * 2) / 10_000) * 100000;
-    const netR = ((pnl - tradeCost) / Math.max(1, riskDistance * 100000)) || 0;
-    const finalPnl = pnl - tradeCost - commissionPerLotPerSideUsd;
-
-    balance += finalPnl;
-    peak = Math.max(peak, balance);
-    maxDrawdownPct = Math.max(maxDrawdownPct, ((peak - balance) / peak) * 100);
-
-    trade.result = exitResult;
-    trade.exit = exitPrice;
-    trade.exitTime = exitTime;
-    trade.pnl = finalPnl;
-    trade.netR = netR;
-    trades.push(trade);
+    peak = Math.max(peak, markToMarketEquity);
+    maxDrawdownPct = Math.max(
+      maxDrawdownPct,
+      peak > 0 ? ((peak - markToMarketEquity) / peak) * 100 : 0,
+    );
+    equityCurve.push({ time: candle.time, value: markToMarketEquity });
   }
 
   const closedTrades = trades.filter((trade) => trade.result !== "Open");
-  const grossProfit = closedTrades.filter((trade) => trade.pnl > 0).reduce((sum, trade) => sum + trade.pnl, 0);
-  const grossLoss = Math.abs(closedTrades.filter((trade) => trade.pnl < 0).reduce((sum, trade) => sum + trade.pnl, 0));
-  const totalReturnPct = ((balance - startingBalance) / startingBalance) * 100;
-  const winRatePct = closedTrades.length === 0 ? 0 : (closedTrades.filter((trade) => trade.pnl > 0).length / closedTrades.length) * 100;
-  const avgR = closedTrades.length === 0 ? 0 : closedTrades.reduce((sum, trade) => sum + trade.netR, 0) / closedTrades.length;
-  const profitFactor = grossLoss === 0 ? (grossProfit > 0 ? null : 0) : grossProfit / grossLoss;
+  const grossProfit = closedTrades
+    .filter((trade) => trade.pnl > 0)
+    .reduce((sum, trade) => sum + trade.pnl, 0);
+  const grossLoss = Math.abs(
+    closedTrades
+      .filter((trade) => trade.pnl < 0)
+      .reduce((sum, trade) => sum + trade.pnl, 0),
+  );
+  const endingEquity =
+    balance +
+    trades
+      .filter((trade) => trade.result === "Open")
+      .reduce((sum, trade) => sum + trade.unrealizedPnl, 0);
+  const selectedCandles = hourly.slice(testStartIndex);
 
   return {
     symbol,
     totalTrades: trades.length,
     closedTrades: closedTrades.length,
-    winRatePct,
-    totalReturnPct,
-    avgR,
-    profitFactor,
+    winRatePct:
+      closedTrades.length === 0
+        ? 0
+        : (closedTrades.filter((trade) => trade.pnl > 0).length /
+            closedTrades.length) *
+          100,
+    totalReturnPct: ((endingEquity - startingBalance) / startingBalance) * 100,
+    avgR:
+      closedTrades.length === 0
+        ? 0
+        : closedTrades.reduce((sum, trade) => sum + trade.netR, 0) /
+          closedTrades.length,
+    profitFactor:
+      grossLoss === 0 ? (grossProfit > 0 ? null : 0) : grossProfit / grossLoss,
     maxDrawdownPct,
+    startingBalance,
+    endingBalance: balance,
+    endingEquity,
+    commissionPaidUsd: trades.reduce(
+      (sum, trade) => sum + trade.commissionUsd,
+      0,
+    ),
+    inSampleCandleCount: testStartIndex,
+    outOfSampleCandleCount: selectedCandles.length,
+    startTime: selectedCandles[0]?.time ?? "",
+    endTime: selectedCandles.at(-1)?.time ?? "",
+    outOfSampleStartTime: selectedCandles[0]?.time ?? "",
+    equityCurve,
     trades,
   };
 }

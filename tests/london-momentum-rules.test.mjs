@@ -353,6 +353,7 @@ test("trend-pullback backtest produces a valid trade summary from historical-lik
     symbol: "EUR/USD",
     dailyCandles,
     hourlyCandles,
+    requestedDays: 7,
     startingBalance: 10000,
     spreadPips: 0.4,
     slippagePips: 0.2,
@@ -363,4 +364,75 @@ test("trend-pullback backtest produces a valid trade summary from historical-lik
   assert.ok(Array.isArray(result.trades));
   assert.equal(typeof result.winRatePct, "number");
   assert.equal(typeof result.totalReturnPct, "number");
+});
+
+test("D1 + H1 backtest walks forward inside the requested window and applies per-lot costs", () => {
+  const dailyCandles = Array.from({ length: 260 }, (_, index) => {
+    const close = 1.1 + index * 0.001;
+    return {
+      time: new Date(Date.UTC(2024, 0, 1 + index)).toISOString(),
+      open: close - 0.0002,
+      high: close + 0.01,
+      low: close - 0.01,
+      close,
+    };
+  });
+  const hourlyCandles = [];
+  let price = 1.32;
+  for (let index = 0; index < 400; index += 1) {
+    const open = price;
+    const change = index % 12 === 9 ? -0.003 : 0.001;
+    const close = open + change;
+    hourlyCandles.push({
+      time: new Date(Date.UTC(2024, 8, 6) + index * 60 * 60 * 1000).toISOString(),
+      open,
+      high: Math.max(open, close) + 0.001,
+      low: Math.min(open, close) - 0.001,
+      close,
+    });
+    price = close;
+  }
+
+  const options = {
+    symbol: "EUR/USD",
+    dailyCandles,
+    hourlyCandles,
+    requestedDays: 5,
+    startingBalance: 10_000,
+    spreadPips: 0.4,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+  };
+  const result = runTrendPullbackBacktest(options);
+  assert.ok(result.totalTrades > 0);
+  assert.equal(result.outOfSampleCandleCount, 120);
+  assert.equal(result.candleCount, undefined);
+  assert.ok(result.trades.every((trade) => {
+    const entryIndex = hourlyCandles.findIndex((candle) => candle.time === trade.entryTime);
+    return (
+      entryIndex > 0 &&
+      Date.parse(trade.entryTime) === Date.parse(hourlyCandles[entryIndex - 1].time) + 60 * 60 * 1000 &&
+      (trade.exitTime === null || Date.parse(trade.exitTime) >= Date.parse(trade.entryTime)) &&
+      trade.lots > 0 &&
+      Math.abs(trade.commissionUsd - 7 * trade.lots) < 1e-8
+    );
+  }));
+  assert.ok(result.commissionPaidUsd > 0);
+  assert.equal(result.equityCurve.at(-1).time, hourlyCandles.at(-1).time);
+
+  const futureDailyChange = {
+    ...dailyCandles.at(-1),
+    time: new Date(Date.UTC(2025, 0, 1)).toISOString(),
+    close: 0.5,
+    high: 0.51,
+    low: 0.49,
+  };
+  const withFutureDailyBar = runTrendPullbackBacktest({
+    ...options,
+    dailyCandles: [...dailyCandles, futureDailyChange],
+  });
+  assert.deepEqual(
+    withFutureDailyBar.trades.map((trade) => [trade.entryTime, trade.direction, trade.entry]),
+    result.trades.map((trade) => [trade.entryTime, trade.direction, trade.entry]),
+  );
 });

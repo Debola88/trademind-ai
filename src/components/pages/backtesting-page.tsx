@@ -196,32 +196,16 @@ export function Backtesting({
       side: trade.direction === "BUY" ? "Long" : "Short",
       entry: trade.entry,
       exit: trade.exit ?? trade.entry,
-      lots: 0.1,
-      commissionUsd: commissionPerLotPerSideUsd * 2 * 0.1,
+      lots: trade.lots,
+      commissionUsd: trade.commissionUsd,
       netR: trade.netR,
       pnl: trade.pnl,
-      unrealizedPnl: 0,
+      unrealizedPnl: trade.unrealizedPnl,
       result: trade.result,
+      exitTime: trade.exitTime,
     }));
 
-    let balance = startingBalance;
-    const equityCurve: Array<{ time: string; value: number }> = [
-      { time: summary.trades[0]?.entryTime ?? new Date().toISOString(), value: startingBalance },
-    ];
-
-    for (const trade of summary.trades) {
-      balance += trade.pnl;
-      equityCurve.push({
-        time: trade.exitTime ?? trade.entryTime,
-        value: balance,
-      });
-    }
-
     const closedTrades = tradeRows.filter((trade) => trade.result !== "Open");
-    const maxDrawdown = tradeRows.reduce((peak, trade) => {
-      const nextBalance = peak + trade.pnl;
-      return Math.max(peak, nextBalance);
-    }, startingBalance);
 
     return {
       source,
@@ -230,16 +214,16 @@ export function Backtesting({
       symbol: summary.symbol,
       interval: "D1 + H1",
       requestedDays,
-      startTime: summary.trades[0]?.entryTime ?? new Date().toISOString(),
-      endTime: summary.trades.at(-1)?.exitTime ?? summary.trades.at(-1)?.entryTime ?? new Date().toISOString(),
-      candleCount: summary.totalTrades,
-      inSampleCandleCount: 0,
-      outOfSampleStartTime: summary.trades[0]?.entryTime ?? new Date().toISOString(),
-      outOfSampleCandleCount: summary.totalTrades,
+      startTime: summary.startTime,
+      endTime: summary.endTime,
+      candleCount: summary.outOfSampleCandleCount,
+      inSampleCandleCount: summary.inSampleCandleCount,
+      outOfSampleStartTime: summary.outOfSampleStartTime,
+      outOfSampleCandleCount: summary.outOfSampleCandleCount,
       startingBalance,
-      endingBalance: balance,
-      endingEquity: balance,
-      commissionPaidUsd: tradeRows.reduce((sum, trade) => sum + trade.commissionUsd, 0),
+      endingBalance: summary.endingBalance,
+      endingEquity: summary.endingEquity,
+      commissionPaidUsd: summary.commissionPaidUsd,
       commissionPerLotPerSideUsd,
       spreadPips,
       slippagePips,
@@ -252,10 +236,10 @@ export function Backtesting({
       avgR: summary.avgR,
       sampleSizeWarning: summary.closedTrades < 30,
       trades: tradeRows,
-      equityCurve,
+      equityCurve: summary.equityCurve,
       holdoutAnalysis: {
         inSample: {
-          candleCount: 0,
+          candleCount: summary.inSampleCandleCount,
           startTime: "",
           endTime: "",
           tradeCount: 0,
@@ -279,18 +263,18 @@ export function Backtesting({
           maxDrawdownPct: summary.maxDrawdownPct,
         },
         holdoutRetentionPct: 100,
-        verdict: summary.closedTrades >= 30 ? "Structured trend-pullback evaluation" : "Limited trade sample",
-        warning: summary.closedTrades < 30 ? "This trend-pullback test has too few closed trades for a statistically reliable conclusion." : undefined,
+        verdict: "Chronological D1 + H1 simulation; no separate training window",
+        warning: summary.closedTrades < 30 ? "This test has too few closed trades for a statistically reliable conclusion." : undefined,
       },
       ruleAblation: [],
       randomBenchmark: {
-        tradeCount: closedTrades.length,
-        winRatePct: summary.winRatePct,
-        totalReturnPct: summary.totalReturnPct,
-        avgR: summary.avgR,
-        profitFactor: summary.profitFactor,
+        tradeCount: 0,
+        winRatePct: 0,
+        totalReturnPct: 0,
+        avgR: 0,
+        profitFactor: null,
         edgeOverRandomR: 0,
-        verdict: summary.avgR > 0 ? "Significant Edge" : "No Edge (Random Noise)",
+        verdict: "Not Evaluated",
       },
     };
   }
@@ -387,6 +371,7 @@ export function Backtesting({
             symbol,
             dailyCandles,
             hourlyCandles,
+            requestedDays: days,
             startingBalance,
             spreadPips,
             slippagePips,
@@ -1097,12 +1082,18 @@ export function Backtesting({
         <section className="panel">
           <PanelTitle
             title="Random-entry benchmark (Edge vs. Luck)"
-            subtitle="Tests pseudo-random trade entries under identical risk, stops, 2:1 profit targets, and execution friction"
+            subtitle={
+              run.randomBenchmark.verdict === "Not Evaluated"
+                ? "A random-entry comparison has not been run for the D1 + H1 engine."
+                : "Compares pseudo-random entries under the same execution friction."
+            }
             action={
               <span
                 className={cx(
                   "status-chip",
-                  run.randomBenchmark.verdict === "Significant Edge"
+                  run.randomBenchmark.verdict === "Not Evaluated"
+                    ? "amber"
+                    : run.randomBenchmark.verdict === "Significant Edge"
                     ? "green"
                     : run.randomBenchmark.verdict === "Marginal Edge"
                       ? "amber"
@@ -1155,16 +1146,22 @@ export function Backtesting({
               <div
                 className={cx(
                   "mono",
-                  run.randomBenchmark.avgR >= 0 ? "green" : "red",
+                  run.randomBenchmark.verdict === "Not Evaluated"
+                    ? "muted"
+                    : run.randomBenchmark.avgR >= 0
+                      ? "green"
+                      : "red",
                 )}
                 style={{ fontSize: 18, fontWeight: 600, marginTop: 4 }}
               >
-                {run.randomBenchmark.avgR >= 0 ? "+" : ""}
-                {run.randomBenchmark.avgR.toFixed(2)}R
+                {run.randomBenchmark.verdict === "Not Evaluated"
+                  ? "Not evaluated"
+                  : `${run.randomBenchmark.avgR >= 0 ? "+" : ""}${run.randomBenchmark.avgR.toFixed(2)}R`}
               </div>
               <small className="tiny muted">
-                Win Rate: {run.randomBenchmark.winRatePct.toFixed(1)}% ·{" "}
-                {run.randomBenchmark.tradeCount} simulated trades
+                {run.randomBenchmark.verdict === "Not Evaluated"
+                  ? "No random baseline was simulated"
+                  : `Win Rate: ${run.randomBenchmark.winRatePct.toFixed(1)}% · ${run.randomBenchmark.tradeCount} simulated trades`}
               </small>
             </div>
 
@@ -1180,15 +1177,22 @@ export function Backtesting({
               <div
                 className={cx(
                   "mono",
-                  run.randomBenchmark.edgeOverRandomR >= 0 ? "green" : "red",
+                  run.randomBenchmark.verdict === "Not Evaluated"
+                    ? "muted"
+                    : run.randomBenchmark.edgeOverRandomR >= 0
+                      ? "green"
+                      : "red",
                 )}
                 style={{ fontSize: 18, fontWeight: 600, marginTop: 4 }}
               >
-                {run.randomBenchmark.edgeOverRandomR >= 0 ? "+" : ""}
-                {run.randomBenchmark.edgeOverRandomR.toFixed(2)}R
+                {run.randomBenchmark.verdict === "Not Evaluated"
+                  ? "Not evaluated"
+                  : `${run.randomBenchmark.edgeOverRandomR >= 0 ? "+" : ""}${run.randomBenchmark.edgeOverRandomR.toFixed(2)}R`}
               </div>
               <small className="tiny muted">
-                Excess return over random entries after friction
+                {run.randomBenchmark.verdict === "Not Evaluated"
+                  ? "No edge claim is made without a valid comparison"
+                  : "Excess return over random entries after friction"}
               </small>
             </div>
           </div>
@@ -1203,10 +1207,10 @@ export function Backtesting({
           >
             <Dices size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
             <p style={{ margin: 0, fontSize: 11, lineHeight: 1.55 }}>
-              <strong>Why compare against random entries?</strong> Spread, slippage, and
-              broker commissions cause random coin-flip trading to have a guaranteed negative
-              expectancy (typically −0.05R to −0.15R). A strategy proves a genuine, tradable edge
-              only if its expectancy exceeds this cost drag by a statistically meaningful margin.
+              <strong>Why compare against random entries?</strong> A matched random-entry
+              baseline can help assess whether a strategy adds value beyond its execution
+              assumptions. It must use comparable entry timing, risk, exits, and costs; this
+              D1 + H1 run does not currently calculate that baseline.
             </p>
           </div>
         </section>

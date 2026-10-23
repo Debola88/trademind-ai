@@ -10,6 +10,7 @@ export type BacktestCandle = {
 
 export type BacktestTrade = {
   time: string;
+  exitTime?: string | null;
   symbol?: string;
   side: "Long" | "Short";
   entry: number;
@@ -64,7 +65,11 @@ export type RandomBenchmarkResult = {
   avgR: number;
   profitFactor: number | null;
   edgeOverRandomR: number;
-  verdict: "Significant Edge" | "Marginal Edge" | "No Edge (Random Noise)";
+  verdict:
+    | "Significant Edge"
+    | "Marginal Edge"
+    | "No Edge (Random Noise)"
+    | "Not Evaluated";
 };
 
 export type PairPerformance = {
@@ -303,7 +308,7 @@ function runSimulation(params: SimulationParams): SimulationOutput {
 
     const side = longSignal ? "Long" : "Short";
     const entryIndex = signalIndex + 1;
-    if (entryIndex >= candles.length) break;
+    if (entryIndex >= endIndex) break;
 
     const entry = candles[entryIndex].open;
     const stopBuffer = pip;
@@ -341,7 +346,7 @@ function runSimulation(params: SimulationParams): SimulationOutput {
     let exit = candles[entryIndex].close;
     let result: BacktestTrade["result"] = "Open";
 
-    for (let i = entryIndex; i < candles.length; i += 1) {
+    for (let i = entryIndex; i < endIndex; i += 1) {
       const candle = candles[i];
       const candleExit = resolveCandleExit(side, candle, stop, target);
       if (candleExit) {
@@ -381,6 +386,8 @@ function runSimulation(params: SimulationParams): SimulationOutput {
       unrealizedPnl,
       result,
     });
+    trades[trades.length - 1].exitTime =
+      result === "Open" ? null : candles[exitIndex].time;
     signalIndex = exitIndex + 1;
   }
 
@@ -404,7 +411,7 @@ function runSimulation(params: SimulationParams): SimulationOutput {
     0,
   );
 
-  const lastCandle = candles[candles.length - 1];
+  const lastCandle = candles[endIndex - 1];
   if (lastCandle && equityCurve[equityCurve.length - 1]?.time !== lastCandle.time) {
     equityCurve.push({
       time: lastCandle.time,
@@ -469,7 +476,7 @@ function performHoldoutAnalysis(params: SimulationParams): HoldoutAnalysis {
     inSampleSim = runSimulation({
       ...params,
       startIndex: warmUpIndex,
-      endIndex: startIndex - 1,
+      endIndex: startIndex,
     });
   } else {
     // If historical prior data is small, use warm-up period as baseline
@@ -643,7 +650,7 @@ function performRandomBenchmark(
 
     const side: "Long" | "Short" = rng() > 0.5 ? "Long" : "Short";
     const entryIndex = i + 1;
-    if (entryIndex >= candles.length) break;
+    if (entryIndex >= endIndex) break;
 
     const entry = candles[entryIndex].open;
     const stopBuffer = pip;
@@ -680,7 +687,7 @@ function performRandomBenchmark(
     let exit = candles[entryIndex].close;
     let result: BacktestTrade["result"] = "Open";
 
-    for (let c = entryIndex; c < candles.length; c += 1) {
+    for (let c = entryIndex; c < endIndex; c += 1) {
       const candle = candles[c];
       const candleExit = resolveCandleExit(side, candle, stop, target);
       if (candleExit) {
@@ -711,6 +718,8 @@ function performRandomBenchmark(
       unrealizedPnl: 0,
       result,
     });
+    trades[trades.length - 1].exitTime =
+      result === "Open" ? null : candles[exitIndex].time;
 
     i = exitIndex + 1;
   }
@@ -832,7 +841,7 @@ export function runLondonMomentumPullback(
   const simParams: SimulationParams = {
     candles,
     startIndex: testStartIndex,
-    endIndex: candles.length - 1,
+    endIndex: candles.length,
     fastEma,
     slowEma,
     enabledRules: Array.from(
@@ -955,27 +964,54 @@ export function runPortfolioBacktest(
     }
   }
 
-  // Sort trades chronologically across all pairs
-  allTrades.sort((a, b) => timestampMs(a.time) - timestampMs(b.time));
+  allTrades.sort(
+    (a, b) =>
+      timestampMs(a.exitTime ?? a.time) -
+      timestampMs(b.exitTime ?? b.time),
+  );
 
-  // Build combined portfolio equity curve
-  let balance = startingBalance;
+  const allocation = startingBalance / pairSymbols.length;
+  const pairEquities = new Map(
+    pairSymbols.map((sym) => [sym, allocation] as const),
+  );
+  const equityEvents = Object.entries(pairResults).flatMap(([sym, result]) =>
+    result.equityCurve.map((point) => ({
+      symbol: sym,
+      time: point.time,
+      value: point.value,
+    })),
+  );
+  equityEvents.sort((a, b) => timestampMs(a.time) - timestampMs(b.time));
+
+  const equityCurve: Array<{ time: string; value: number }> = [];
   let peak = startingBalance;
   let maxDrawdownPct = 0;
-  const equityCurve: Array<{ time: string; value: number }> = [
-    {
-      time: allTrades[0]?.time ?? new Date().toISOString(),
-      value: startingBalance,
-    },
-  ];
-
-  for (const trade of allTrades) {
-    balance += trade.pnl;
-    peak = Math.max(peak, balance);
-    const dd = ((peak - balance) / peak) * 100;
-    maxDrawdownPct = Math.max(maxDrawdownPct, dd);
-    equityCurve.push({ time: trade.time, value: balance });
+  for (let index = 0; index < equityEvents.length; ) {
+    const time = equityEvents[index].time;
+    while (index < equityEvents.length && equityEvents[index].time === time) {
+      pairEquities.set(equityEvents[index].symbol, equityEvents[index].value);
+      index += 1;
+    }
+    const value = [...pairEquities.values()].reduce(
+      (sum, pairEquity) => sum + pairEquity,
+      0,
+    );
+    equityCurve.push({ time, value });
+    peak = Math.max(peak, value);
+    maxDrawdownPct = Math.max(
+      maxDrawdownPct,
+      peak > 0 ? ((peak - value) / peak) * 100 : 0,
+    );
   }
+
+  const balance = pairSymbols.reduce(
+    (sum, sym) => sum + (pairResults[sym]?.endingBalance ?? allocation),
+    0,
+  );
+  const endingEquity = pairSymbols.reduce(
+    (sum, sym) => sum + (pairResults[sym]?.endingEquity ?? allocation),
+    0,
+  );
 
   const closedTrades = allTrades.filter((t) => t.result !== "Open");
   const closedCount = closedTrades.length;
@@ -991,7 +1027,8 @@ export function runPortfolioBacktest(
     closedCount === 0
       ? 0
       : (closedTrades.filter((t) => t.pnl > 0).length / closedCount) * 100;
-  const totalReturnPct = ((balance - startingBalance) / startingBalance) * 100;
+  const totalReturnPct =
+    ((endingEquity - startingBalance) / startingBalance) * 100;
   const profitFactor =
     grossLoss === 0 ? (grossProfit > 0 ? null : 0) : grossProfit / grossLoss;
   const avgR =
@@ -1026,7 +1063,7 @@ export function runPortfolioBacktest(
     outOfSampleCandleCount: representativeResult?.outOfSampleCandleCount ?? 0,
     startingBalance,
     endingBalance: balance,
-    endingEquity: balance,
+    endingEquity,
     commissionPaidUsd,
     commissionPerLotPerSideUsd,
     spreadPips,
