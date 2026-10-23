@@ -3,8 +3,6 @@ name: Refresh market data
 on:
   # The job currently ingests 1-hour candles, so run shortly after each hour.
   schedule:
-    # Refresh fast candles every 15 minutes.
-    - cron: "*/15 * * * *"
     # Refresh completed hourly candles and advance the forward test 7 minutes after each hour.
     - cron: "7 * * * *"
     # Refresh 4-hour candles 17 minutes after every 4-hour boundary (UTC).
