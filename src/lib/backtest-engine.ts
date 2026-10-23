@@ -39,7 +39,7 @@ export type HoldoutMetrics = {
 export type HoldoutAnalysis = {
   inSample: HoldoutMetrics;
   holdout: HoldoutMetrics;
-  holdoutRetentionPct: number;
+  holdoutRetentionPct: number | null;
   verdict: string;
   warning?: string;
 };
@@ -472,17 +472,20 @@ function performHoldoutAnalysis(params: SimulationParams): HoldoutAnalysis {
   const inSampleCount = startIndex - warmUpIndex;
 
   let inSampleSim: SimulationOutput;
+  let inSampleStartIndex: number;
   if (inSampleCount >= 60) {
+    inSampleStartIndex = warmUpIndex;
     inSampleSim = runSimulation({
       ...params,
-      startIndex: warmUpIndex,
+      startIndex: inSampleStartIndex,
       endIndex: startIndex,
     });
   } else {
     // If historical prior data is small, use warm-up period as baseline
+    inSampleStartIndex = Math.max(0, startIndex - 50);
     inSampleSim = runSimulation({
       ...params,
-      startIndex: Math.max(0, startIndex - 50),
+      startIndex: inSampleStartIndex,
       endIndex: startIndex,
     });
   }
@@ -491,7 +494,7 @@ function performHoldoutAnalysis(params: SimulationParams): HoldoutAnalysis {
   const inSample = calculateHoldoutMetrics(
     inSampleSim,
     candles,
-    warmUpIndex,
+    inSampleStartIndex,
     startIndex,
   );
   const holdout = calculateHoldoutMetrics(
@@ -1108,13 +1111,13 @@ export function runPortfolioBacktest(
     },
     ruleAblation: representativeResult?.ruleAblation ?? [],
     randomBenchmark: representativeResult?.randomBenchmark ?? {
-      tradeCount: closedCount,
-      winRatePct: 33,
-      totalReturnPct: -2.5,
-      avgR: -0.08,
-      profitFactor: 0.7,
-      edgeOverRandomR: avgR - -0.08,
-      verdict: avgR > 0.05 ? "Significant Edge" : "No Edge (Random Noise)",
+      tradeCount: 0,
+      winRatePct: 0,
+      totalReturnPct: 0,
+      avgR: 0,
+      profitFactor: null,
+      edgeOverRandomR: 0,
+      verdict: "Not Evaluated",
     },
     isPortfolio: true,
     pairBreakdown,

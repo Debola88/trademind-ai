@@ -415,6 +415,10 @@ test("backtest periods define distinct 7-, 30-, and 90-day out-of-sample windows
   assert.equal(result.inSampleCandleCount, 2_279);
   assert.equal(result.outOfSampleCandleCount, 721);
   assert.equal(result.candleCount, 721);
+  assert.ok(
+    Date.parse(result.holdoutAnalysis.inSample.endTime) <
+      Date.parse(result.holdoutAnalysis.holdout.startTime),
+  );
   assert.ok(result.trades.length > 0);
   assert.ok(result.commissionPaidUsd > 0);
   assert.ok(result.trades.every((trade) => trade.commissionUsd > 0));
@@ -688,4 +692,9 @@ test("portfolio backtest aggregates trades and equity across all 4 currency pair
   assert.ok(portfolioResult.equityCurve.length >= 2);
   assert.equal(typeof portfolioResult.avgR, "number");
   assert.equal(typeof portfolioResult.totalReturnPct, "number");
+  assert.ok(
+    Math.abs(
+      portfolioResult.equityCurve.at(-1).value - portfolioResult.endingEquity,
+    ) < 1e-8,
+  );
 });

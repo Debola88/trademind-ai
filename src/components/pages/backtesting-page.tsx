@@ -251,9 +251,9 @@ export function Backtesting({
           maxDrawdownPct: 0,
         },
         holdout: {
-          candleCount: 0,
-          startTime: "",
-          endTime: "",
+          candleCount: summary.outOfSampleCandleCount,
+          startTime: summary.startTime,
+          endTime: summary.endTime,
           tradeCount: tradeRows.length,
           closedTradeCount: closedTrades.length,
           winRatePct: summary.winRatePct,
@@ -262,7 +262,7 @@ export function Backtesting({
           profitFactor: summary.profitFactor,
           maxDrawdownPct: summary.maxDrawdownPct,
         },
-        holdoutRetentionPct: 100,
+        holdoutRetentionPct: null,
         verdict: "Chronological D1 + H1 simulation; no separate training window",
         warning: summary.closedTrades < 30 ? "This test has too few closed trades for a statistically reliable conclusion." : undefined,
       },
@@ -789,12 +789,20 @@ export function Backtesting({
         </div>
       </section>
 
-      {/* True Holdout Validation Panel */}
+      {/* Holdout Validation Panel */}
       {run && run.holdoutAnalysis && (
         <section className="panel">
           <PanelTitle
-            title="True holdout validation"
-            subtitle="Formulate rules on older in-sample history, then judge on an untouched holdout window"
+            title={
+              run.interval === "D1 + H1"
+                ? "Selected-window evaluation"
+                : "True holdout validation"
+            }
+            subtitle={
+              run.interval === "D1 + H1"
+                ? "Chronological simulation over the selected period; this is not a separate untouched holdout."
+                : "Formulate rules on older in-sample history, then judge on an untouched holdout window"
+            }
             action={
               <span
                 className={cx(
@@ -809,14 +817,24 @@ export function Backtesting({
               </span>
             }
           />
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-              gap: 14,
-              marginBottom: 14,
-            }}
-          >
+          {run.interval === "D1 + H1" ? (
+            <div className="notice-box" style={{ marginBottom: 14 }}>
+              <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+              <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
+                Earlier candles provide indicator context only. The D1 + H1 engine
+                does not report an in-sample training result or claim that the selected
+                evaluation window is an independently untouched holdout.
+              </p>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                gap: 14,
+                marginBottom: 14,
+              }}
+            >
             {/* In-Sample Card */}
             <div
               style={{
@@ -950,7 +968,8 @@ export function Backtesting({
                 </div>
               </div>
             </div>
-          </div>
+            </div>
+          )}
 
           <div
             className="notice-box"
@@ -962,11 +981,21 @@ export function Backtesting({
           >
             <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
             <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
-              <strong>Scientific Holdout Principle:</strong> Labeling a recent period
-              "out-of-sample" is only mathematically valid if you never adjust rules after
-              inspecting its performance. If you tweak rules to improve test results, that window
-              degrades into in-sample data. A trustworthy edge must survive on true holdout data
-              without further adjustment.
+              {run.interval === "D1 + H1" ? (
+                <>
+                  <strong>Interpretation:</strong> A fixed historical window is useful
+                  for measuring past behavior, but inspecting its results and then changing
+                  strategy rules makes it no longer an untouched test.
+                </>
+              ) : (
+                <>
+                  <strong>Scientific Holdout Principle:</strong> Labeling a recent period
+                  "out-of-sample" is only mathematically valid if you never adjust rules after
+                  inspecting its performance. If you tweak rules to improve test results, that window
+                  degrades into in-sample data. A trustworthy edge must survive on true holdout data
+                  without further adjustment.
+                </>
+              )}
               {run.holdoutAnalysis.warning && (
                 <span style={{ display: "block", marginTop: 4, color: "#f2bf68" }}>
                   <strong>Note:</strong> {run.holdoutAnalysis.warning}

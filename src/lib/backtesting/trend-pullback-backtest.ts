@@ -1,4 +1,4 @@
-import { buildTrendPullbackSignal } from "@/lib/strategy/trend-pullback.mjs";
+import { buildTrendPullbackSignal } from "../strategy/trend-pullback.mjs";
 
 type Candle = {
   time: string;
@@ -166,7 +166,7 @@ export function runTrendPullbackBacktest({
   const testStartIndex = Math.max(
     0,
     hourly.findIndex(
-      (candle) => toTimestamp(candle.time) + 60 * 60 * 1000 >= periodStart,
+      (candle) => toTimestamp(candle.time) + 60 * 60 * 1000 > periodStart,
     ),
   );
   const pip = pipSize(symbol);
@@ -231,6 +231,7 @@ export function runTrendPullbackBacktest({
         trade.pnl = pnl;
         trade.unrealizedPnl = 0;
         balance += pnl;
+        markToMarketEquity = balance;
         activeTrade = undefined;
       } else {
         trade.exit = exit;
@@ -316,6 +317,7 @@ export function runTrendPullbackBacktest({
             trade.pnl = pnl;
             trade.netR = pnl / riskAmount;
             balance += pnl;
+            markToMarketEquity = balance;
             activeTrade = undefined;
           } else {
             const grossPnl =

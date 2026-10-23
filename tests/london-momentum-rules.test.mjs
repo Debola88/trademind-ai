@@ -406,7 +406,6 @@ test("D1 + H1 backtest walks forward inside the requested window and applies per
   const result = runTrendPullbackBacktest(options);
   assert.ok(result.totalTrades > 0);
   assert.equal(result.outOfSampleCandleCount, 120);
-  assert.equal(result.candleCount, undefined);
   assert.ok(result.trades.every((trade) => {
     const entryIndex = hourlyCandles.findIndex((candle) => candle.time === trade.entryTime);
     return (
@@ -423,6 +422,7 @@ test("D1 + H1 backtest walks forward inside the requested window and applies per
   const futureDailyChange = {
     ...dailyCandles.at(-1),
     time: new Date(Date.UTC(2025, 0, 1)).toISOString(),
+    open: 0.5,
     close: 0.5,
     high: 0.51,
     low: 0.49,

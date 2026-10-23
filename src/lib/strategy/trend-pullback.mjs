@@ -187,6 +187,16 @@ export function chooseTakeProfit({
   };
 }
 
+/**
+ * @param {{
+ *   symbol: string,
+ *   dailyCandles: Array<{ time: string, open: number, high: number, low: number, close: number }>,
+ *   h4Candles?: Array<{ time: string, open: number, high: number, low: number, close: number }>,
+ *   h1Candles?: Array<{ time: string, open: number, high: number, low: number, close: number }>,
+ *   generatedAt?: string,
+ *   accountRiskPercent?: number,
+ * }} options
+ */
 export function buildTrendPullbackSignal({
   symbol,
   dailyCandles,
