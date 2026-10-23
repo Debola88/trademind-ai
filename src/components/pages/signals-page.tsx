@@ -36,17 +36,17 @@ export function SignalsPage({
           tone="blue"
         />
         <MetricCard
-          label="Awaiting confirmation"
-          value={String(signals.filter((signal) => signal.direction === "WAIT").length).padStart(2, "0")}
+          label="Waiting for entry"
+          value={String(signals.filter((signal) => signal.entryStatus === "MONITORING" || signal.entryStatus === "UPCOMING").length).padStart(2, "0")}
           icon={Clock3}
-          foot="Rules not fully satisfied"
+          foot="Valid plans monitoring for their entry zones"
           tone="amber"
         />
         <MetricCard
           label="Actionable candidates"
-          value={String(signals.filter((signal) => signal.direction !== "WAIT").length).padStart(2, "0")}
+          value={String(signals.filter((signal) => signal.entryStatus === "READY").length).padStart(2, "0")}
           icon={ShieldCheck}
-          foot="All configured rules pass"
+          foot="Price confirmed inside a live entry zone"
           tone="green"
         />
         <MetricCard
@@ -120,6 +120,24 @@ export function SignalsPage({
                 {s.pair}
                 <span>{s.timeframe}</span>
               </div>
+              {s.entryStatus && (
+                <div className="signal-card-facts">
+                  <span>
+                    {s.entryStatus === "READY"
+                      ? "ENTRY ZONE READY"
+                      : s.entryStatus === "MONITORING"
+                        ? "WAITING FOR ENTRY ZONE"
+                        : s.entryStatus === "EXPIRED"
+                          ? "PLAN EXPIRED"
+                          : s.entryStatus === "MISSED"
+                            ? "ENTRY MISSED"
+                            : s.entryStatus === "INVALIDATED"
+                              ? "SETUP INVALIDATED"
+                              : "PLAN UPCOMING"}
+                  </span>
+                  {s.validUntil && <span>Valid until {new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(s.validUntil))} WAT</span>}
+                </div>
+              )}
               <div className="signal-stage-grid">
                 <div><span>Trend</span><strong>{s.dailyTrend}</strong></div>
                 <div><span>Pullback</span><strong>{s.pullbackDetected}</strong></div>

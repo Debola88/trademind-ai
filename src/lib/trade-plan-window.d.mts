@@ -1,0 +1,34 @@
+export type TradePlanWindowStatus =
+  | "UPCOMING"
+  | "MONITORING"
+  | "READY"
+  | "MISSED"
+  | "INVALIDATED"
+  | "EXPIRED";
+
+export function filterClosedCandles<T extends { time: string }>(
+  candles: T[],
+  durationMs: number,
+  nowMs?: number,
+): T[];
+
+export function evaluateTradePlanWindow(options: {
+  direction: "BUY" | "SELL";
+  entryMin: number;
+  entryMax: number;
+  stopLoss: number;
+  takeProfit: number;
+  validFromMs: number;
+  validUntilMs: number;
+  monitorCandles: Array<{
+    time: string;
+    high: number;
+    low: number;
+    close: number;
+  }>;
+  nowMs?: number;
+}): {
+  latestPrice: number | null;
+  latestObservedAt: string | null;
+  status: TradePlanWindowStatus;
+};

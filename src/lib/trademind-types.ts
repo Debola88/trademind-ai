@@ -30,6 +30,13 @@ export type Signal = {
   stop: number;
   target: number;
   targetBasis?: string;
+  entryMin?: number;
+  entryMax?: number;
+  validFrom?: string;
+  validUntil?: string;
+  entryStatus?: "UPCOMING" | "MONITORING" | "READY" | "MISSED" | "INVALIDATED" | "EXPIRED";
+  monitorPrice?: number;
+  monitorTime?: string;
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
   pullbackDetected: "Detected" | "Not detected";
   entryConfirmation: "Confirmed" | "Waiting";

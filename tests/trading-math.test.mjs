@@ -22,6 +22,164 @@ const { calculateTechnicalIndicators, buildTechnicalSignals } = await import(
 const { analyzeSignalWithAi } = await import(
   pathToFileURL(path.join(builtLib, "lib-ai-signal-analysis.mjs"))
 );
+const {
+  evaluateTradePlanWindow,
+  filterClosedCandles,
+} = await import("../src/lib/trade-plan-window.mjs");
+
+test("hourly plan window filters unfinished candles and activates only within its next-hour window", () => {
+  const now = Date.UTC(2026, 0, 1, 11, 15);
+  const candles = [
+    {
+      time: new Date(Date.UTC(2026, 0, 1, 10)).toISOString(),
+      open: 1.1,
+      high: 1.11,
+      low: 1.09,
+      close: 1.1,
+    },
+    {
+      time: new Date(Date.UTC(2026, 0, 1, 11)).toISOString(),
+      open: 1.1,
+      high: 1.11,
+      low: 1.09,
+      close: 1.1,
+    },
+  ];
+
+  assert.deepEqual(filterClosedCandles(candles, 60 * 60 * 1000, now), [candles[0]]);
+
+  const monitorCandles = [{
+    time: new Date(Date.UTC(2026, 0, 1, 11)).toISOString(),
+    open: 1.1004,
+    high: 1.1009,
+    low: 1.1002,
+    close: 1.1006,
+  }];
+  const plan = evaluateTradePlanWindow({
+    direction: "BUY",
+    entryMin: 1.1,
+    entryMax: 1.101,
+    stopLoss: 1.09,
+    takeProfit: 1.12,
+    validFromMs: Date.UTC(2026, 0, 1, 11),
+    validUntilMs: Date.UTC(2026, 0, 1, 12),
+    monitorCandles,
+    nowMs: now,
+  });
+  assert.equal(plan.status, "READY");
+  assert.equal(plan.latestPrice, 1.1006);
+});
+
+test("hourly plan waits, expires, and invalidates without recommending a late entry", () => {
+  const validFromMs = Date.UTC(2026, 0, 1, 11);
+  const validUntilMs = Date.UTC(2026, 0, 1, 12);
+  const base = {
+    direction: "BUY",
+    entryMin: 1.1,
+    entryMax: 1.101,
+    stopLoss: 1.09,
+    takeProfit: 1.12,
+    validFromMs,
+    validUntilMs,
+  };
+  const waiting = evaluateTradePlanWindow({
+    ...base,
+    monitorCandles: [{
+      time: new Date(validFromMs).toISOString(),
+      open: 1.102,
+      high: 1.103,
+      low: 1.102,
+      close: 1.1025,
+    }],
+    nowMs: validFromMs + 15 * 60 * 1000,
+  });
+  assert.equal(waiting.status, "MONITORING");
+
+  const invalidated = evaluateTradePlanWindow({
+    ...base,
+    monitorCandles: [{
+      time: new Date(validFromMs).toISOString(),
+      open: 1.1,
+      high: 1.102,
+      low: 1.08,
+      close: 1.09,
+    }],
+    nowMs: validFromMs + 15 * 60 * 1000,
+  });
+  assert.equal(invalidated.status, "INVALIDATED");
+
+  const expired = evaluateTradePlanWindow({
+    ...base,
+    monitorCandles: [],
+    nowMs: validUntilMs,
+  });
+  assert.equal(expired.status, "EXPIRED");
+});
+
+test("hourly plan requires a fresh monitor candle and rejects an entry already missed", () => {
+  const validFromMs = Date.UTC(2026, 0, 1, 11);
+  const base = {
+    direction: "BUY",
+    entryMin: 1.1,
+    entryMax: 1.101,
+    stopLoss: 1.09,
+    takeProfit: 1.12,
+    validFromMs,
+    validUntilMs: validFromMs + 60 * 60 * 1000,
+  };
+  const monitorCandle = {
+    time: new Date(validFromMs).toISOString(),
+    open: 1.1,
+    high: 1.102,
+    low: 1.1005,
+    close: 1.102,
+  };
+  const missed = evaluateTradePlanWindow({
+    ...base,
+    monitorCandles: [monitorCandle],
+    nowMs: validFromMs + 15 * 60 * 1000,
+  });
+  assert.equal(missed.status, "MISSED");
+
+  const stale = evaluateTradePlanWindow({
+    ...base,
+    monitorCandles: [monitorCandle],
+    nowMs: validFromMs + 40 * 60 * 1000,
+  });
+  assert.equal(stale.status, "MONITORING");
+});
+
+test("hourly plan stops offering an entry when price leaves the zone", () => {
+  const validFromMs = Date.UTC(2026, 0, 1, 11);
+  const plan = evaluateTradePlanWindow({
+    direction: "BUY",
+    entryMin: 1.1,
+    entryMax: 1.101,
+    stopLoss: 1.09,
+    takeProfit: 1.12,
+    validFromMs,
+    validUntilMs: validFromMs + 60 * 60 * 1000,
+    monitorCandles: [
+      {
+        time: new Date(validFromMs).toISOString(),
+        open: 1.1005,
+        high: 1.1008,
+        low: 1.1002,
+        close: 1.1006,
+      },
+      {
+        time: new Date(validFromMs + 15 * 60 * 1000).toISOString(),
+        open: 1.1006,
+        high: 1.102,
+        low: 1.1004,
+        close: 1.102,
+      },
+    ],
+    nowMs: validFromMs + 30 * 60 * 1000,
+  });
+
+  assert.equal(plan.status, "MISSED");
+});
 
 test("AI review marks weak setups as monitor and strong setups as actionable", () => {
   const strongBuy = analyzeSignalWithAi({
@@ -531,4 +689,3 @@ test("portfolio backtest aggregates trades and equity across all 4 currency pair
   assert.equal(typeof portfolioResult.avgR, "number");
   assert.equal(typeof portfolioResult.totalReturnPct, "number");
 });
-
