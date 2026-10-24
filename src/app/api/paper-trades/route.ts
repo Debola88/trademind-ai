@@ -1,4 +1,3 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   closePaperTrade,
@@ -8,11 +7,10 @@ import {
 } from "@/lib/paper-trade-store";
 import { marketSymbols } from "@/lib/market-data-store";
 import { calculatePaperTradeRiskUsd } from "@/lib/paper-trade-math.mjs";
+import { getAuthenticatedUser, unauthorizedResponse } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const cookieName = "trademind-paper-session";
 
 function paperRiskPolicy() {
   const readSetting = (name: string, fallback: number) => {
@@ -35,63 +33,6 @@ function paperRiskPolicy() {
   };
 }
 
-function sessionSecret() {
-  const secret =
-    process.env.PAPER_SESSION_SECRET ?? process.env.MARKET_DATA_INGEST_SECRET;
-  if (!secret) {
-    throw new Error("PAPER_SESSION_SECRET must be configured on the server.");
-  }
-  return secret;
-}
-
-function signSession(id: string) {
-  return createHmac("sha256", sessionSecret()).update(id).digest("hex");
-}
-
-function validSession(value: string | undefined) {
-  if (!value) return null;
-  const [id, signature, ...extra] = value.split(".");
-  if (
-    extra.length ||
-    !id ||
-    !signature ||
-    !/^[0-9a-f-]{36}$/i.test(id) ||
-    !/^[0-9a-f]{64}$/i.test(signature)
-  ) {
-    return null;
-  }
-  const expected = signSession(id);
-  return timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex"))
-    ? id
-    : null;
-}
-
-function sessionFor(request: NextRequest) {
-  const existing = validSession(request.cookies.get(cookieName)?.value);
-  const id = existing ?? randomUUID();
-  return {
-    id,
-    setCookie: existing === null,
-    value: `${id}.${signSession(id)}`,
-  };
-}
-
-function withSessionCookie(
-  response: NextResponse,
-  session: ReturnType<typeof sessionFor>,
-) {
-  if (session.setCookie) {
-    response.cookies.set(cookieName, session.value, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 365,
-    });
-  }
-  return response;
-}
-
 function serializeTrade(trade: Awaited<ReturnType<typeof listPaperTrades>>[number]) {
   return {
     id: trade.id,
@@ -111,16 +52,24 @@ function serializeTrade(trade: Awaited<ReturnType<typeof listPaperTrades>>[numbe
 }
 
 export async function GET(request: NextRequest) {
+  let user;
   try {
-    const session = sessionFor(request);
-    const trades = await listPaperTrades(session.id);
-    const riskPolicy = paperRiskPolicy();
-    return withSessionCookie(
-      NextResponse.json({ trades: trades.map(serializeTrade), riskPolicy }, {
-        headers: { "Cache-Control": "private, no-store" },
-      }),
-      session,
+    user = await getAuthenticatedUser(request);
+  } catch (error) {
+    console.error("Unable to verify paper-trade request session.", error);
+    return NextResponse.json(
+      { error: "Authentication is temporarily unavailable." },
+      { status: 503 },
     );
+  }
+  if (!user) return unauthorizedResponse();
+
+  try {
+    const trades = await listPaperTrades(user.id);
+    const riskPolicy = paperRiskPolicy();
+    return NextResponse.json({ trades: trades.map(serializeTrade), riskPolicy }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
     console.error("Unable to load paper trades.", error);
     if (error instanceof Error && error.message.startsWith("PAPER_")) {
@@ -134,6 +83,18 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  let user;
+  try {
+    user = await getAuthenticatedUser(request);
+  } catch (error) {
+    console.error("Unable to verify paper-trade request session.", error);
+    return NextResponse.json(
+      { error: "Authentication is temporarily unavailable." },
+      { status: 503 },
+    );
+  }
+  if (!user) return unauthorizedResponse();
+
   try {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object") {
@@ -175,8 +136,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const session = sessionFor(request);
-    await createPaperTrade(session.id, {
+    await createPaperTrade(user.id, {
       symbol,
       side,
       sizeLots: Number(sizeLots),
@@ -184,13 +144,10 @@ export async function POST(request: NextRequest) {
       stop: Number(stop),
       target: Number(target),
     });
-    const trades = await listPaperTrades(session.id);
-    return withSessionCookie(
-      NextResponse.json(
-        { trades: trades.map(serializeTrade), riskPolicy },
-        { status: 201 },
-      ),
-      session,
+    const trades = await listPaperTrades(user.id);
+    return NextResponse.json(
+      { trades: trades.map(serializeTrade), riskPolicy },
+      { status: 201 },
     );
   } catch (error) {
     console.error("Unable to create paper trade.", error);
@@ -207,6 +164,18 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  let user;
+  try {
+    user = await getAuthenticatedUser(request);
+  } catch (error) {
+    console.error("Unable to verify paper-trade request session.", error);
+    return NextResponse.json(
+      { error: "Authentication is temporarily unavailable." },
+      { status: 503 },
+    );
+  }
+  if (!user) return unauthorizedResponse();
+
   try {
     const body: unknown = await request.json();
     if (
@@ -220,24 +189,20 @@ export async function PATCH(request: NextRequest) {
     ) {
       return NextResponse.json({ error: "Invalid paper-trade update." }, { status: 400 });
     }
-    const session = sessionFor(request);
     let updated: boolean;
     if (body.action === "close") {
-      updated = await closePaperTrade(session.id, body.id);
+      updated = await closePaperTrade(user.id, body.id);
     } else {
       if (!("journal" in body) || typeof body.journal !== "string" || body.journal.length > 4000) {
         return NextResponse.json({ error: "Journal notes must be 4,000 characters or fewer." }, { status: 400 });
       }
-      updated = await updatePaperTradeJournal(session.id, body.id, body.journal);
+      updated = await updatePaperTradeJournal(user.id, body.id, body.journal);
     }
     if (!updated) {
       return NextResponse.json({ error: "Paper trade was not found or the requested update is no longer valid." }, { status: 404 });
     }
-    const trades = await listPaperTrades(session.id);
-    return withSessionCookie(
-      NextResponse.json({ trades: trades.map(serializeTrade) }),
-      session,
-    );
+    const trades = await listPaperTrades(user.id);
+    return NextResponse.json({ trades: trades.map(serializeTrade) });
   } catch (error) {
     console.error("Unable to update paper trade.", error);
     return NextResponse.json(

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node scripts/run-tests.mjs",
+    "auth:create-user": "node scripts/create-auth-user.mjs",
     "market-data:backfill": "node scripts/backfill-market-data.mjs",
     "market-data:refresh": "node scripts/refresh-market-data.mjs"
   },

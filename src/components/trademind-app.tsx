@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History } from "lucide-react";
+import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History } from "lucide-react";
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { useLocalStorageState } from "@/lib/use-local-storage-state";
 
@@ -332,7 +332,49 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   const [tradeStop, setTradeStop] = useState("");
   const [tradeTarget, setTradeTarget] = useState("");
   const [notice, setNotice] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  const [accountEmail, setAccountEmail] = useState("");
   const persistenceError = strategyStorageError ?? backtestStorageError;
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        if (response.status === 401) {
+          window.location.assign("/login");
+          return null;
+        }
+        if (!response.ok) {
+          throw new Error("Unable to load the signed-in account.");
+        }
+        return response.json() as Promise<{ user?: { email?: string } }>;
+      })
+      .then((payload) => {
+        if (active && typeof payload?.user?.email === "string") {
+          setAccountEmail(payload.user.email);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Unable to load the signed-in account.", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function signOut() {
+    setSigningOut(true);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) {
+        throw new Error("Sign-out request failed.");
+      }
+      window.location.assign("/login");
+    } catch {
+      setNotice("Unable to sign out right now. Please try again.");
+      setSigningOut(false);
+    }
+  }
 
   useEffect(() => {
     if (!mobileNav) {
@@ -705,7 +747,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     } catch (error) {
       const fallback = analyzeSignalWithAi(request);
       const reason = error instanceof Error ? error.message : "Unknown provider error.";
-      console.error("OpenAI review unavailable; showing local rule-based fallback.", reason);
+      console.warn("OpenAI review unavailable; showing local rule-based fallback.", reason);
       return {
         ...fallback,
         summary: `OpenAI review unavailable (${reason}). Showing a local rule-based assessment instead. ${fallback.summary}`,
@@ -1041,10 +1083,14 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               </div>
             </div>
             <div className="profile-row">
-              <div className="avatar">AV</div>
+              <div className="avatar">
+                {accountEmail ? accountEmail.slice(0, 2).toUpperCase() : "TM"}
+              </div>
               <div className="profile-copy">
-                <strong>Adebola Badejo</strong>
-                <small>Quantitative Trader</small>
+                <strong title={accountEmail || "Signed-in account"}>
+                  {accountEmail || "Signed-in account"}
+                </strong>
+                <small>Workspace member</small>
               </div>
               <Button
                 variant="ghost"
@@ -1054,6 +1100,16 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 onClick={() => go("settings")}
               >
                 <Settings size={16} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-md border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800 hover:text-white"
+                aria-label="Sign out"
+                disabled={signingOut}
+                onClick={signOut}
+              >
+                <LogOut size={16} />
               </Button>
             </div>
           </div>

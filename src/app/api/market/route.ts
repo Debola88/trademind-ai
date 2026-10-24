@@ -6,6 +6,7 @@ import {
   type MarketSymbol,
   type MarketTimeframe,
 } from "@/lib/market-data-store";
+import { getAuthenticatedUser, unauthorizedResponse } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,16 @@ const candlesPerDay: Record<MarketTimeframe, number> = {
 };
 
 export async function GET(request: NextRequest) {
+  try {
+    if (!(await getAuthenticatedUser(request))) return unauthorizedResponse();
+  } catch (error) {
+    console.error("Unable to verify market-data request session.", error);
+    return NextResponse.json(
+      { error: "Authentication is temporarily unavailable." },
+      { status: 503 },
+    );
+  }
+
   const { searchParams } = request.nextUrl;
   const symbol = searchParams.get("symbol") ?? "EUR/USD";
   const requestedTimeframe = searchParams.get("timeframe") ?? "1H";

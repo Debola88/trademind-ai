@@ -1,0 +1,114 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { NextRequest } from "next/server";
+import { authCookieName } from "@/lib/auth-constants";
+import { getPool } from "@/lib/market-data-store";
+
+export { authCookieName };
+
+export type AuthUser = {
+  id: string;
+  email: string;
+};
+
+function tokenHash(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function loginRateLimitKey(email: string, ip: string) {
+  return createHash("sha256")
+    .update(`${email.toLowerCase()}\0${ip}`)
+    .digest("hex");
+}
+
+export function legacyPaperSessionId(value: string | undefined) {
+  if (!value) return null;
+  const secret =
+    process.env.PAPER_SESSION_SECRET ?? process.env.MARKET_DATA_INGEST_SECRET;
+  if (!secret) return null;
+
+  const [id, signature, ...extra] = value.split(".");
+  if (
+    extra.length ||
+    !id ||
+    !signature ||
+    !/^[0-9a-f-]{36}$/i.test(id) ||
+    !/^[0-9a-f]{64}$/i.test(signature)
+  ) {
+    return null;
+  }
+  const expected = createHmac("sha256", secret).update(id).digest();
+  const supplied = Buffer.from(signature, "hex");
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected)
+    ? id
+    : null;
+}
+
+export async function recordLoginAttempt(key: string) {
+  const result = await getPool().query<{ attempts: number }>(
+    `INSERT INTO auth_login_attempts (fingerprint, attempts, window_started_at)
+     VALUES ($1, 1, now())
+     ON CONFLICT (fingerprint) DO UPDATE SET
+       attempts = CASE
+         WHEN auth_login_attempts.window_started_at < now() - interval '15 minutes'
+           THEN 1
+         ELSE auth_login_attempts.attempts + 1
+       END,
+       window_started_at = CASE
+         WHEN auth_login_attempts.window_started_at < now() - interval '15 minutes'
+           THEN now()
+         ELSE auth_login_attempts.window_started_at
+       END
+     RETURNING attempts`,
+    [key],
+  );
+  return Number(result.rows[0]?.attempts ?? 1);
+}
+
+export async function clearLoginAttempts(key: string) {
+  await getPool().query(
+    "DELETE FROM auth_login_attempts WHERE fingerprint = $1",
+    [key],
+  );
+}
+
+export async function createAuthSession(userId: string, remember: boolean) {
+  const token = randomBytes(32).toString("base64url");
+  const maxAgeSeconds = remember ? 30 * 24 * 60 * 60 : 12 * 60 * 60;
+  await getPool().query("DELETE FROM auth_sessions WHERE expires_at < now()");
+  await getPool().query(
+    `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+     VALUES ($1, $2, now() + ($3 * interval '1 second'))`,
+    [tokenHash(token), userId, maxAgeSeconds],
+  );
+  return { token, maxAgeSeconds };
+}
+
+export async function getAuthenticatedUser(
+  request: NextRequest,
+): Promise<AuthUser | null> {
+  const token = request.cookies.get(authCookieName)?.value;
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+
+  const result = await getPool().query<AuthUser>(
+    `SELECT users.id, users.email
+     FROM auth_sessions AS sessions
+     JOIN auth_users AS users ON users.id = sessions.user_id
+     WHERE sessions.token_hash = $1
+       AND sessions.expires_at > now()
+       AND users.is_active = true`,
+    [tokenHash(token)],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function revokeAuthSession(token: string | undefined) {
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return;
+  await getPool().query(
+    "DELETE FROM auth_sessions WHERE token_hash = $1",
+    [tokenHash(token)],
+  );
+}
+
+export function unauthorizedResponse() {
+  return Response.json({ error: "Sign in is required." }, { status: 401 });
+}

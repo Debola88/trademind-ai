@@ -30,6 +30,9 @@ const fakeDatabase = await import(
 const paperTradeStore = await import(
   pathToFileURL(path.join(buildRoot, "lib-paper-trade-store.mjs"))
 );
+const mockAuth = await import(
+  pathToFileURL(path.join(buildRoot, "mock-auth.mjs"))
+);
 
 function request(url, body, { method = "POST", headers = {} } = {}) {
   return new NextRequest(`http://localhost${url}`, {
@@ -99,10 +102,13 @@ test("ingestion API enforces bounded refresh and backfill request limits", async
 });
 
 test("paper-trade API validates risk, persists, reads, journals, and manually closes trades", async () => {
-  process.env.PAPER_SESSION_SECRET = "test-paper-session-secret";
   process.env.MARKET_DATA_INGEST_SECRET = "test-ingestion-secret";
   process.env.PAPER_ACCOUNT_BALANCE_USD = "10000";
   process.env.PAPER_MAX_RISK_PERCENT = "1";
+  mockAuth.setTestAuthenticatedUser({
+    id: "66949a73-08c2-4e6c-b599-e5ef05a82cf7",
+    email: "test@example.com",
+  });
   paperStore.resetPaperTradeStore();
 
   const post = (body) => paperRoute.POST(request("/api/paper-trades", body));
@@ -141,13 +147,9 @@ test("paper-trade API validates risk, persists, reads, journals, and manually cl
   assert.equal(createdPayload.trades.length, 1);
   assert.equal(createdPayload.riskPolicy.maxRiskUsd, 100);
   assert.equal(createdPayload.trades[0].status, "OPEN");
-  const cookie = created.headers.get("set-cookie")?.split(";")[0];
-  assert.ok(cookie);
-
   const loaded = await paperRoute.GET(
     request("/api/paper-trades", undefined, {
       method: "GET",
-      headers: { cookie },
     }),
   );
   assert.equal(loaded.status, 200);
@@ -157,7 +159,7 @@ test("paper-trade API validates risk, persists, reads, journals, and manually cl
     request(
       "/api/paper-trades",
       { id: createdPayload.trades[0].id, action: "journal", journal: "API lifecycle test" },
-      { method: "PATCH", headers: { cookie } },
+      { method: "PATCH" },
     ),
   );
   assert.equal(journal.status, 200);
@@ -167,11 +169,23 @@ test("paper-trade API validates risk, persists, reads, journals, and manually cl
     request(
       "/api/paper-trades",
       { id: createdPayload.trades[0].id, action: "close" },
-      { method: "PATCH", headers: { cookie } },
+      { method: "PATCH" },
     ),
   );
   assert.equal(closed.status, 200);
   assert.equal((await closed.json()).trades[0].status, "CLOSED");
+});
+
+test("paper-trade API rejects requests without an authenticated user", async () => {
+  mockAuth.setTestAuthenticatedUser(null);
+  const response = await paperRoute.GET(
+    request("/api/paper-trades", undefined, { method: "GET" }),
+  );
+  assert.equal(response.status, 401);
+  mockAuth.setTestAuthenticatedUser({
+    id: "66949a73-08c2-4e6c-b599-e5ef05a82cf7",
+    email: "test@example.com",
+  });
 });
 
 test("paper-trade store inserts, manually closes, and candle-settles trades", async () => {

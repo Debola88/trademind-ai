@@ -1,6 +1,7 @@
 import OpenAI from "openai";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import type { AiSignalAnalysis, AiSignalVerdict } from "@/lib/ai-signal-analysis";
+import { getAuthenticatedUser, unauthorizedResponse } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -122,7 +123,17 @@ function parseModelResponse(content: string | null): Omit<AiSignalAnalysis, "sou
   };
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  try {
+    if (!(await getAuthenticatedUser(request))) return unauthorizedResponse();
+  } catch (error) {
+    console.error("Unable to verify signal-analysis request session.", error);
+    return NextResponse.json(
+      { error: "Authentication is temporarily unavailable." },
+      { status: 503 },
+    );
+  }
+
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(

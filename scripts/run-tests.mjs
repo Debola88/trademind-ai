@@ -76,6 +76,10 @@ try {
         .replaceAll(
           '"@/lib/paper-trade-math.mjs"',
           '"./paper-trade-math.mjs"',
+        )
+        .replaceAll(
+          '"@/lib/auth"',
+          '"./mock-auth.mjs"',
         );
     } else if (filename.includes("paper-trade-store")) {
       output = output
@@ -98,6 +102,7 @@ try {
     "mock-market-ingest-store.mjs",
     "mock-paper-trade-store.mjs",
     "mock-database.mjs",
+    "mock-auth.mjs",
   ]) {
     await copyFile(
       filename.startsWith("mock-")
@@ -111,6 +116,7 @@ try {
     "tests/london-momentum-rules.test.mjs",
     "tests/trading-math.test.mjs",
     "tests/api-integration.test.mjs",
+    "tests/auth-password.test.mjs",
     "tests/market-data-refresh.test.mjs",
     "tests/tiingo-market-data.test.mjs",
   ];

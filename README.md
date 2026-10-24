@@ -30,15 +30,20 @@ Set these server-only environment variables:
 `DATABASE_URL`: connection string for a Postgres database. Include the provider's required TLS options for hosted databases.
 `TIINGO_API_KEY`: Tiingo API token used only by the ingestion endpoint. The Tiingo account must include access to the FX prices endpoint and requested resampling intervals.
 `MARKET_DATA_INGEST_SECRET`: a long random bearer token that protects ingestion.
-`PAPER_SESSION_SECRET`: a separate long random secret used to sign paper-trading session cookies. Keep it distinct from `MARKET_DATA_INGEST_SECRET`.
 Optional: `MARKET_DATA_API_URL` for the backfill script (defaults to `http://localhost:3000`).
 Local PostgreSQL with Docker
-Copy `.env.example` to `.env`, provide a rotated Tiingo API token, and replace the secret placeholders with independently generated random values. In particular, use a distinct `PAPER_SESSION_SECRET` and `MARKET_DATA_INGEST_SECRET`. `.env` is ignored by Git. Never paste provider tokens into chat or commit them. Then start the database and app:
+Copy `.env.example` to `.env`, provide a rotated Tiingo API token, and replace the secret placeholders with independently generated random values. `.env` is ignored by Git. Never paste provider tokens into chat or commit them. Then start the database and app:
 ```bash
 docker compose up -d postgres
 npm run dev
 ```
-The local Postgres container listens on `localhost:56000`, applies both SQL files in `database/migrations/` automatically on first startup, and keeps data in a named Docker volume. For an existing database created before the paper-trade migration was added, apply `database/migrations/002_paper_trades.sql` once manually; Compose init scripts do not rerun against an existing volume. The database URL, Tiingo API token, ingestion secret, and paper-session secret are read by the server; restart the Next.js server after changing them. The application can fall back to `MARKET_DATA_INGEST_SECRET` if `PAPER_SESSION_SECRET` is unset, but configuring the distinct session secret avoids coupling cookie validity to ingestion-secret rotation.
+The local Postgres container listens on `localhost:56000`, applies migration files in `database/migrations/` automatically on first startup, and keeps data in a named Docker volume. Init scripts do not rerun against an existing volume; apply the authentication migration once before using login:
+```bash
+docker compose up -d postgres
+docker compose exec -T postgres psql -U trademind -d trademind -f /docker-entrypoint-initdb.d/003_authentication.sql
+```
+The database URL and Tiingo API token are read by the server; restart the Next.js server after changing them.
+Invite-only login uses the same PostgreSQL database. Dashboard pages and user-facing APIs require a valid sign-in session; the scheduled ingestion and forward-test endpoints remain protected by their existing bearer secret. After applying the authentication migration, run `npm run auth:create-user` in an interactive terminal to create an account or reset its password. The email is prompted normally and the password is entered without being echoed. The script reads `DATABASE_URL` from `.env`; for a hosted database, set `DATABASE_URL` to that database's private connection string before running it. There is no public registration or email-based password reset; users must contact the workspace administrator. For Vercel, set `DATABASE_URL` for the app, apply the migration to that database, and provision the account against that same database before signing in. Existing paper trades in the current browser session are attached to the first account that signs in from that browser when the old signed session cookie is still valid.
 After configuration, populate 5,000 candles for each supported pair and timeframe:
 ```bash
 npm run dev
