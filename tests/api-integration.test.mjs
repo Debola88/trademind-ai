@@ -41,7 +41,7 @@ function request(url, body, { method = "POST", headers = {} } = {}) {
 
 test("ingestion API enforces bounded refresh and backfill request limits", async () => {
   process.env.MARKET_DATA_INGEST_SECRET = "test-ingestion-secret";
-  process.env.TWELVE_DATA_API_KEY = "test-provider-key";
+  process.env.TIINGO_API_KEY = "test-provider-key";
   ingestStore.resetIngestionMock();
 
   const post = (body) =>
@@ -312,4 +312,3 @@ test("paper-trades auto forward test endpoint requires authorization and execute
     }
   }
 });
-

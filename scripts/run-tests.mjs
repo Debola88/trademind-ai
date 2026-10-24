@@ -112,6 +112,7 @@ try {
     "tests/trading-math.test.mjs",
     "tests/api-integration.test.mjs",
     "tests/market-data-refresh.test.mjs",
+    "tests/tiingo-market-data.test.mjs",
   ];
   const result = spawnSync(
     process.execPath,

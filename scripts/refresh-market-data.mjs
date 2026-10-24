@@ -150,7 +150,7 @@ export async function refreshMarketData({
     console.log(
       selectedTimeframes.length === 0
         ? "No timeframe is scheduled for this run; skipping ingestion to preserve the provider-call budget."
-        : "Forex market is closed; skipping Twelve Data ingestion to save API credits.",
+        : "Forex market is closed; skipping Tiingo ingestion to save API requests.",
     );
   } else {
     // The hourly and daily schedules each make one provider request per symbol.

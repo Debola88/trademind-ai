@@ -44,9 +44,9 @@ export async function POST(request: NextRequest) {
       { status: 401 },
     );
   }
-  if (!process.env.TWELVE_DATA_API_KEY) {
+  if (!process.env.TIINGO_API_KEY) {
     return NextResponse.json(
-      { error: "TWELVE_DATA_API_KEY is not configured on the server." },
+      { error: "TIINGO_API_KEY is not configured on the server." },
       { status: 503 },
     );
   }

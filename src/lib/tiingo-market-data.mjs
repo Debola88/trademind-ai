@@ -1,0 +1,144 @@
+export const tiingoResampleFrequency = {
+  "15min": "15min",
+  "1h": "1hour",
+  "4h": "4hour",
+  "1day": "1day",
+};
+
+/**
+ * @typedef {{ time: string, open: number, high: number, low: number, close: number }} TiingoCandle
+ * @typedef {"15min" | "1h" | "4h" | "1day"} TiingoTimeframe
+ */
+
+const barsPerWeek = {
+  "15min": 5 * 24 * 4,
+  "1h": 5 * 24,
+  "4h": 5 * 6,
+  "1day": 5,
+};
+
+/**
+ * @param {string} symbol
+ */
+export function toTiingoTicker(symbol) {
+  return symbol.replace("/", "").toUpperCase();
+}
+
+/**
+ * @param {unknown} value
+ * @returns {{ time: string, candle: TiingoCandle | null }}
+ */
+export function parseTiingoCandle(value) {
+  if (!value || typeof value !== "object") {
+    throw new Error("Tiingo returned an invalid candle.");
+  }
+
+  const row = /** @type {Record<string, unknown>} */ (value);
+  const time = row.date;
+  if (typeof time !== "string") {
+    throw new Error("Tiingo returned a candle without a date.");
+  }
+  const timestamp = Date.parse(time);
+  if (!Number.isFinite(timestamp)) {
+    throw new Error(`Tiingo returned an invalid candle time: ${time}.`);
+  }
+
+  const open = Number(row.open);
+  const high = Number(row.high);
+  const low = Number(row.low);
+  const close = Number(row.close);
+  const candle = {
+    time: new Date(timestamp).toISOString(),
+    open,
+    high,
+    low,
+    close,
+  };
+  const valid =
+    [open, high, low, close].every(
+      (price) => Number.isFinite(price) && price > 0,
+    ) &&
+    high >= Math.max(open, close, low) &&
+    low <= Math.min(open, close, high);
+
+  return { time: candle.time, candle: valid ? candle : null };
+}
+
+/**
+ * @param {{
+ *   apiKey: string,
+ *   symbol: string,
+ *   timeframe: TiingoTimeframe,
+ *   count: number,
+ *   now?: Date | string,
+ * }} options
+ * @returns {Promise<{ candles: TiingoCandle[], skippedInvalidCandleTimes: string[] }>}
+ */
+export async function fetchTiingoCandles({
+  apiKey,
+  symbol,
+  timeframe,
+  count,
+  now = new Date(),
+}) {
+  const resampleFreq = tiingoResampleFrequency[timeframe];
+  if (!resampleFreq || !barsPerWeek[timeframe]) {
+    throw new Error(`Tiingo does not support the ${timeframe} timeframe.`);
+  }
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error("The requested Tiingo candle count must be a positive integer.");
+  }
+
+  const endDate = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(endDate.getTime())) {
+    throw new Error("The Tiingo request end time is invalid.");
+  }
+  const calendarDays = Math.ceil((count / barsPerWeek[timeframe]) * 7) + 14;
+  const startDate = new Date(endDate.getTime() - calendarDays * 86_400_000);
+  const url = new URL(
+    `https://api.tiingo.com/tiingo/fx/${toTiingoTicker(symbol)}/prices`,
+  );
+  url.searchParams.set("startDate", startDate.toISOString());
+  url.searchParams.set("endDate", endDate.toISOString());
+  url.searchParams.set("resampleFreq", resampleFreq);
+  url.searchParams.set("format", "json");
+
+  const response = await fetch(url, {
+    headers: { authorization: `Token ${apiKey}` },
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Tiingo could not fetch ${symbol} ${timeframe} candles (HTTP ${response.status}). Verify FX API access, symbol support, and account limits.`,
+    );
+  }
+
+  const payload = await response.json();
+  if (!Array.isArray(payload)) {
+    throw new Error("Tiingo returned an unexpected FX candle response.");
+  }
+
+  const skippedTimes = new Set();
+  const collected = new Map();
+  for (const row of payload) {
+    const parsed = parseTiingoCandle(row);
+    if (parsed.candle) {
+      collected.set(parsed.time, parsed.candle);
+    } else {
+      skippedTimes.add(parsed.time);
+    }
+  }
+
+  const candles = [...collected.values()]
+    .sort((left, right) => left.time.localeCompare(right.time))
+    .slice(-count);
+  if (candles.length === 0) {
+    throw new Error(`Tiingo returned no valid ${symbol} ${timeframe} candles.`);
+  }
+
+  return {
+    candles,
+    skippedInvalidCandleTimes: [...skippedTimes].sort(),
+  };
+}

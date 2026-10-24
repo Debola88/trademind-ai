@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
+import { fetchTiingoCandles } from "@/lib/tiingo-market-data.mjs";
 
 export const marketSymbols = [
   "EUR/USD",
@@ -186,10 +187,14 @@ export async function getCandles(options: {
     low: Number(row.low),
     close: Number(row.close),
   }));
+  const sources = [...new Set(rows.map((row) => row.source))];
 
   return {
     candles,
-    source: rows.at(-1)?.source ?? null,
+    source:
+      sources.length > 1
+        ? `Mixed providers: ${sources.join(", ")}`
+        : sources[0] ?? null,
     updatedAt: rows.at(-1)?.updated_at.toISOString() ?? null,
   };
 }
@@ -199,98 +204,15 @@ export async function ingestProviderCandles(options: {
   timeframe: MarketTimeframe;
   count: number;
 }) {
-  const apiKey = process.env.TWELVE_DATA_API_KEY;
+  const apiKey = process.env.TIINGO_API_KEY;
   if (!apiKey) {
-    throw new Error("TWELVE_DATA_API_KEY is not configured on the server.");
+    throw new Error("TIINGO_API_KEY is not configured on the server.");
   }
 
-  const collected = new Map<string, StoredCandle>();
-  const skippedTimes = new Set<string>();
-  let endDate: string | undefined;
-  let earliestSeen: string | undefined;
-  let paginationStalled = false;
-
-  while (collected.size < options.count) {
-    const batchSize = Math.min(5000, options.count - collected.size);
-    const url = new URL("https://api.twelvedata.com/time_series");
-    url.searchParams.set("symbol", options.symbol);
-    url.searchParams.set("interval", options.timeframe);
-    url.searchParams.set("outputsize", String(batchSize));
-    url.searchParams.set("order", "DESC");
-    url.searchParams.set("timezone", "UTC");
-    url.searchParams.set("apikey", apiKey);
-    if (endDate) {
-      url.searchParams.set("end_date", endDate);
-    }
-
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(30_000),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      throw new Error(
-        `Twelve Data could not fetch ${options.symbol} ${options.timeframe} candles (HTTP ${response.status}).`,
-      );
-    }
-
-    const payload: unknown = await response.json();
-    if (
-      !payload ||
-      typeof payload !== "object" ||
-      !("values" in payload) ||
-      !Array.isArray(payload.values)
-    ) {
-      const message =
-        payload &&
-        typeof payload === "object" &&
-        "message" in payload &&
-        typeof payload.message === "string"
-          ? payload.message
-          : "The provider returned no candle values.";
-      throw new Error(`Twelve Data history request failed: ${message}`);
-    }
-
-    const rows = payload.values.map(parseProviderCandle);
-    if (rows.length === 0) {
-      break;
-    }
-    const batchEarliest = rows.reduce(
-      (earliest, row) => (row.time < earliest ? row.time : earliest),
-      rows[0].time,
-    );
-    if (earliestSeen && batchEarliest >= earliestSeen) {
-      // The provider sent nothing older than what is already collected, so
-      // asking again would only loop. Stop paging and keep the valid candles
-      // gathered so far; the shortfall check below decides whether that is
-      // close enough to what was requested.
-      paginationStalled = true;
-      break;
-    }
-    earliestSeen = batchEarliest;
-    for (const row of rows) {
-      if (row.candle) {
-        collected.set(row.time, row.candle);
-      } else {
-        skippedTimes.add(row.time);
-      }
-    }
-
-    // Judge "end of history" by the rows the provider sent, not by how many
-    // survived validation, so a skipped bad candle cannot end the import early.
-    if (rows.length < batchSize) {
-      break;
-    }
-
-    const nextEnd = new Date(Date.parse(batchEarliest) - 1000);
-    endDate = nextEnd.toISOString().replace("T", " ").slice(0, 19);
-  }
-
-  const candles = [...collected.values()]
-    .sort((left, right) => left.time.localeCompare(right.time))
-    .slice(-options.count);
-  if (candles.length === 0) {
-    throw new Error("Twelve Data returned no historical candles to store.");
-  }
+  const { candles, skippedInvalidCandleTimes } = await fetchTiingoCandles({
+    apiKey,
+    ...options,
+  });
   // A handful of missing candles (skipped bad bars, or a provider that stops
   // paging near the end of its history) should not discard thousands of good
   // ones. A large shortfall still fails, because that usually means a data plan
@@ -299,12 +221,12 @@ export async function ingestProviderCandles(options: {
   const allowedShortfall = Math.max(10, Math.ceil(options.count * 0.01));
   if (shortfallCandles > allowedShortfall) {
     throw new Error(
-      `Twelve Data returned only ${candles.length} of ${options.count} requested candles. Check your data plan and requested history.`,
+      `Tiingo returned only ${candles.length} of ${options.count} requested candles. Check your FX data access and requested history.`,
     );
   }
   if (shortfallCandles > 0) {
     console.warn(
-      `Stored ${candles.length} of ${options.count} requested ${options.symbol} ${options.timeframe} candles${paginationStalled ? " (the provider stopped returning older candles)" : ""}.`,
+      `Stored ${candles.length} of ${options.count} requested ${options.symbol} ${options.timeframe} candles.`,
     );
   }
 
@@ -312,12 +234,11 @@ export async function ingestProviderCandles(options: {
     options.symbol,
     options.timeframe,
     candles,
-    "Twelve Data",
+    "Tiingo",
   );
-  const skippedInvalidCandleTimes = [...skippedTimes].sort();
   if (skippedInvalidCandleTimes.length > 0) {
     console.warn(
-      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from Twelve Data: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
+      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from Tiingo: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
     );
   }
   return {
@@ -330,54 +251,5 @@ export async function ingestProviderCandles(options: {
     shortfallCandles,
     skippedInvalidCandles: skippedInvalidCandleTimes.length,
     skippedInvalidCandleTimes: skippedInvalidCandleTimes.slice(0, 20),
-  };
-}
-
-type ParsedProviderCandle = {
-  time: string;
-  candle: StoredCandle | null;
-};
-
-// A candle whose OHLC values are impossible (for example a high below the close)
-// is a bad bar from the provider, not a reason to abandon a whole import. It is
-// returned with candle: null so the caller can skip it and report it. A response
-// that is not shaped like a candle at all still throws, because that means the
-// provider's format changed and nothing from it can be trusted.
-function parseProviderCandle(value: unknown): ParsedProviderCandle {
-  if (!value || typeof value !== "object") {
-    throw new Error("Twelve Data returned an invalid candle.");
-  }
-  const candle = value as Record<string, unknown>;
-  const time = candle.datetime;
-  if (
-    typeof time !== "string" ||
-    typeof candle.open !== "string" ||
-    typeof candle.high !== "string" ||
-    typeof candle.low !== "string" ||
-    typeof candle.close !== "string"
-  ) {
-    throw new Error("Twelve Data returned a candle with invalid fields.");
-  }
-  const isoTime = time.replace(" ", "T");
-  const normalizedTime =
-    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoTime) ? isoTime : `${isoTime}Z`;
-  const timestamp = Date.parse(normalizedTime);
-  if (!Number.isFinite(timestamp)) {
-    throw new Error(`Twelve Data returned an invalid candle time: ${time}.`);
-  }
-  const open = Number(candle.open);
-  const high = Number(candle.high);
-  const low = Number(candle.low);
-  const close = Number(candle.close);
-  const isoTimestamp = new Date(timestamp).toISOString();
-  const valid =
-    [open, high, low, close].every(
-      (price) => Number.isFinite(price) && price > 0,
-    ) &&
-    !(high < Math.max(open, close, low)) &&
-    !(low > Math.min(open, close, high));
-  return {
-    time: isoTimestamp,
-    candle: valid ? { time: isoTimestamp, open, high, low, close } : null,
   };
 }

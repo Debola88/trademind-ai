@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  fetchTiingoCandles,
+  parseTiingoCandle,
+  toTiingoTicker,
+  tiingoResampleFrequency,
+} from "../src/lib/tiingo-market-data.mjs";
+
+test("Tiingo pair and timeframe mapping match the stored market-data intervals", () => {
+  assert.equal(toTiingoTicker("EUR/USD"), "EURUSD");
+  assert.equal(toTiingoTicker("USD/JPY"), "USDJPY");
+  assert.deepEqual(tiingoResampleFrequency, {
+    "15min": "15min",
+    "1h": "1hour",
+    "4h": "4hour",
+    "1day": "1day",
+  });
+});
+
+test("Tiingo candles are normalized, validated, and invalid OHLC rows are skipped", () => {
+  assert.deepEqual(
+    parseTiingoCandle({
+      date: "2026-10-24T10:00:00+01:00",
+      open: "1.1",
+      high: "1.2",
+      low: "1.0",
+      close: "1.15",
+    }),
+    {
+      time: "2026-10-24T09:00:00.000Z",
+      candle: {
+        time: "2026-10-24T09:00:00.000Z",
+        open: 1.1,
+        high: 1.2,
+        low: 1,
+        close: 1.15,
+      },
+    },
+  );
+  assert.equal(
+    parseTiingoCandle({
+      date: "2026-10-24T10:00:00Z",
+      open: 1.1,
+      high: 1.05,
+      low: 1.0,
+      close: 1.15,
+    }).candle,
+    null,
+  );
+  assert.throws(() => parseTiingoCandle({ open: 1, close: 1 }), /without a date/);
+});
+
+test("Tiingo request uses token auth, normalized FX symbol, resampling, and requested tail", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  globalThis.fetch = async (input, init) => {
+    requested.push({ url: new URL(input), init });
+    return new Response(
+      JSON.stringify([
+        {
+          date: "2026-10-23T10:00:00Z",
+          open: 1.1,
+          high: 1.12,
+          low: 1.09,
+          close: 1.11,
+        },
+        {
+          date: "2026-10-23T11:00:00Z",
+          open: 1.11,
+          high: 1.13,
+          low: 1.1,
+          close: 1.12,
+        },
+        {
+          date: "2026-10-23T12:00:00Z",
+          open: 1.12,
+          high: 1.14,
+          low: 1.11,
+          close: 1.13,
+        },
+      ]),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  try {
+    const result = await fetchTiingoCandles({
+      apiKey: "test-tiingo-key",
+      symbol: "EUR/USD",
+      timeframe: "1h",
+      count: 2,
+      now: new Date("2026-10-24T12:00:00Z"),
+    });
+
+    assert.equal(result.candles.length, 2);
+    assert.equal(result.candles[0].time, "2026-10-23T11:00:00.000Z");
+    assert.equal(requested.length, 1);
+    assert.equal(
+      requested[0].url.pathname,
+      "/tiingo/fx/EURUSD/prices",
+    );
+    assert.equal(requested[0].url.searchParams.get("resampleFreq"), "1hour");
+    assert.equal(requested[0].url.searchParams.get("format"), "json");
+    assert.equal(requested[0].url.searchParams.has("token"), false);
+    assert.equal(
+      requested[0].init.headers.authorization,
+      "Token test-tiingo-key",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Tiingo authentication failures are reported without retrying or exposing tokens", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestCount = 0;
+  globalThis.fetch = async () => {
+    requestCount += 1;
+    return new Response("Unauthorized", { status: 401 });
+  };
+
+  try {
+    await assert.rejects(
+      fetchTiingoCandles({
+        apiKey: "do-not-leak",
+        symbol: "EUR/USD",
+        timeframe: "1h",
+        count: 1,
+      }),
+      (error) => {
+        assert.match(error.message, /HTTP 401/);
+        assert.doesNotMatch(error.message, /do-not-leak/);
+        return true;
+      },
+    );
+    assert.equal(requestCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

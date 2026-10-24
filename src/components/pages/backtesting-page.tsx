@@ -311,7 +311,7 @@ export function Backtesting({
         // Multi-pair portfolio mode across all 4 supported forex pairs
         const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
         const pairsData: Record<string, BacktestCandle[]> = {};
-        let providerSource = "Twelve Data · PostgreSQL";
+        let providerSource = "Tiingo · PostgreSQL";
 
         await Promise.all(
           pairs.map(async (sym) => {
