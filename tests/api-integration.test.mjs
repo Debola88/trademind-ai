@@ -33,6 +33,26 @@ test("Next API routes require a signed-in user for protected reads", async () =>
   assert.equal(sessionResponse.status, 401);
 });
 
+test("market route returns a service error when database access is unavailable", async () => {
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  try {
+    const response = await market(
+      makeRequest("/api/market?symbol=EUR%2FUSD", {
+        headers: { cookie: "trademind-auth-session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+      }),
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      error: "Authentication is temporarily unavailable.",
+    });
+  } finally {
+    if (previousDatabaseUrl !== undefined) {
+      process.env.DATABASE_URL = previousDatabaseUrl;
+    }
+  }
+});
+
 test("login validates fields before attempting database access", async () => {
   const response = await login(
     makeRequest("/api/auth/login", {

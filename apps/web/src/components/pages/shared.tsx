@@ -136,6 +136,11 @@ export function CandlestickChartView({
       inFlight = true;
       const controller = new AbortController();
       activeController = controller;
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 15_000);
 
       if (!hasLoadedOnce) {
         setLoading(true);
@@ -155,7 +160,17 @@ export function CandlestickChartView({
           },
         );
 
-        const result = await response.json();
+        let result;
+        try {
+          result = await response.json();
+        } catch {
+          if (!response.ok) {
+            throw new Error(
+              `Market data request failed with HTTP ${response.status}. Check the Vercel function logs and API deployment.`,
+            );
+          }
+          throw new Error("Market data endpoint returned an invalid response.");
+        }
 
         if (!response.ok) {
           throw new Error(
@@ -200,6 +215,15 @@ export function CandlestickChartView({
         setError(null);
         hasLoadedOnce = true;
       } catch (err) {
+        if (timedOut) {
+          if (!disposed) {
+            setError(
+              "Market data request timed out. Check Vercel function logs and DATABASE_URL/database connectivity, then retry.",
+            );
+            setData(null);
+          }
+          return;
+        }
         if (
           err instanceof Error &&
           err.name === "AbortError"
@@ -220,11 +244,12 @@ export function CandlestickChartView({
           console.warn("TradeMind market candle refresh failed:", message);
         }
       } finally {
+        window.clearTimeout(timeoutId);
         inFlight = false;
         if (activeController === controller) {
           activeController = null;
         }
-        if (!disposed && !controller.signal.aborted) {
+        if (!disposed && (!controller.signal.aborted || timedOut)) {
           setLoading(false);
         }
       }

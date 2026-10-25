@@ -59,6 +59,8 @@ export function getPool() {
     max: 1,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+    query_timeout: 5_000,
+    statement_timeout: 4_000,
   });
   return sharedGlobal.marketDataPool;
 }
