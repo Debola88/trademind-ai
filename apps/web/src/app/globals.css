@@ -83,7 +83,7 @@
 
 @layer components {
   .auth-shell {
-    @apply min-h-screen p-3 sm:p-6;
+    @apply min-h-[100svh] p-0 sm:p-4 lg:p-6;
     background:
       radial-gradient(ellipse at 18% 10%, rgba(0, 219, 233, 0.09), transparent 32rem),
       radial-gradient(ellipse at 82% 90%, rgba(0, 83, 219, 0.1), transparent 30rem),
@@ -91,12 +91,12 @@
   }
 
   .auth-frame {
-    @apply relative mx-auto flex min-h-[calc(100vh-1.5rem)] max-w-[1600px] overflow-hidden rounded-2xl border border-white/[0.06] shadow-2xl sm:min-h-[calc(100vh-3rem)];
+    @apply relative mx-auto flex min-h-[100svh] max-w-[1600px] flex-col overflow-hidden border border-white/[0.06] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[calc(100svh-3rem)] lg:flex-row;
     background: #0b0e16;
   }
 
   .auth-story {
-    @apply relative flex w-full flex-col justify-between overflow-hidden p-6 sm:p-10 lg:w-[54%] lg:p-12;
+    @apply relative flex w-full flex-col justify-between overflow-hidden p-5 sm:p-8 lg:w-[54%] lg:p-12;
     background: linear-gradient(145deg, rgba(24, 27, 36, 0.9), rgba(11, 14, 22, 0.96));
   }
 
@@ -140,7 +140,7 @@
   }
 
   .auth-story-copy {
-    @apply mt-10 max-w-2xl;
+    @apply mt-7 max-w-2xl sm:mt-10;
   }
 
   .auth-eyebrow,
@@ -230,7 +230,7 @@
   }
 
   .auth-panel {
-    @apply relative flex w-full items-center justify-center bg-[#0b0e16] p-6 sm:p-10 lg:w-[46%] lg:p-14;
+    @apply relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-8 sm:py-10 lg:w-[46%] lg:p-14;
   }
 
   .auth-panel::before {
@@ -256,7 +256,7 @@
   }
 
   .auth-form {
-    @apply mt-8 space-y-5;
+    @apply mt-6 space-y-5 sm:mt-8;
   }
 
   .auth-field label {
@@ -277,7 +277,7 @@
   }
 
   .auth-password-toggle {
-    @apply rounded p-1 text-slate-500 transition hover:text-slate-200;
+    @apply grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100;
   }
 
   .auth-form-options {
@@ -314,7 +314,39 @@
 
   @media (min-width: 1024px) {
     .auth-frame {
-      min-height: calc(100vh - 3rem);
+      min-height: calc(100svh - 3rem);
+    }
+  }
+
+  @media (max-width: 639px) {
+    .auth-market-card {
+      display: none;
+    }
+
+    .auth-story-copy h1 {
+      @apply mt-4 text-[2.15rem];
+    }
+
+    .auth-intro {
+      @apply mt-3 text-[13px] leading-5;
+    }
+
+    .auth-story-foot {
+      @apply mt-6;
+    }
+
+    .auth-form-options {
+      @apply items-start;
+    }
+  }
+
+  @media (max-width: 380px) {
+    .auth-form-options {
+      @apply flex-col;
+    }
+
+    .auth-account-note {
+      @apply text-left;
     }
   }
 
