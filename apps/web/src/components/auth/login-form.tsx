@@ -118,6 +118,7 @@ export default function LoginForm() {
                     placeholder="name@domain.com"
                     required
                     type="email"
+                    className="text-base"
                   />
                 </div>
               </div>
@@ -133,6 +134,7 @@ export default function LoginForm() {
                     placeholder="Enter your password"
                     required
                     type={showPassword ? "text" : "password"}
+                    className="text-base"
                   />
                   <button
                     aria-label={showPassword ? "Hide password" : "Show password"}
