@@ -51,9 +51,9 @@ export default function LoginForm() {
 
   return (
     <main className="grid min-h-svh place-items-center bg-[#0b0e16] p-0 [background-image:radial-gradient(ellipse_at_18%_10%,rgba(0,219,233,0.09),transparent_32rem),radial-gradient(ellipse_at_82%_90%,rgba(0,83,219,0.1),transparent_30rem)] sm:p-4 lg:p-6">
-      <div className="mx-auto flex w-full max-w-[1600px] flex-col overflow-hidden border border-white/[0.06] bg-[#0b0e16] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[calc(100svh-3rem)] lg:flex-row">
+      <div className="mx-auto flex w-full max-w-[4/5] flex-col overflow-hidden border border-white/[0.06] bg-[#0b0e16] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[max(640px,calc(100svh-3rem))] lg:flex-row">
         <section
-          className="relative hidden w-full flex-col justify-between overflow-hidden bg-[linear-gradient(145deg,rgba(24,27,36,0.9),rgba(11,14,22,0.96))] p-10 lg:flex lg:w-[50%] xl:p-12 [@media(max-height:680px)]:p-6"
+          className="relative hidden w-full flex-col justify-between overflow-hidden bg-[linear-gradient(145deg,rgba(24,27,36,0.9),rgba(11,14,22,0.96))] p-10 lg:flex lg:w-[50%] xl:p-12"
           aria-label="TradeMind AI introduction"
         >
           <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-cyan-400/10 blur-[100px]" />
@@ -68,21 +68,21 @@ export default function LoginForm() {
             </span>
           </div>
 
-          <div className="relative z-10 mt-10 max-w-2xl [@media(max-height:680px)]:mt-4">
+          <div className="relative z-10 mt-10 max-w-2xl">
             <p className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.16em] text-slate-400">
               <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_12px_rgba(0,240,255,0.7)]" />
               MARKET INTELLIGENCE WORKSPACE
             </p>
-            <h1 className="mt-5 text-5xl font-semibold leading-[1.08] tracking-[-0.045em] text-slate-100 xl:text-6xl [@media(max-height:680px)]:mt-3 [@media(max-height:680px)]:text-4xl">
+            <h1 className="mt-5 text-5xl font-semibold leading-[1.08] tracking-[-0.045em] text-slate-100 xl:text-6xl">
               Trade with clarity.<br /><span className="text-cyan-300">Not guesswork.</span>
             </h1>
-            <p className="mt-5 max-w-xl text-[15px] leading-6 text-slate-400 [@media(max-height:680px)]:mt-3 [@media(max-height:680px)]:text-sm [@media(max-height:680px)]:leading-5">
+            <p className="mt-5 max-w-xl text-[15px] leading-6 text-slate-400">
               A focused workspace for reviewing forex signals, validating
               strategy rules, and tracking simulated trades.
             </p>
           </div>
 
-          <div className="relative z-10 my-8 rounded-2xl border border-white/[0.06] bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl [@media(max-height:680px)]:hidden" aria-label="Illustrative market chart">
+          <div className="z-10 my-4 rounded-2xl border border-white/[0.06] bg-slate-900/70 p-4 shadow-2xl backdrop-blur-xl" aria-label="Illustrative market chart">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <span className="inline-flex items-center gap-2 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold tracking-wide text-slate-100">
@@ -110,15 +110,10 @@ export default function LoginForm() {
               <span className="flex items-center gap-1.5"><TrendingUp size={13} /> Strategy review</span>
             </div>
           </div>
-
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-[10px] tracking-wide text-slate-500">
-            <span>Built for disciplined decision-making.</span>
-            <span className="flex items-center gap-1.5 text-slate-400"><ShieldCheck size={14} /> Private workspace</span>
-          </div>
         </section>
 
         <section
-          className="relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-10 sm:py-12 lg:w-[46%] lg:p-10 xl:p-14 [@media(min-width:1024px)_and_(max-height:680px)]:py-6 max-lg:mx-auto max-lg:min-h-[calc(100svh-2rem)] max-lg:max-w-[520px] max-lg:rounded-3xl max-lg:border max-lg:border-white/[0.08] max-lg:bg-[radial-gradient(ellipse_at_50%_0%,rgba(21,43,57,0.42),transparent_62%),#0b0e16] max-lg:shadow-[0_24px_90px_rgba(0,0,0,0.45)] max-sm:px-5 max-sm:py-10 max-[380px]:min-h-[calc(100svh-1rem)] max-[380px]:rounded-2xl max-[380px]:px-4 max-[380px]:py-8"
+          className="relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-10 sm:py-12 lg:w-[46%] lg:p-10 xl:p-14 max-lg:mx-auto max-lg:min-h-[calc(100svh-2rem)] max-lg:max-w-[520px] max-lg:rounded-3xl max-lg:border max-lg:border-white/[0.08] max-lg:bg-[radial-gradient(ellipse_at_50%_0%,rgba(21,43,57,0.42),transparent_62%),#0b0e16] max-lg:shadow-[0_24px_90px_rgba(0,0,0,0.45)] max-sm:px-5 max-sm:py-10 max-[380px]:min-h-[calc(100svh-1rem)] max-[380px]:rounded-2xl max-[380px]:px-4 max-[380px]:py-8"
           aria-labelledby="auth-title"
         >
           <div className="relative z-10 w-full max-w-[420px] max-lg:max-w-[400px]">
@@ -202,10 +197,6 @@ export default function LoginForm() {
             <p className="mt-7 text-center text-xs leading-5 text-slate-400 max-lg:mt-6 max-[380px]:text-left">
               Accounts are provisioned by your workspace administrator.
             </p>
-            <div className="mt-7 flex items-center justify-center gap-2 border-t border-white/[0.06] pt-5 text-center text-[10px] leading-4 text-slate-500 max-lg:mt-6 max-lg:pt-4">
-              <ShieldCheck size={15} />
-              Sign-in is protected by a private, server-managed session.
-            </div>
           </div>
         </section>
       </div>
