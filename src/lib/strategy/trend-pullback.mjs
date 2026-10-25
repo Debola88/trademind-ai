@@ -108,12 +108,14 @@ export function identifyDailyTrend(dailyCandles) {
 }
 
 function resolveEntryTimeframe(h4Candles, h1Candles) {
-  if (Array.isArray(h1Candles) && h1Candles.length > 0) {
+  if (Array.isArray(h1Candles) && h1Candles.length >= 20) {
     return "H1";
   }
-  if (Array.isArray(h4Candles) && h4Candles.length > 0) {
+  if (Array.isArray(h4Candles) && h4Candles.length >= 20) {
     return "H4";
   }
+  if (Array.isArray(h1Candles) && h1Candles.length > 0) return "H1";
+  if (Array.isArray(h4Candles) && h4Candles.length > 0) return "H4";
   return "WAIT";
 }
 
@@ -212,6 +214,9 @@ export function buildTrendPullbackSignal({
     return {
       symbol,
       direction: "WAIT",
+      trendDirection: "WAIT",
+      pullbackConfirmed: false,
+      pullbackEvaluated: false,
       trendTimeframe: "D1",
       entryTimeframe: validationCandles,
       entryMin: null,
@@ -234,6 +239,9 @@ export function buildTrendPullbackSignal({
     return {
       symbol,
       direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: false,
+      pullbackEvaluated: false,
       trendTimeframe: "D1",
       entryTimeframe: validationCandles,
       entryMin: null,
@@ -259,6 +267,9 @@ export function buildTrendPullbackSignal({
     return {
       symbol,
       direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: false,
+      pullbackEvaluated: false,
       trendTimeframe: "D1",
       entryTimeframe: validationCandles,
       entryMin: null,
@@ -292,6 +303,9 @@ export function buildTrendPullbackSignal({
       return {
         symbol,
         direction: "WAIT",
+        trendDirection: trend.direction,
+        pullbackConfirmed: false,
+        pullbackEvaluated: true,
         trendTimeframe: "D1",
         entryTimeframe: validationCandles,
         entryMin: null,
@@ -325,6 +339,9 @@ export function buildTrendPullbackSignal({
       return {
         symbol,
         direction: "WAIT",
+        trendDirection: trend.direction,
+        pullbackConfirmed: true,
+        pullbackEvaluated: true,
         trendTimeframe: "D1",
         entryTimeframe: validationCandles,
         entryMin: null,
@@ -347,6 +364,9 @@ export function buildTrendPullbackSignal({
     return {
       symbol,
       direction: "BUY",
+      trendDirection: trend.direction,
+      pullbackConfirmed: true,
+      pullbackEvaluated: true,
       trendTimeframe: "D1",
       entryTimeframe: validationCandles,
       entryMin,
@@ -374,6 +394,9 @@ export function buildTrendPullbackSignal({
     return {
       symbol,
       direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: false,
+      pullbackEvaluated: true,
       trendTimeframe: "D1",
       entryTimeframe: validationCandles,
       entryMin: null,
@@ -407,6 +430,9 @@ export function buildTrendPullbackSignal({
     return {
       symbol,
       direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: true,
+      pullbackEvaluated: true,
       trendTimeframe: "D1",
       entryTimeframe: validationCandles,
       entryMin: null,
@@ -429,6 +455,9 @@ export function buildTrendPullbackSignal({
   return {
     symbol,
     direction: "SELL",
+    trendDirection: trend.direction,
+    pullbackConfirmed: true,
+    pullbackEvaluated: true,
     trendTimeframe: "D1",
     entryTimeframe: validationCandles,
     entryMin,

@@ -65,7 +65,7 @@ export function MarketAnalysis({
         <div className="panel analysis-card">
           <PanelTitle
             title="Trend structure"
-            subtitle="Calculated from stored hourly candles"
+            subtitle="Daily bias and hourly EMA structure from stored candles"
           />
           <div className="analysis-stat">
             <span>Daily trend</span>
@@ -112,8 +112,8 @@ export function MarketAnalysis({
             <strong>{signal?.riskValidation ?? "Failed"}</strong>
           </div>
           <div className="analysis-stat">
-            <span>Signal grade</span>
-            <strong>{signal ? `${signal.confidenceGrade} · ${signal.confidenceScore}%` : "—"}</strong>
+            <span>Rule score</span>
+            <strong>{signal ? `${signal.ruleGrade} · ${signal.ruleScore}/100` : "—"}</strong>
           </div>
           <div className="analysis-stat">
             <span>Final decision</span>
@@ -123,12 +123,12 @@ export function MarketAnalysis({
       </div>
       <div className="panel">
         <PanelTitle
-          title="London Momentum Pullback evidence"
+          title="Daily trend + H1 pullback evidence"
           subtitle={signal ? `Latest completed signal candle: ${signal.time}` : "No stored hourly signal data is available for this pair"}
         />
         <p>{signal?.note ?? "Ingest stored market candles before evaluating this strategy."}</p>
         <p className="micro-disclaimer">
-          These are deterministic technical rules over historical candles, not predictions. No news or higher-timeframe data is evaluated.
+          These are deterministic rules over stored daily and hourly candles, not predictions. A directional setup is not an entry confirmation; fresh 15-minute monitoring data must confirm the planned zone. No news data is evaluated.
         </p>
       </div>
     </div>

@@ -1,6 +1,7 @@
 export type TradePlanWindowStatus =
   | "UPCOMING"
   | "MONITORING"
+  | "STALE"
   | "READY"
   | "MISSED"
   | "INVALIDATED"

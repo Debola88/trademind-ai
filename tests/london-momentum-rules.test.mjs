@@ -244,6 +244,10 @@ test("trend-pullback signal emits BUY and SELL plans with valid zones and risk m
   });
 
   assert.equal(bullishSignal.direction, "BUY");
+  assert.equal(bullishSignal.entryTimeframe, "H1");
+  assert.equal(bullishSignal.candleTime, makeH1Candles("bullish").at(-1).time);
+  assert.equal(bullishSignal.trendDirection, "BUY");
+  assert.equal(bullishSignal.pullbackConfirmed, true);
   assert.ok(bullishSignal.entryMin != null && bullishSignal.entryMax != null);
   assert.ok(bullishSignal.stopLoss != null && bullishSignal.takeProfit != null);
   assert.ok(bullishSignal.riskReward > 0);
@@ -258,9 +262,56 @@ test("trend-pullback signal emits BUY and SELL plans with valid zones and risk m
   assert.match(bullishSignal.targetBasis, /2R fallback|daily swing|3R cap/);
 
   assert.equal(bearishSignal.direction, "SELL");
+  assert.equal(bearishSignal.trendDirection, "SELL");
+  assert.equal(bearishSignal.pullbackConfirmed, true);
   assert.ok(bearishSignal.entryMin != null && bearishSignal.entryMax != null);
   assert.ok(bearishSignal.stopLoss != null && bearishSignal.takeProfit != null);
   assert.ok(bearishSignal.riskReward > 0);
+});
+
+test("trend-pullback uses supplied four-hour candles when hourly data is unavailable", () => {
+  const fourHourCandles = makeH1Candles("bullish").map((candle, index) => ({
+    ...candle,
+    time: new Date(Date.UTC(2024, 0, 1) + index * 4 * 60 * 60 * 1000).toISOString(),
+  }));
+  const signal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h4Candles: fourHourCandles,
+  });
+
+  assert.equal(signal.entryTimeframe, "H4");
+  assert.equal(signal.candleTime, fourHourCandles.at(-1).time);
+  assert.equal(signal.direction, "BUY");
+});
+
+test("trend-pullback falls back to sufficient four-hour history when hourly history is insufficient", () => {
+  const fourHourCandles = makeH1Candles("bullish").map((candle, index) => ({
+    ...candle,
+    time: new Date(Date.UTC(2024, 0, 1) + index * 4 * 60 * 60 * 1000).toISOString(),
+  }));
+  const signal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h4Candles: fourHourCandles,
+    h1Candles: fourHourCandles.slice(-5),
+  });
+
+  assert.equal(signal.entryTimeframe, "H4");
+  assert.equal(signal.candleTime, fourHourCandles.at(-1).time);
+});
+
+test("daily trend and pullback evidence remain visible when the final direction is WAIT", () => {
+  const signal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h1Candles: [],
+  });
+
+  assert.equal(signal.direction, "WAIT");
+  assert.equal(signal.trendDirection, "BUY");
+  assert.equal(signal.pullbackConfirmed, false);
+  assert.equal(signal.pullbackEvaluated, false);
 });
 
 test("trend-pullback stops use the recent swing instead of distant intraday extremes", () => {

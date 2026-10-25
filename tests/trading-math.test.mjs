@@ -16,7 +16,11 @@ const {
 } = await import(
   pathToFileURL(path.join(builtLib, "lib-backtest-engine.mjs"))
 );
-const { calculateTechnicalIndicators, buildTechnicalSignals } = await import(
+const {
+  calculateTechnicalIndicators,
+  buildTechnicalSignals,
+  evaluateSignalRuleScore,
+} = await import(
   pathToFileURL(path.join(builtLib, "lib-technical-signals.mjs"))
 );
 const { analyzeSignalWithAi } = await import(
@@ -146,7 +150,14 @@ test("hourly plan requires a fresh monitor candle and rejects an entry already m
     monitorCandles: [monitorCandle],
     nowMs: validFromMs + 40 * 60 * 1000,
   });
-  assert.equal(stale.status, "MONITORING");
+  assert.equal(stale.status, "STALE");
+
+  const missing = evaluateTradePlanWindow({
+    ...base,
+    monitorCandles: [],
+    nowMs: validFromMs + 15 * 60 * 1000,
+  });
+  assert.equal(missing.status, "STALE");
 });
 
 test("hourly plan stops offering an entry when price leaves the zone", () => {
@@ -193,7 +204,7 @@ test("AI review marks weak setups as monitor and strong setups as actionable", (
     price: 1.1025,
     stop: 1.0995,
     target: 1.1095,
-    confidenceScore: 84,
+    ruleScore: 84,
   });
   assert.equal(strongBuy.verdict, "Strong Buy");
   assert.equal(strongBuy.suggestedAction, "Consider entry");
@@ -210,11 +221,52 @@ test("AI review marks weak setups as monitor and strong setups as actionable", (
     price: 1.1,
     stop: 1.098,
     target: 1.106,
-    confidenceScore: 46,
+    ruleScore: 46,
   });
   assert.equal(weakWait.verdict, "Wait / Monitor");
   assert.equal(weakWait.suggestedAction, "Wait");
   assert.ok(weakWait.riskFlags.length > 0);
+});
+
+test("AI review never treats stale or unmonitored candles as entry confirmation", () => {
+  for (const entryConfirmation of ["Stale data", "Not monitored", "Waiting"]) {
+    const review = analyzeSignalWithAi({
+      direction: "BUY",
+      dailyTrend: "Bullish",
+      pullbackDetected: "Detected",
+      entryConfirmation,
+      riskValidation: "Passed",
+      rsi14: 62,
+      atr14: 0.0025,
+      price: 1.1025,
+      stop: 1.0995,
+      target: 1.1095,
+      ruleScore: 100,
+    });
+    assert.notEqual(review.suggestedAction, "Consider entry");
+    if (entryConfirmation === "Stale data" || entryConfirmation === "Not monitored") {
+      assert.ok(review.riskFlags.some((flag) => /confirmed entry|not monitored/i.test(flag)));
+    }
+  }
+});
+
+test("signal rule score reports independently measured conditions", () => {
+  const result = evaluateSignalRuleScore({
+    direction: "WAIT",
+    dailyTrend: "Bullish",
+    pullbackDetected: "Not detected",
+    entryConfirmation: "Stale data",
+    riskValidation: "Failed",
+    passed: 1,
+    total: 3,
+    rsi14: 55,
+  });
+  assert.equal(result.ruleScore, 25);
+  assert.equal(result.ruleGrade, "D");
+  assert.ok(result.rationale.some((reason) => /Bullish daily trend is present/.test(reason)));
+  assert.ok(result.rationale.some((reason) => /pullback conditions did not pass/.test(reason)));
+  assert.ok(result.rationale.some((reason) => /monitoring candles are stale/.test(reason)));
+  assert.ok(result.rationale.some((reason) => /stop, target, or reward-to-risk checks failed/.test(reason)));
 });
 
 test("technical indicators calculate EMA, RSI, and ATR from candles", () => {
@@ -697,4 +749,56 @@ test("portfolio backtest aggregates trades and equity across all 4 currency pair
       portfolioResult.equityCurve.at(-1).value - portfolioResult.endingEquity,
     ) < 1e-8,
   );
+  const closedTrades = portfolioResult.trades.filter((trade) => trade.result !== "Open");
+  const openTrades = portfolioResult.trades.filter((trade) => trade.result === "Open");
+  assert.ok(
+    Math.abs(
+      portfolioResult.endingBalance -
+        portfolioResult.startingBalance -
+        closedTrades.reduce((sum, trade) => sum + trade.pnl, 0),
+    ) < 1e-8,
+  );
+  assert.ok(
+    Math.abs(
+      portfolioResult.endingEquity -
+        portfolioResult.endingBalance -
+        openTrades.reduce((sum, trade) => sum + trade.unrealizedPnl, 0),
+    ) < 1e-8,
+  );
+});
+
+test("portfolio backtest preserves the full starting balance when no pair trades", () => {
+  const pairsData = Object.fromEntries(
+    ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].map((symbol) => [
+      symbol,
+      Array.from({ length: 800 }, (_, index) => {
+        const close = symbol.endsWith("JPY") ? 140 : 1.1;
+        return {
+          time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
+          open: close,
+          high: close + (symbol.endsWith("JPY") ? 0.01 : 0.0001),
+          low: close - (symbol.endsWith("JPY") ? 0.01 : 0.0001),
+          close,
+        };
+      }),
+    ]),
+  );
+  const result = runPortfolioBacktest({
+    strategyName: "No-trade portfolio test",
+    source: "synthetic",
+    pairsData,
+    requestedDays: 14,
+    startingBalance: 10_000,
+    spreadPips: 0.5,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+    enabledRules: [false, false, false, false, false],
+  });
+
+  assert.equal(result.totalTrades, 0);
+  assert.equal(result.startingBalance, 10_000);
+  assert.equal(result.endingBalance, 10_000);
+  assert.equal(result.endingEquity, 10_000);
+  assert.equal(result.totalReturnPct, 0);
+  assert.equal(result.equityCurve.at(-1).value, 10_000);
 });

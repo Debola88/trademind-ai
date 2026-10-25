@@ -17,6 +17,7 @@ try {
     "src/lib/technical-signals.ts",
     "src/lib/ai-signal-analysis.ts",
     "src/app/api/market/ingest/route.ts",
+    "src/app/api/auth/logout/route.ts",
     "src/app/api/paper-trades/route.ts",
     "src/app/api/paper-trades/auto/route.ts",
     "src/lib/paper-trade-store.ts",
@@ -81,6 +82,8 @@ try {
           '"@/lib/auth"',
           '"./mock-auth.mjs"',
         );
+    } else if (filename.includes("api/auth/logout")) {
+      output = output.replaceAll('"@/lib/auth"', '"./mock-auth.mjs"');
     } else if (filename.includes("paper-trade-store")) {
       output = output
         .replaceAll(

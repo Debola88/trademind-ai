@@ -954,17 +954,8 @@ export function runPortfolioBacktest(
     });
   }
 
-  if (allTrades.length === 0) {
-    // If no trades across pairs, fallback to first pair's result structure
-    const fallbackRes = Object.values(pairResults)[0];
-    if (fallbackRes) {
-      return {
-        ...fallbackRes,
-        symbol: "ALL (4 pairs)",
-        isPortfolio: true,
-        pairBreakdown,
-      };
-    }
+  if (Object.keys(pairResults).length === 0) {
+    throw new Error("No currency pair has sufficient history for the portfolio backtest.");
   }
 
   allTrades.sort(

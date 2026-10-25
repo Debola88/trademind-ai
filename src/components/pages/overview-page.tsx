@@ -158,24 +158,30 @@ export function Dashboard({
           />
           <div className="bias-row">
             <div>
-              <span className="label-muted">LATEST CLOSED-CANDLE BIAS</span>
+              <span className="label-muted">DIRECTIONAL SETUP</span>
               <div className="bias-value">
-                {marketSignal?.direction === "SELL" ? (
+                {!marketSignal ? (
                   <>
-                    <TrendingDown size={18} /> Bearish
+                    <Clock3 size={18} /> No signal data
                   </>
-                ) : marketSignal?.direction === "WAIT" ? (
+                ) : marketSignal.direction === "SELL" ? (
                   <>
-                    <Clock3 size={18} /> Await confirmation
+                    <TrendingDown size={18} /> Bearish setup
+                  </>
+                ) : marketSignal.direction === "WAIT" ? (
+                  <>
+                    <Clock3 size={18} /> {marketSignal.dailyTrend === "Neutral"
+                      ? "No qualified setup"
+                      : `${marketSignal.dailyTrend} bias · ${marketSignal.pullbackDetected === "Not evaluated" ? "pullback data unavailable" : "awaiting pullback"}`}
                   </>
                 ) : (
                   <>
-                    <TrendingUp size={18} /> Bullish
+                    <TrendingUp size={18} /> Bullish setup
                   </>
                 )}
               </div>
             </div>
-            <div className="probability-ring"><div><strong>{marketSignal?.confidenceScore ?? "—"}</strong><small>confidence</small></div></div>
+            <div className="probability-ring"><div><strong>{marketSignal?.ruleScore ?? "—"}</strong><small>rule score</small></div></div>
           </div>
           <div className="signal-stage-grid">
             <div>
@@ -188,7 +194,7 @@ export function Dashboard({
             </div>
             <div>
               <span>Entry</span>
-              <strong>{marketSignal?.entryConfirmation ?? "Waiting"}</strong>
+              <strong>{marketSignal?.entryConfirmation ?? "Unavailable"}</strong>
             </div>
             <div>
               <span>Risk</span>
@@ -201,21 +207,29 @@ export function Dashboard({
               <strong>{marketSignal?.regime ?? "Unavailable"}</strong>
             </div>
             <div>
-              <span>Momentum</span>
-              <strong
-                className={
-                  marketSignal?.direction === "SELL"
-                    ? "red"
-                    : marketSignal?.direction === "WAIT"
-                      ? "amber"
-                      : "green"
-                }
-              >
-                {marketSignal?.direction === "SELL"
-                  ? "Negative"
-                  : marketSignal?.direction === "WAIT"
-                    ? "Mixed"
-                    : "Positive"}
+              <span>RSI momentum</span>
+              <strong className={
+                !marketSignal
+                  ? ""
+                  : marketSignal.rsi14 >= 70 || marketSignal.rsi14 <= 30
+                    ? "amber"
+                    : marketSignal.rsi14 >= 55
+                      ? "green"
+                      : marketSignal.rsi14 <= 45
+                        ? "red"
+                        : "amber"
+              }>
+                {!marketSignal
+                  ? "Unavailable"
+                  : marketSignal.rsi14 >= 70
+                    ? "Overbought"
+                    : marketSignal.rsi14 <= 30
+                      ? "Oversold"
+                      : marketSignal.rsi14 >= 55
+                        ? "Positive"
+                        : marketSignal.rsi14 <= 45
+                          ? "Negative"
+                          : "Neutral"}
               </strong>
             </div>
             <div>
@@ -223,8 +237,8 @@ export function Dashboard({
               <strong>{marketSignal?.atr14.toFixed(5) ?? "—"} ATR</strong>
             </div>
             <div>
-              <span>Signal grade</span>
-              <strong>{marketSignal ? `${marketSignal.confidenceGrade} · ${marketSignal.confidenceScore}%` : "—"}</strong>
+              <span>Rule score</span>
+              <strong>{marketSignal ? `${marketSignal.ruleGrade} · ${marketSignal.ruleScore}/100` : "—"}</strong>
             </div>
             <div>
               <span>Final decision</span>

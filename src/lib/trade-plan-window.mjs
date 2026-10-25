@@ -52,11 +52,14 @@ export function evaluateTradePlanWindow({
   if (nowMs >= validUntilMs) {
     return { ...base, status: "EXPIRED" };
   }
+  if (!latestCandle) {
+    return { ...base, status: "STALE" };
+  }
   const latestCloseMs = latestCandle
     ? Date.parse(latestCandle.time) + 15 * 60 * 1000
     : null;
   if (latestCloseMs == null || nowMs - latestCloseMs > 20 * 60 * 1000) {
-    return { ...base, status: "MONITORING" };
+    return { ...base, status: "STALE" };
   }
 
   const candles = monitorCandles.filter((candle) => {

@@ -22,15 +22,15 @@ const actions: AiSignalAnalysis["suggestedAction"][] = [
 type SignalInput = {
   direction: "BUY" | "SELL" | "WAIT";
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
-  pullbackDetected: "Detected" | "Not detected";
-  entryConfirmation: "Confirmed" | "Waiting";
+  pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
+  entryConfirmation: "Confirmed" | "Waiting" | "Stale data" | "Not monitored";
   riskValidation: "Passed" | "Failed";
   rsi14: number;
   atr14: number;
   price: number;
   stop: number;
   target: number;
-  confidenceScore: number;
+  ruleScore: number;
 };
 
 function isOneOf<T extends string>(
@@ -52,15 +52,17 @@ function parseSignalInput(value: unknown): SignalInput | null {
   if (
     !isOneOf(payload.direction, ["BUY", "SELL", "WAIT"]) ||
     !isOneOf(payload.dailyTrend, ["Bullish", "Bearish", "Neutral"]) ||
-    !isOneOf(payload.pullbackDetected, ["Detected", "Not detected"]) ||
-    !isOneOf(payload.entryConfirmation, ["Confirmed", "Waiting"]) ||
+    !isOneOf(payload.pullbackDetected, ["Detected", "Not detected", "Not evaluated"]) ||
+    !isOneOf(payload.entryConfirmation, ["Confirmed", "Waiting", "Stale data", "Not monitored"]) ||
     !isOneOf(payload.riskValidation, ["Passed", "Failed"]) ||
     !isFiniteNumber(payload.rsi14) ||
     !isFiniteNumber(payload.atr14) ||
     !isFiniteNumber(payload.price) ||
     !isFiniteNumber(payload.stop) ||
     !isFiniteNumber(payload.target) ||
-    !isFiniteNumber(payload.confidenceScore)
+    !isFiniteNumber(payload.ruleScore) ||
+    payload.ruleScore < 0 ||
+    payload.ruleScore > 100
   ) {
     return null;
   }
@@ -76,7 +78,7 @@ function parseSignalInput(value: unknown): SignalInput | null {
     price: payload.price,
     stop: payload.stop,
     target: payload.target,
-    confidenceScore: payload.confidenceScore,
+    ruleScore: payload.ruleScore,
   };
 }
 
@@ -199,7 +201,7 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content:
-              "You are a cautious forex technical-analysis assistant. Review only the supplied historical indicator and rule evidence. Do not invent market data, claim certainty, or treat this as personalized financial advice. The confidenceScore is a qualitative review score, not a probability or forecast. If the direction is WAIT, risk validation failed, or evidence conflicts, use Wait / Monitor and suggest Wait. Consider entry is only a cautious review label and never an instruction or order.",
+              "You are a cautious forex technical-analysis assistant. Review only the supplied historical indicator and rule evidence. Do not invent market data, claim certainty, or treat this as personalized financial advice. The confidenceScore is a qualitative model-review score, not a probability or forecast; ruleScore is a checklist score, also not a probability. A BUY or SELL is only a directional setup. Distinguish pullback conditions that failed from conditions that could not be evaluated due to missing data. Suggest Consider entry only when entryConfirmation is Confirmed using fresh monitoring candles and risk validation passed. If monitoring is stale or unavailable, do not imply entry confirmation. Consider entry is only a cautious review label and never an instruction or order.",
           },
           {
             role: "user",
@@ -220,6 +222,15 @@ export async function POST(request: NextRequest) {
       analysis.suggestedAction = "Wait";
       analysis.riskFlags.push(
         "The model recommendation was constrained by a waiting signal, failed risk validation, or conflicting direction.",
+      );
+    } else if (signal.entryConfirmation !== "Confirmed") {
+      analysis.suggestedAction = "Monitor";
+      analysis.riskFlags.push(
+        signal.entryConfirmation === "Stale data"
+          ? "Monitoring candles are stale; this directional setup is not a confirmed entry."
+          : signal.entryConfirmation === "Not monitored"
+            ? "Entry confirmation is not monitored for this signal."
+            : "Fresh monitoring data has not confirmed price inside the entry zone.",
       );
     } else if (
       analysis.suggestedAction === "Consider entry" &&

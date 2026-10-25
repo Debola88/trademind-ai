@@ -18,6 +18,9 @@ const paperRoute = await import(
 const paperAutoRoute = await import(
   pathToFileURL(path.join(buildRoot, "app-api-paper-trades-auto-route.mjs"))
 );
+const logoutRoute = await import(
+  pathToFileURL(path.join(buildRoot, "app-api-auth-logout-route.mjs"))
+);
 const ingestStore = await import(
   pathToFileURL(path.join(buildRoot, "mock-market-ingest-store.mjs"))
 );
@@ -186,6 +189,21 @@ test("paper-trade API rejects requests without an authenticated user", async () 
     id: "66949a73-08c2-4e6c-b599-e5ef05a82cf7",
     email: "test@example.com",
   });
+});
+
+test("logout revokes the current session and clears its cookie", async () => {
+  mockAuth.resetMockAuth();
+  const token = "a".repeat(43);
+  const response = await logoutRoute.POST(
+    request("/api/auth/logout", undefined, {
+      method: "POST",
+      headers: { cookie: `trademind-auth-session=${token}` },
+    }),
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(mockAuth.lastRevokedToken(), token);
+  assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
 });
 
 test("paper-trade store inserts, manually closes, and candle-settles trades", async () => {

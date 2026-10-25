@@ -19,7 +19,7 @@ import { SettingsPage } from "@/components/pages/settings-page";
 import { cx, formatPrice } from "@/components/pages/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { buildTechnicalSignals, calculateTechnicalIndicators, evaluateSignalConfidence } from "@/lib/technical-signals";
+import { calculateTechnicalIndicators, evaluateSignalRuleScore } from "@/lib/technical-signals";
 import { analyzeSignalWithAi, normalizeAiVerdict } from "@/lib/ai-signal-analysis";
 import { buildTrendPullbackSignal } from "@/lib/strategy/trend-pullback.mjs";
 import { evaluateTradePlanWindow, filterClosedCandles } from "@/lib/trade-plan-window.mjs";
@@ -406,6 +406,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     async function refreshSignals() {
       const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
       const intradayCandles: Record<string, MarketCandle[]> = {};
+      const fourHourCandles: Record<string, MarketCandle[]> = {};
       const monitorCandles: Record<string, MarketCandle[]> = {};
       const dailyCandles: Record<string, MarketCandle[]> = {};
       const errors: string[] = [];
@@ -423,6 +424,20 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               throw new Error(message);
             }
             intradayCandles[symbol] = payload.candles;
+          }),
+          fetch(`/api/market?${new URLSearchParams({ symbol, timeframe: "4H" })}`, {
+            cache: "no-store",
+          }).then(async (response) => {
+            const payload: unknown = await response.json();
+            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+              const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+                ? payload.error
+                : `Unable to load ${symbol} four-hour candles.`;
+              throw new Error(message);
+            }
+            fourHourCandles[symbol] = payload.candles;
+          }).catch((error) => {
+            errors.push(error instanceof Error ? error.message : `Unable to load ${symbol} four-hour candles.`);
           }),
           fetch(`/api/market?${new URLSearchParams({ symbol, timeframe: "1D" })}`, {
             cache: "no-store",
@@ -466,6 +481,11 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               60 * 60 * 1000,
               nowMs,
             );
+            const completedFourHour = filterClosedCandles(
+              fourHourCandles[pair] ?? [],
+              4 * 60 * 60 * 1000,
+              nowMs,
+            );
             const completedDaily = filterClosedCandles(
               daily,
               24 * 60 * 60 * 1000,
@@ -476,14 +496,14 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               15 * 60 * 1000,
               nowMs,
             );
-            if (hourly.length === 0 && daily.length === 0) {
+            if (hourly.length === 0 && completedFourHour.length === 0 && daily.length === 0) {
               return [];
             }
 
             const trendSignal = buildTrendPullbackSignal({
               symbol: pair,
               dailyCandles: completedDaily,
-              h4Candles: hourly,
+              h4Candles: completedFourHour,
               h1Candles: hourly,
               generatedAt: new Date(nowMs).toISOString(),
               accountRiskPercent: 1,
@@ -492,14 +512,24 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               throw new Error(`The trend-pullback strategy returned no explanation for ${pair}.`);
             }
 
-            const indicatorSet = hourly.length > 0 ? calculateTechnicalIndicators(hourly) : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
-            const lastCompletedHour = hourly.at(-1);
-            const validFromMs = lastCompletedHour
-              ? Date.parse(lastCompletedHour.time) + 60 * 60 * 1000
+            const entryCandles = trendSignal.entryTimeframe === "H4"
+              ? completedFourHour
+              : hourly;
+            const indicatorSet = entryCandles.length > 0
+              ? calculateTechnicalIndicators(entryCandles)
+              : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
+            const entryDurationMs = trendSignal.entryTimeframe === "H4"
+              ? 4 * 60 * 60 * 1000
+              : 60 * 60 * 1000;
+            const lastCompletedEntryCandle = trendSignal.entryTimeframe === "H4"
+              ? completedFourHour.at(-1)
+              : hourly.at(-1);
+            const validFromMs = lastCompletedEntryCandle
+              ? Date.parse(lastCompletedEntryCandle.time) + entryDurationMs
               : null;
             const validUntilMs = validFromMs == null
               ? null
-              : validFromMs + 60 * 60 * 1000;
+              : validFromMs + entryDurationMs;
             const planDirection = trendSignal.direction === "BUY" || trendSignal.direction === "SELL"
               ? trendSignal.direction
               : null;
@@ -523,7 +553,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 })
               : null;
             const fallbackPrice = completedMonitoringCandles.at(-1)?.close ??
-              lastCompletedHour?.close ??
+              lastCompletedEntryCandle?.close ??
+              hourly.at(-1)?.close ??
+              completedFourHour.at(-1)?.close ??
               completedDaily.at(-1)?.close ??
               0;
             const midpointEntry =
@@ -545,19 +577,55 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const validFrom = validFromMs == null ? undefined : new Date(validFromMs).toISOString();
             const validUntil = validUntilMs == null ? undefined : new Date(validUntilMs).toISOString();
 
-            const dailyTrend: "Bullish" | "Bearish" | "Neutral" = trendSignal.direction === "BUY" ? "Bullish" : trendSignal.direction === "SELL" ? "Bearish" : "Neutral";
-            const pullbackDetected: "Detected" | "Not detected" = trendSignal.direction === "WAIT" ? "Not detected" : "Detected";
-            const entryConfirmation: "Confirmed" | "Waiting" = trendSignal.direction === "WAIT" ? "Waiting" : "Confirmed";
-            const riskValidation: "Passed" | "Failed" = trendSignal.riskReward != null && trendSignal.stopLoss != null && trendSignal.takeProfit != null ? "Passed" : "Failed";
             const direction: "BUY" | "SELL" | "WAIT" = (trendSignal.direction as "BUY" | "SELL" | "WAIT") ?? "WAIT";
-            const confidence = evaluateSignalConfidence({
+            const dailyTrend: "Bullish" | "Bearish" | "Neutral" =
+              trendSignal.trendDirection === "BUY"
+                ? "Bullish"
+                : trendSignal.trendDirection === "SELL"
+                  ? "Bearish"
+                  : "Neutral";
+            const pullbackDetected: Signal["pullbackDetected"] =
+              !trendSignal.pullbackEvaluated
+                ? "Not evaluated"
+                : trendSignal.pullbackConfirmed
+                  ? "Detected"
+                  : "Not detected";
+            const entryConfirmation: Signal["entryConfirmation"] =
+              windowEvaluation?.status === "READY"
+                ? "Confirmed"
+                : windowEvaluation?.status === "STALE"
+                  ? "Stale data"
+                  : direction === "WAIT"
+                    ? "Not monitored"
+                    : "Waiting";
+            const riskValidation: "Passed" | "Failed" =
+              direction !== "WAIT" &&
+              trendSignal.stopLoss != null &&
+              trendSignal.takeProfit != null &&
+              trendSignal.riskReward != null &&
+              trendSignal.riskReward >= 1.5 &&
+              Number.isFinite(trendSignal.stopLoss) &&
+              Number.isFinite(trendSignal.takeProfit) &&
+              (direction === "BUY"
+                ? trendSignal.stopLoss < midpointEntry &&
+                  trendSignal.takeProfit > midpointEntry
+                : trendSignal.stopLoss > midpointEntry &&
+                  trendSignal.takeProfit < midpointEntry)
+                ? "Passed"
+                : "Failed";
+            const passedSetupChecks = [
+              dailyTrend !== "Neutral",
+              pullbackDetected === "Detected",
+              riskValidation === "Passed",
+            ].filter(Boolean).length;
+            const ruleScore = evaluateSignalRuleScore({
               direction,
               dailyTrend,
               pullbackDetected,
               entryConfirmation,
               riskValidation,
-              passed: trendSignal.direction === "WAIT" ? 0 : 1,
-              total: 1,
+              passed: passedSetupChecks,
+              total: 3,
               rsi14: indicatorSet.rsi14,
             });
             const signalRequest = {
@@ -571,7 +639,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               price,
               stop: stopValue,
               target: targetValue,
-              confidenceScore: confidence.confidenceScore,
+              ruleScore: ruleScore.ruleScore,
             };
             const aiAnalysis = await fetchAiSignalAnalysis(signalRequest);
 
@@ -579,20 +647,20 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               pair,
               direction,
               timeframe: trendSignal.entryTimeframe === "WAIT" ? "1H" : trendSignal.entryTimeframe,
-              passed: trendSignal.direction === "WAIT" ? 0 : 1,
-              total: 1,
+              passed: passedSetupChecks,
+              total: 3,
               rr: currentRewardRisk != null ? `1:${currentRewardRisk.toFixed(1)}` : "—",
               regime: trendSignal.direction === "WAIT" ? "Neutral" : "Trending",
               note: trendSignal.reason,
-              time: lastCompletedHour
-                ? new Date(Date.parse(lastCompletedHour.time) + 60 * 60 * 1000).toISOString()
+              time: lastCompletedEntryCandle
+                ? new Date(Date.parse(lastCompletedEntryCandle.time) + entryDurationMs).toISOString()
                 : daily.at(-1)?.time ?? new Date().toISOString(),
               price,
               ema20: indicatorSet.ema20,
               ema50: indicatorSet.ema50,
               rsi14: indicatorSet.rsi14,
               atr14: indicatorSet.atr14,
-              candleCount: hourly.length,
+              candleCount: entryCandles.length,
               entry: entryValue,
               stop: stopValue,
               target: targetValue,
@@ -605,7 +673,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               validUntil,
               entryStatus: trendSignal.direction === "WAIT"
                 ? undefined
-                : windowEvaluation?.status ?? "MONITORING",
+                : windowEvaluation?.status ?? "STALE",
               monitorPrice: windowEvaluation?.latestPrice ?? undefined,
               monitorTime: windowEvaluation?.latestObservedAt ?? undefined,
               dailyTrend,
@@ -613,9 +681,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               entryConfirmation,
               riskValidation,
               finalDecision: direction,
-              confidenceScore: confidence.confidenceScore,
-              confidenceGrade: confidence.confidenceGrade,
-              rationale: confidence.rationale,
+              ruleScore: ruleScore.ruleScore,
+              ruleGrade: ruleScore.ruleGrade,
+              rationale: ruleScore.rationale,
               aiAnalysis,
             } satisfies Signal];
           }),
@@ -623,18 +691,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
 
         const flattenedSignals = signalsFromStrategy.flat();
 
-        const fallbackSignals = buildTechnicalSignals(
-          Object.fromEntries(
-            pairs.map((pair) => [pair, intradayCandles[pair] ?? []]),
-          ),
-          savedStrategy.rules,
-        );
-
-        const mergedSignals = flattenedSignals.length > 0
-          ? flattenedSignals
-          : fallbackSignals;
-
-        const aiAwareSignals = mergedSignals.map((signal) => {
+        const aiAwareSignals = flattenedSignals.map((signal) => {
           const directionMatch = signal.direction === "WAIT"
             ? signal.aiAnalysis?.verdict === "Wait / Monitor"
             : (signal.aiAnalysis?.verdict ?? "Wait / Monitor").includes(signal.direction === "BUY" ? "Buy" : "Sell");
@@ -1164,6 +1221,18 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               <Bell size={17} />
               <i />
             </Button>
+            <Button
+              variant="ghost"
+              className="h-9 gap-2 rounded-md border border-slate-700/80 bg-slate-900/60 px-3 text-slate-200 hover:bg-slate-800"
+              aria-label="Sign out"
+              disabled={signingOut}
+              onClick={signOut}
+            >
+              <LogOut size={16} />
+              <span className="hidden sm:inline">
+                {signingOut ? "Signing out…" : "Sign out"}
+              </span>
+            </Button>
             <div className="topbar-avatar">AV</div>
           </div>
         </header>
@@ -1388,7 +1457,7 @@ function SignalModal({
       <div className="modal-header">
         <div>
           <span className={cx("direction-pill", signal.direction.toLowerCase())}>
-            {signal.direction} CANDIDATE
+            {signal.direction === "WAIT" ? "WAIT" : `${signal.direction} SETUP`}
           </span>
           <h2 id="signal-modal-title">
             {signal.pair} <span>{signal.timeframe}</span>
@@ -1406,19 +1475,15 @@ function SignalModal({
       </div>
       <div className="modal-prob">
         <div>
-          <span>
-            {signal.aiAnalysis?.source === "openai"
-              ? "OPENAI REVIEW SCORE · NOT A PROBABILITY"
-              : "LOCAL RULE REVIEW · NOT A PROBABILITY"}
-          </span>
-          <strong>{signal.aiAnalysis?.confidenceScore ?? signal.confidenceScore}%</strong>
+          <span>RULE SCORE · CHECKLIST ONLY · NOT A PROBABILITY</span>
+          <strong>{signal.ruleScore}/100</strong>
         </div>
         <div className="modal-progress">
-          <span style={{ width: `${signal.aiAnalysis?.confidenceScore ?? signal.confidenceScore}%` }} />
+          <span style={{ width: `${signal.ruleScore}%` }} />
         </div>
         <div className="score-row">
-          <span className={`confidence-badge ${signal.confidenceGrade.toLowerCase()}`}>
-            {signal.confidenceGrade} grade
+          <span className={`confidence-badge ${signal.ruleGrade.toLowerCase()}`}>
+            {signal.ruleGrade} grade
           </span>
           <span className="muted tiny">RSI {signal.rsi14.toFixed(1)}</span>
         </div>
@@ -1465,11 +1530,15 @@ function SignalModal({
           <span>Plan status</span>
           <strong>
             {signal.direction === "WAIT"
-              ? "Awaiting setup"
+              ? signal.dailyTrend !== "Neutral" && signal.pullbackDetected === "Not detected"
+                ? `${signal.dailyTrend} bias · awaiting pullback`
+                : "Awaiting qualified setup"
               : signal.entryStatus === "READY"
                 ? "Entry zone ready"
                 : signal.entryStatus === "MONITORING"
                   ? "Monitoring for entry"
+                  : signal.entryStatus === "STALE"
+                    ? "Monitoring data stale · not confirmed"
                   : signal.entryStatus === "MISSED"
                     ? "Entry missed · do not chase"
                     : signal.entryStatus === "INVALIDATED"
@@ -1522,7 +1591,7 @@ function SignalModal({
         </div>
       </div>
       <p className="micro-disclaimer">
-        The plan is built from a completed {signal.timeframe} candle and is valid for the following hour (WAT). It becomes actionable only when a fresh 15-minute close confirms price inside the planned entry zone. If price skips the zone, hits the stop first, or the hour expires, do not chase it. Daily candles provide trend and TP structure; there is no London-session filter.
+        A BUY or SELL shows directional setup evidence, not a confirmed entry. The plan is built from a completed {signal.timeframe} candle and is valid for the next {signal.timeframe === "H4" ? "four hours" : "hour"} (WAT). It becomes actionable only when a fresh 15-minute close confirms price inside the planned entry zone. Stale monitoring data cannot confirm entry. If price skips the zone, hits the stop first, or the plan expires, do not chase it. Daily candles provide trend and TP structure; there is no London-session filter.
       </p>
       <div className="ai-explanation">
         <div className="ai-explanation-title">
@@ -1535,13 +1604,24 @@ function SignalModal({
         </div>
       </div>
       <div className="rationale-list">
-        {(signal.aiAnalysis?.reasons ?? signal.rationale).map((reason) => (
+        {signal.rationale.map((reason) => (
           <div key={reason} className="rationale-item">
             <span className="dot" />
             <span>{reason}</span>
           </div>
         ))}
       </div>
+      {signal.aiAnalysis?.reasons && signal.aiAnalysis.reasons.length > 0 && (
+        <div className="rationale-list">
+          <strong className="muted tiny">MODEL REVIEW REASONS</strong>
+          {signal.aiAnalysis.reasons.map((reason) => (
+            <div key={reason} className="rationale-item">
+              <span className="dot" />
+              <span>{reason}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {signal.aiAnalysis?.riskFlags && signal.aiAnalysis.riskFlags.length > 0 && (
         <div className="notice-box">
           <AlertTriangle size={17} />
@@ -1585,6 +1665,8 @@ function SignalModal({
               ? "Load paper order"
               : signal.entryStatus === "EXPIRED"
                 ? "Plan expired"
+                : signal.entryStatus === "STALE"
+                  ? "Monitoring data stale"
                 : signal.entryStatus === "MISSED"
                   ? "Entry missed"
                   : signal.entryStatus === "INVALIDATED"

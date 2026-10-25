@@ -25,6 +25,27 @@ export function SignalsPage({
   loading: boolean;
   error: string | null;
 }) {
+  const planLabel = (signal: Signal) => {
+    if (signal.direction === "WAIT") {
+      if (signal.dailyTrend === "Neutral") return "NO QUALIFIED DIRECTIONAL SETUP";
+      if (signal.pullbackDetected === "Not evaluated") {
+        return `${signal.dailyTrend.toUpperCase()} BIAS · PULLBACK DATA UNAVAILABLE`;
+      }
+      if (signal.pullbackDetected === "Not detected") {
+        return `${signal.dailyTrend.toUpperCase()} BIAS · PULLBACK NOT CONFIRMED`;
+      }
+      return `${signal.dailyTrend.toUpperCase()} BIAS · SETUP NOT QUALIFIED`;
+    }
+    if (signal.entryStatus === "READY") return `${signal.direction} SETUP · ENTRY CONFIRMED`;
+    if (signal.entryStatus === "STALE") return `${signal.direction} SETUP · ENTRY DATA STALE`;
+    if (signal.entryStatus === "MONITORING") return `${signal.direction} SETUP · WAITING FOR ZONE`;
+    if (signal.entryStatus === "UPCOMING") return `${signal.direction} SETUP · ENTRY WINDOW UPCOMING`;
+    if (signal.entryStatus === "MISSED") return `${signal.direction} SETUP · ENTRY MISSED`;
+    if (signal.entryStatus === "INVALIDATED") return `${signal.direction} SETUP · INVALIDATED`;
+    if (signal.entryStatus === "EXPIRED") return `${signal.direction} SETUP · PLAN EXPIRED`;
+    return `${signal.direction} DIRECTIONAL SETUP · ENTRY NOT CONFIRMED`;
+  };
+
   return (
     <div className="dashboard-stack">
       <div className="metrics-grid compact-metrics">
@@ -39,7 +60,7 @@ export function SignalsPage({
           label="Waiting for entry"
           value={String(signals.filter((signal) => signal.entryStatus === "MONITORING" || signal.entryStatus === "UPCOMING").length).padStart(2, "0")}
           icon={Clock3}
-          foot="Valid plans monitoring for their entry zones"
+          foot="Fresh monitor data; entry not yet confirmed"
           tone="amber"
         />
         <MetricCard
@@ -60,7 +81,7 @@ export function SignalsPage({
       <section className="panel">
         <PanelTitle
           title="Signal candidates"
-          subtitle="Rule-based candidates with an external OpenAI review of stored hourly-candle evidence; scores are not probabilities"
+          subtitle="Directional setups, entry freshness, and measured rule evidence. Rule scores are checklist totals, not win probabilities."
         />
         <div className="filters-row">
           <div className="search-field">
@@ -110,10 +131,10 @@ export function SignalsPage({
                 <span
                   className={cx("direction-pill", s.direction.toLowerCase())}
                 >
-                  {s.finalDecision} CANDIDATE
+                  {s.direction === "WAIT" ? "WAIT" : `${s.direction} SETUP`}
                 </span>
-                <span className={`confidence-badge ${s.confidenceGrade.toLowerCase()}`}>
-                  {s.confidenceGrade} · {s.confidenceScore}%
+                <span className={`confidence-badge ${s.ruleGrade.toLowerCase()}`}>
+                  {s.ruleGrade} · {s.ruleScore}/100
                 </span>
               </div>
               <div className="signal-card-pair">
@@ -122,21 +143,12 @@ export function SignalsPage({
               </div>
               {s.entryStatus && (
                 <div className="signal-card-facts">
-                  <span>
-                    {s.entryStatus === "READY"
-                      ? "ENTRY ZONE READY"
-                      : s.entryStatus === "MONITORING"
-                        ? "WAITING FOR ENTRY ZONE"
-                        : s.entryStatus === "EXPIRED"
-                          ? "PLAN EXPIRED"
-                          : s.entryStatus === "MISSED"
-                            ? "ENTRY MISSED"
-                            : s.entryStatus === "INVALIDATED"
-                              ? "SETUP INVALIDATED"
-                              : "PLAN UPCOMING"}
-                  </span>
+                  <span>{planLabel(s)}</span>
                   {s.validUntil && <span>Valid until {new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(s.validUntil))} WAT</span>}
                 </div>
+              )}
+              {!s.entryStatus && (
+                <div className="signal-card-facts"><span>{planLabel(s)}</span></div>
               )}
               <div className="signal-stage-grid">
                 <div><span>Trend</span><strong>{s.dailyTrend}</strong></div>
@@ -146,11 +158,11 @@ export function SignalsPage({
               </div>
               <div className="signal-prob-row">
                 <div>
-                  <strong>{s.confidenceScore}%</strong>
-                  <small>Confidence</small>
+                  <strong>{s.ruleScore}/100</strong>
+                  <small>Rule score · not probability</small>
                 </div>
                 <div className="mini-progress">
-                  <span style={{ width: `${s.confidenceScore}%` }} />
+                  <span style={{ width: `${s.ruleScore}%` }} />
                 </div>
               </div>
               <div className="ai-explanation" style={{ margin: "12px 0" }}>

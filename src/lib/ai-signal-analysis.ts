@@ -47,19 +47,19 @@ export function analyzeSignalWithAi({
   price,
   stop,
   target,
-  confidenceScore,
+  ruleScore,
 }: {
   direction: "BUY" | "SELL" | "WAIT";
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
-  pullbackDetected: "Detected" | "Not detected";
-  entryConfirmation: "Confirmed" | "Waiting";
+  pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
+  entryConfirmation: "Confirmed" | "Waiting" | "Stale data" | "Not monitored";
   riskValidation: "Passed" | "Failed";
   rsi14: number;
   atr14: number;
   price: number;
   stop: number;
   target: number;
-  confidenceScore: number;
+  ruleScore: number;
 }): AiSignalAnalysis {
   const reasons: string[] = [];
   const riskFlags: string[] = [];
@@ -93,17 +93,28 @@ export function analyzeSignalWithAi({
   if (pullbackDetected === "Detected") {
     score += 12;
     reasons.push("A valid lower-timeframe pullback is present, which supports the continuation idea.");
-  } else {
+  } else if (pullbackDetected === "Not detected") {
     score -= 12;
     reasons.push("The pullback check is not yet confirmed, so the setup is weaker.");
+  } else {
+    riskFlags.push("The available data was insufficient to evaluate the pullback conditions.");
+    reasons.push("The pullback conditions could not be evaluated with the available data.");
   }
 
   if (entryConfirmation === "Confirmed") {
     score += 12;
-    reasons.push("Entry confirmation is present, which improves the quality of the setup.");
-  } else {
+    reasons.push("Fresh monitoring data confirms price inside the planned entry zone.");
+  } else if (entryConfirmation === "Waiting") {
     score -= 10;
-    reasons.push("Entry timing is not fully confirmed yet.");
+    reasons.push("Fresh monitoring data is available, but price has not confirmed inside the entry zone.");
+  } else if (entryConfirmation === "Stale data") {
+    score -= 14;
+    reasons.push("Monitoring candles are stale, so current entry confirmation cannot be assessed.");
+    riskFlags.push("Do not treat the directional setup as a confirmed entry while monitoring candles are stale.");
+  } else {
+    score -= 12;
+    reasons.push("This signal path does not monitor a live entry zone.");
+    riskFlags.push("Entry confirmation is not monitored for this signal.");
   }
 
   if (riskValidation === "Passed") {
@@ -140,9 +151,13 @@ export function analyzeSignalWithAi({
     riskFlags.push("The strategy is waiting for confirmation before entry.");
   }
 
-  const normalizedScore = Math.max(0, Math.min(100, Math.round(Math.min(score, confidenceScore + 12))));
+  const normalizedScore = Math.max(0, Math.min(100, Math.round(Math.min(score, ruleScore + 12))));
 
-  if (normalizedScore >= 82 && direction !== "WAIT") {
+  if (
+    normalizedScore >= 82 &&
+    direction !== "WAIT" &&
+    entryConfirmation === "Confirmed"
+  ) {
     const verdict: AiSignalVerdict = direction === "BUY" ? "Strong Buy" : "Strong Sell";
     const suggestedAction: AiSignalAnalysis["suggestedAction"] = "Consider entry";
     return {
