@@ -243,6 +243,10 @@
     @apply relative z-10 w-full max-w-[420px];
   }
 
+  .auth-mobile-brand {
+    @apply mb-9 hidden items-center gap-3;
+  }
+
   .auth-terminal-label {
     @apply mb-4 inline-flex rounded-md bg-slate-800/80 px-2.5 py-1.5 text-[9px] tracking-[0.14em];
   }
@@ -318,21 +322,82 @@
     }
   }
 
-  @media (max-width: 639px) {
-    .auth-market-card {
+  @media (max-width: 1023px) {
+    .auth-shell {
+      @apply flex items-center justify-center p-4 sm:p-6;
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(0, 219, 233, 0.12), transparent 28rem),
+        radial-gradient(ellipse at 100% 100%, rgba(0, 83, 219, 0.1), transparent 24rem),
+        #090d15;
+    }
+
+    .auth-frame {
+      @apply min-h-[calc(100svh-2rem)] w-full max-w-[520px] justify-center rounded-3xl border border-white/[0.08] shadow-[0_24px_90px_rgba(0,0,0,0.45)] sm:min-h-[calc(100svh-3rem)];
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(21, 43, 57, 0.42), transparent 62%),
+        #0b0e16;
+    }
+
+    .auth-story {
       display: none;
     }
 
-    .auth-story-copy h1 {
-      @apply mt-4 text-[2.15rem];
+    .auth-panel {
+      @apply flex-none bg-transparent px-5 py-10 sm:px-10 sm:py-12;
     }
 
-    .auth-intro {
-      @apply mt-3 text-[13px] leading-5;
+    .auth-panel::before {
+      display: none;
     }
 
-    .auth-story-foot {
+    .auth-form-wrap {
+      @apply max-w-[400px];
+    }
+
+    .auth-mobile-brand {
+      @apply flex;
+    }
+
+    .auth-form-wrap h2 {
+      @apply text-[2rem] leading-tight;
+    }
+
+    .auth-subtitle {
+      @apply leading-6;
+    }
+
+    .auth-form {
+      @apply mt-7;
+    }
+
+    .auth-field label {
+      @apply mb-2.5 text-[11px] normal-case tracking-normal text-slate-300;
+    }
+
+    .auth-input-wrap {
+      @apply h-[54px] rounded-xl border-white/[0.09] bg-slate-950/70 px-4;
+    }
+
+    .auth-input-wrap input {
+      @apply text-base;
+    }
+
+    .auth-submit {
+      @apply h-[54px] rounded-xl text-[15px];
+    }
+
+    .auth-account-note {
       @apply mt-6;
+    }
+
+    .auth-security-note {
+      @apply mt-6 pt-4;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .auth-market-card {
+      display: none;
     }
 
     .auth-form-options {
@@ -341,6 +406,22 @@
   }
 
   @media (max-width: 380px) {
+    .auth-shell {
+      @apply p-2;
+    }
+
+    .auth-frame {
+      @apply min-h-[calc(100svh-1rem)] rounded-2xl;
+    }
+
+    .auth-panel {
+      @apply px-4 py-8;
+    }
+
+    .auth-mobile-brand {
+      @apply mb-7;
+    }
+
     .auth-form-options {
       @apply flex-col;
     }

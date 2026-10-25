@@ -102,6 +102,10 @@ export default function LoginForm() {
 
         <section className="auth-panel" aria-labelledby="auth-title">
           <div className="auth-form-wrap">
+            <div className="auth-mobile-brand">
+              <span className="auth-brand-mark"><Activity size={22} /></span>
+              <span className="auth-brand-name">TradeMind <b>AI</b></span>
+            </div>
             <div className="auth-terminal-label"><span /> TERMINAL ACCESS</div>
             <h2 id="auth-title">Welcome back</h2>
             <p className="auth-subtitle">Sign in to open your TradeMind workspace.</p>
