@@ -3,7 +3,8 @@
 TradeMind AI is a dark-first forex analytics and paper-trading application. The repository is an npm-workspaces monorepo:
 
 - `apps/web` — Next.js frontend (default local port 3000).
-- `apps/api` — Express API (default local port 4000).
+- `apps/web/src/app/api` — Next.js API route handlers deployed with the frontend.
+- `apps/api` — server-side data/auth modules and maintenance scripts used by the Next.js routes.
 - `packages/shared` — strategy rules, types, and logic used by both apps.
 - `packages/database` — PostgreSQL migrations.
 
@@ -18,13 +19,10 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-The root development command starts the API and frontend together. Open <http://localhost:3000>; Next.js forwards `/api/...` requests to the Express API at `API_INTERNAL_URL` (default `http://localhost:4000`). The API loads root `.env.local` and `.env`, with existing process variables taking precedence and `.env.local` taking precedence over `.env`.
-
-You can also run either app separately:
+The root development command starts Next.js, which serves both the UI and `/api/...` endpoints. Open <http://localhost:3000>. Server routes and maintenance scripts load root `.env.local` and `.env`, with existing process variables taking precedence and `.env.local` taking precedence over `.env`.
 
 ```bash
 npm run dev:web
-npm run dev:api
 ```
 
 ## Build, lint, and test
@@ -37,20 +35,19 @@ npm test
 
 ## Deployment
 
-Deploy `apps/web` as the Next.js frontend (for example, on Vercel) and deploy `apps/api` as a separate Node.js service. Configure `API_INTERNAL_URL` on the frontend to the public HTTPS base URL of the Express service, without an `/api` suffix. Keep the frontend rewrite enabled so browser requests and the session cookie remain same-origin.
+Deploy the Next.js app and its API routes together on Vercel; no separate Express/API host is required. Set the Vercel project's **Root Directory** to `apps/web`, keep the **Next.js** framework preset and detected build/output settings, and allow the build to access files outside the root directory so it can resolve the root npm workspaces and `packages/shared`.
 
-For Vercel, set the project's **Root Directory** to `apps/web` and keep the **Next.js** framework preset, build command, and output directory at their detected defaults (`next build` and `.next`). Enable access to source files outside the root directory so the build can resolve the root npm workspace and `packages/shared`. Do not set the output directory to the repository-level `.next`: the Next build writes its routes manifest to `apps/web/.next/routes-manifest.json`. After changing these settings, redeploy without reusing a previous build cache.
+Set the database and provider secrets below as Vercel **Environment Variables** for Production (and Preview if needed). Do not set `API_INTERNAL_URL`; browser `/api/...` requests are handled by this same Next.js deployment.
 
-Configure these server-side variables on the API host:
+Configure these server-side variables in Vercel:
 
 - `DATABASE_URL` — PostgreSQL connection string with the hosted database's TLS options.
 - `TIINGO_API_KEY` — Tiingo token with access to the required FX endpoints and intervals.
 - `MARKET_DATA_INGEST_SECRET` — long random bearer token protecting ingestion and automatic forward-test endpoints.
 - `OPENAI_API_KEY` — optional server-side key for AI signal review.
-- `PORT` — API listener port, normally supplied by the hosting platform.
 - Optional paper risk policy: `PAPER_ACCOUNT_BALANCE_USD` and `PAPER_MAX_RISK_PERCENT`.
 
-The frontend does not need provider/database secrets. Set `API_INTERNAL_URL` in its deployment environment. When deploying the web workspace from a monorepo, ensure the host builds from the repository root/workspace context so `@trademind/shared` is available.
+Vercel's function limits apply to API requests; scheduled candle refreshes use small 10-candle updates, while large historical backfills should be run cautiously because a serverless request has a maximum execution duration.
 
 ## Database and login
 
@@ -91,7 +88,7 @@ GitHub Actions refreshes all four Tiingo-supported app intervals for EUR/USD, GB
 
 That is at most 508 scheduled requests per full day and 28 in any clock hour, below the Tiingo plan limits of 1,000/day and 50/hour. The workflow caps its planned schedule at 800/day and 50/hour for additional headroom. These are schedule estimates, not a live Tiingo usage counter; any separate scripts or clients using the same Tiingo token also consume quota. Requests are not automatically retried. Manual GitHub Actions runs are maintenance-only and do not ingest candles. The hourly job also synchronizes paper forward testing from stored candles without additional Tiingo calls. The market-closed check skips unnecessary refreshes, and freshness checks fail the workflow when an expected interval remains stale.
 
-To enable GitHub Actions refreshes, configure the repository variable `MARKET_DATA_API_URL` with the HTTPS base URL of the Express API and the repository secret `MARKET_DATA_INGEST_SECRET` with the same value used by the API. Scheduled workflows may be delayed and are not a real-time monitoring guarantee.
+To enable GitHub Actions refreshes, configure the repository variable `MARKET_DATA_API_URL` with the HTTPS base URL of your Vercel deployment (no `/api` suffix) and the repository secret `MARKET_DATA_INGEST_SECRET` with the same value configured in Vercel. Scheduled workflows may be delayed and are not a real-time monitoring guarantee.
 
 ## Application scope and limitations
 

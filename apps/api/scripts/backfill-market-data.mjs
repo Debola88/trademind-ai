@@ -1,4 +1,8 @@
-const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:4000")
+import { loadProjectEnv } from "./refresh-market-data.mjs";
+
+await loadProjectEnv();
+
+const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:3000")
   .replace(/\/+$/, "");
 const secret = process.env.MARKET_DATA_INGEST_SECRET;
 const count = Number(process.argv[2] ?? "5000");

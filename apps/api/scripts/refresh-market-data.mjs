@@ -96,7 +96,7 @@ export function getScheduledHourlyApiCallUpperBound(symbolCount = 4) {
 }
 
 export async function refreshMarketData({
-  apiUrl = process.env.MARKET_DATA_API_URL ?? "http://localhost:4000",
+  apiUrl = process.env.MARKET_DATA_API_URL ?? "http://localhost:3000",
   maxAgeHours = Number(process.env.MARKET_DATA_MAX_CANDLE_AGE_HOURS ?? "3"),
   hourlyApiCallBudget = Number(process.env.TIINGO_HOURLY_API_CALL_BUDGET ?? "50"),
   dailyApiCallBudget = Number(

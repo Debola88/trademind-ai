@@ -10,17 +10,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: workspaceRoot,
   },
-  transpilePackages: ["@trademind/shared"],
-  async rewrites() {
-    const apiUrl =
-      process.env.API_INTERNAL_URL ?? "http://localhost:4000";
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${apiUrl.replace(/\/+$/, "")}/api/:path*`,
-      },
-    ];
-  },
+  transpilePackages: ["@trademind/api", "@trademind/shared"],
   async headers() {
     return [
       {

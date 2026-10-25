@@ -1,9 +1,13 @@
 import OpenAI from "openai";
-import { Router } from "express";
-import type { AiSignalAnalysis, AiSignalVerdict } from "@trademind/shared/ai-signal-analysis";
-import { requireUser, sendError } from "../lib/http";
+import { NextRequest, NextResponse } from "next/server";
+import type {
+  AiSignalAnalysis,
+  AiSignalVerdict,
+} from "@trademind/shared/ai-signal-analysis";
+import { requireUser, readJson } from "../../../../lib/server/http";
 
-export const aiRouter = Router();
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const verdicts: AiSignalVerdict[] = [
   "Strong Buy",
@@ -44,15 +48,22 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 function parseSignalInput(value: unknown): SignalInput | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
+  if (!value || typeof value !== "object") return null;
   const payload = value as Record<string, unknown>;
   if (
     !isOneOf(payload.direction, ["BUY", "SELL", "WAIT"]) ||
     !isOneOf(payload.dailyTrend, ["Bullish", "Bearish", "Neutral"]) ||
-    !isOneOf(payload.pullbackDetected, ["Detected", "Not detected", "Not evaluated"]) ||
-    !isOneOf(payload.entryConfirmation, ["Confirmed", "Waiting", "Stale data", "Not monitored"]) ||
+    !isOneOf(payload.pullbackDetected, [
+      "Detected",
+      "Not detected",
+      "Not evaluated",
+    ]) ||
+    !isOneOf(payload.entryConfirmation, [
+      "Confirmed",
+      "Waiting",
+      "Stale data",
+      "Not monitored",
+    ]) ||
     !isOneOf(payload.riskValidation, ["Passed", "Failed"]) ||
     !isFiniteNumber(payload.rsi14) ||
     !isFiniteNumber(payload.atr14) ||
@@ -81,11 +92,10 @@ function parseSignalInput(value: unknown): SignalInput | null {
   };
 }
 
-function parseModelResponse(content: string | null): Omit<AiSignalAnalysis, "source"> {
-  if (!content) {
-    throw new Error("OpenAI returned an empty signal review.");
-  }
-
+function parseModelResponse(
+  content: string | null,
+): Omit<AiSignalAnalysis, "source"> {
+  if (!content) throw new Error("OpenAI returned an empty signal review.");
   const result: unknown = JSON.parse(content);
   if (!result || typeof result !== "object") {
     throw new Error("OpenAI returned an invalid signal review.");
@@ -113,7 +123,6 @@ function parseModelResponse(content: string | null): Omit<AiSignalAnalysis, "sou
   ) {
     throw new Error("OpenAI returned an invalid signal review.");
   }
-
   return {
     verdict: payload.verdict,
     confidenceScore: Math.round(payload.confidenceScore),
@@ -124,17 +133,25 @@ function parseModelResponse(content: string | null): Omit<AiSignalAnalysis, "sou
   };
 }
 
-aiRouter.post("/signal-analysis", requireUser, async (request, response) => {
+export async function POST(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (auth.response) return auth.response;
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
-    sendError(response, 503, "OpenAI is not configured. Set OPENAI_API_KEY on the server.");
-    return;
+    return NextResponse.json(
+      { error: "OpenAI is not configured. Set OPENAI_API_KEY on the server." },
+      { status: 503 },
+    );
   }
 
-  const signal = parseSignalInput(request.body);
+  const parsed = await readJson(request);
+  if (parsed.response) return parsed.response;
+  const signal = parseSignalInput(parsed.body);
   if (!signal) {
-    sendError(response, 400, "Signal analysis input is incomplete or invalid.");
-    return;
+    return NextResponse.json(
+      { error: "Signal analysis input is incomplete or invalid." },
+      { status: 400 },
+    );
   }
 
   try {
@@ -162,14 +179,8 @@ aiRouter.post("/signal-analysis", requireUser, async (request, response) => {
                 verdict: { type: "string", enum: verdicts },
                 confidenceScore: { type: "integer", minimum: 0, maximum: 100 },
                 summary: { type: "string" },
-                reasons: {
-                  type: "array",
-                  items: { type: "string" },
-                },
-                riskFlags: {
-                  type: "array",
-                  items: { type: "string" },
-                },
+                reasons: { type: "array", items: { type: "string" } },
+                riskFlags: { type: "array", items: { type: "string" } },
                 suggestedAction: { type: "string", enum: actions },
               },
             },
@@ -189,7 +200,9 @@ aiRouter.post("/signal-analysis", requireUser, async (request, response) => {
       },
       { signal: AbortSignal.timeout(20_000) },
     );
-    const analysis = parseModelResponse(completion.choices[0]?.message.content ?? null);
+    const analysis = parseModelResponse(
+      completion.choices[0]?.message.content ?? null,
+    );
     if (
       signal.direction === "WAIT" ||
       signal.riskValidation === "Failed" ||
@@ -216,10 +229,15 @@ aiRouter.post("/signal-analysis", requireUser, async (request, response) => {
     ) {
       analysis.suggestedAction = "Monitor";
     }
-
-    response.json({ ...analysis, source: "openai" satisfies AiSignalAnalysis["source"] });
+    return NextResponse.json({
+      ...analysis,
+      source: "openai" satisfies AiSignalAnalysis["source"],
+    });
   } catch (error) {
     console.error("OpenAI signal analysis failed.", error);
-    sendError(response, 502, "The OpenAI signal review is temporarily unavailable.");
+    return NextResponse.json(
+      { error: "The OpenAI signal review is temporarily unavailable." },
+      { status: 502 },
+    );
   }
-});
+}

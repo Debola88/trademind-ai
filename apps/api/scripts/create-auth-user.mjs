@@ -3,24 +3,29 @@ import { Client } from "pg";
 import { hashPassword } from "../src/lib/auth-password.mjs";
 
 async function loadLocalEnv() {
-  let contents;
-  try {
-    contents = await readFile(new URL("../../../.env", import.meta.url), "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return;
-    throw error;
-  }
-  for (const line of contents.split(/\r?\n/)) {
-    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || match[1].startsWith("#")) continue;
-    let value = match[2];
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
+  for (const filename of [".env.local", ".env"]) {
+    let contents;
+    try {
+      contents = await readFile(
+        new URL(`../../../${filename}`, import.meta.url),
+        "utf8",
+      );
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
     }
-    process.env[match[1]] ??= value;
+    for (const line of contents.split(/\r?\n/)) {
+      const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (!match || match[1].startsWith("#")) continue;
+      let value = match[2];
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      process.env[match[1]] ??= value;
+    }
   }
 }
 

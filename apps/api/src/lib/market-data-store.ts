@@ -56,7 +56,7 @@ export function getPool() {
   const sharedGlobal = globalThis as PoolGlobal;
   sharedGlobal.marketDataPool ??= new Pool({
     connectionString,
-    max: 10,
+    max: 1,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
   });

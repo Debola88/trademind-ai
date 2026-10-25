@@ -3,23 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./lib/auth": "./src/lib/auth.ts",
+    "./lib/auth-password.mjs": "./src/lib/auth-password.mjs",
+    "./lib/market-data-store": "./src/lib/market-data-store.ts",
+    "./lib/paper-trade-store": "./src/lib/paper-trade-store.ts"
+  },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc --noEmit -p tsconfig.json",
-    "start": "tsx src/index.ts",
     "auth:create-user": "node scripts/create-auth-user.mjs",
     "market-data:backfill": "node scripts/backfill-market-data.mjs",
     "market-data:refresh": "node scripts/refresh-market-data.mjs"
   },
   "dependencies": {
     "@trademind/shared": "*",
-    "express": "^5.1.0",
-    "openai": "^7.41.0",
     "pg": "^8.16.3",
     "tsx": "^4.19.0"
-  },
-  "devDependencies": {
-    "@types/express": "^5.0.0",
-    "@types/pg": "^8.15.5"
   }
 }
