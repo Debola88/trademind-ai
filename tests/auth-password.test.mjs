@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hashPassword, verifyPassword } from "../src/lib/auth-password.mjs";
+import { hashPassword, verifyPassword } from "../apps/api/src/lib/auth-password.mjs";
 
 test("passwords are scrypt-hashed and verified without storing plaintext", async () => {
   const password = "correct horse battery staple";

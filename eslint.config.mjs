@@ -8,6 +8,11 @@ export default defineConfig([
     plugins: {
       "@next/next": nextPlugin,
     },
+    settings: {
+      next: {
+        rootDir: ["apps/web/"],
+      },
+    },
     languageOptions: {
       parser: tsParser,
       ecmaVersion: "latest",
@@ -21,5 +26,5 @@ export default defineConfig([
       ...nextPlugin.configs["core-web-vitals"].rules,
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores(["**/.next/**", "**/out/**", "**/build/**", "**/next-env.d.ts"]),
 ]);

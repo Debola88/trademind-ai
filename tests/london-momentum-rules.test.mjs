@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateLondonMomentumRules } from "../src/lib/london-momentum-rules.mjs";
+import { evaluateLondonMomentumRules } from "../packages/shared/src/london-momentum-rules.mjs";
 import {
   buildTrendPullbackSignal,
   chooseTakeProfit,
   identifyDailyTrend,
-} from "../src/lib/strategy/trend-pullback.mjs";
-import { runTrendPullbackBacktest } from "../src/lib/backtesting/trend-pullback-backtest.ts";
+} from "../packages/shared/src/strategy/trend-pullback.mjs";
+import { runTrendPullbackBacktest } from "../apps/web/src/lib/backtesting/trend-pullback-backtest.ts";
 
 function longCandles() {
   return [

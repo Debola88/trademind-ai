@@ -2,39 +2,28 @@
   "name": "trademind-ai",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint",
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev --workspace @trademind/api\" \"npm run dev --workspace @trademind/web\"",
+    "dev:web": "npm run dev --workspace @trademind/web",
+    "dev:api": "npm run dev --workspace @trademind/api",
+    "build": "npm run build --workspace @trademind/api && npm run build --workspace @trademind/web",
+    "start": "npm run start --workspace @trademind/web",
+    "lint": "eslint apps packages scripts tests",
     "test": "node scripts/run-tests.mjs",
-    "auth:create-user": "node scripts/create-auth-user.mjs",
-    "market-data:backfill": "node scripts/backfill-market-data.mjs",
-    "market-data:refresh": "node scripts/refresh-market-data.mjs"
-  },
-  "dependencies": {
-    "@radix-ui/react-dialog": "^1.3.1",
-    "@radix-ui/react-select": "^2.4.1",
-    "@radix-ui/react-switch": "^1.4.1",
-    "clsx": "^2.1.1",
-    "lucide-react": "^0.468.0",
-    "next": "^16.4.2",
-    "openai": "^7.41.0",
-    "pg": "^8.16.3",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "recharts": "^2.15.0",
-    "tailwind-merge": "^3.7.0"
+    "auth:create-user": "npm run auth:create-user --workspace @trademind/api",
+    "market-data:backfill": "npm run market-data:backfill --workspace @trademind/api",
+    "market-data:refresh": "npm run market-data:refresh --workspace @trademind/api"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.13.0",
-    "@types/pg": "^8.15.5",
-    "@types/react": "^19.0.8",
-    "@types/react-dom": "^19.0.3",
+    "@typescript-eslint/parser": "^8.26.0",
+    "concurrently": "^9.0.0",
     "eslint": "^9.19.0",
-    "eslint-config-next": "^16.4.2",
-    "tailwindcss": "^4.0.0",
     "typescript": "^5.7.3"
   }
 }

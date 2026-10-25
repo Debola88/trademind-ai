@@ -5,7 +5,7 @@ import {
   parseTiingoCandle,
   toTiingoTicker,
   tiingoResampleFrequency,
-} from "../src/lib/tiingo-market-data.mjs";
+} from "../apps/api/src/lib/tiingo-market-data.mjs";
 
 test("Tiingo pair and timeframe mapping match the stored market-data intervals", () => {
   assert.equal(toTiingoTicker("EUR/USD"), "EURUSD");

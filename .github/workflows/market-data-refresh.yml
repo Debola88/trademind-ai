@@ -2,9 +2,14 @@ name: Refresh market data
 
 on:
   schedule:
-    # Four symbols hourly: 96 provider calls in a full day.
+    # Refresh entry-confirmation candles shortly after each 15-minute close:
+    # 16 Tiingo requests per hour across all four symbols.
+    - cron: "2,17,32,47 * * * *"
+    # Refresh the strategy's hourly entry timeframe.
     - cron: "7 * * * *"
-    # Four daily candles: a maximum of 100 scheduled provider calls per day.
+    # Keep 4-hour chart and fallback-strategy data current.
+    - cron: "12 */4 * * *"
+    # Refresh daily trend candles.
     - cron: "27 0 * * *"
   workflow_dispatch:
 
@@ -24,7 +29,8 @@ jobs:
       MARKET_DATA_INGEST_SECRET: ${{ secrets.MARKET_DATA_INGEST_SECRET }}
       MARKET_DATA_SCHEDULE: ${{ github.event.schedule || 'manual-budgeted' }}
       MARKET_DATA_FORCE_REFRESH: "false"
-      MARKET_DATA_DAILY_API_CALL_BUDGET: "100"
+      TIINGO_HOURLY_API_CALL_BUDGET: "50"
+      MARKET_DATA_DAILY_API_CALL_BUDGET: "800"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,4 +49,4 @@ jobs:
             exit 1
           fi
       - name: Refresh scheduled candle timeframe and verify freshness
-        run: node scripts/refresh-market-data.mjs
+        run: node apps/api/scripts/refresh-market-data.mjs

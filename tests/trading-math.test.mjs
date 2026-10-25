@@ -1,35 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   calculatePaperTradePnl,
   calculatePaperTradeRiskUsd,
-} from "../src/lib/paper-trade-math.mjs";
+} from "../packages/shared/src/paper-trade-math.mjs";
 
-const builtLib = process.env.TRADEMIND_TEST_BUILD_DIR;
 const {
   getBacktestHistoryDays,
   resolveCandleExit,
   runLondonMomentumPullback,
   runPortfolioBacktest,
-} = await import(
-  pathToFileURL(path.join(builtLib, "lib-backtest-engine.mjs"))
-);
+} = await import("../apps/web/src/lib/backtest-engine.ts");
 const {
   calculateTechnicalIndicators,
   buildTechnicalSignals,
   evaluateSignalRuleScore,
-} = await import(
-  pathToFileURL(path.join(builtLib, "lib-technical-signals.mjs"))
-);
+} = await import("../apps/web/src/lib/technical-signals.ts");
 const { analyzeSignalWithAi } = await import(
-  pathToFileURL(path.join(builtLib, "lib-ai-signal-analysis.mjs"))
+  "../packages/shared/src/ai-signal-analysis.ts"
 );
 const {
   evaluateTradePlanWindow,
   filterClosedCandles,
-} = await import("../src/lib/trade-plan-window.mjs");
+} = await import("../packages/shared/src/trade-plan-window.mjs");
 
 test("hourly plan window filters unfinished candles and activates only within its next-hour window", () => {
   const now = Date.UTC(2026, 0, 1, 11, 15);

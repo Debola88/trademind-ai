@@ -7,10 +7,11 @@ import { pathToFileURL } from "node:url";
 import {
   getTimeframesForSchedule,
   getScheduledDailyApiCallUpperBound,
+  getScheduledHourlyApiCallUpperBound,
   isForexMarketOpen,
   loadProjectEnv,
   refreshMarketData,
-} from "../scripts/refresh-market-data.mjs";
+} from "../apps/api/scripts/refresh-market-data.mjs";
 
 test("isForexMarketOpen enforces Sunday reopening grace period and weekly boundaries", () => {
   // EDT is UTC-4.
@@ -47,11 +48,14 @@ test("isForexMarketOpen enforces Sunday reopening grace period and weekly bounda
   assert.equal(isForexMarketOpen(new Date("2026-10-24T16:00:00Z")), false);
 });
 
-test("schedule selects the timeframe cadence without excess provider calls", () => {
+test("schedule refreshes all app timeframes within Tiingo hourly and daily limits", () => {
+  assert.deepEqual(getTimeframesForSchedule("2,17,32,47 * * * *"), ["15min"]);
   assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
+  assert.deepEqual(getTimeframesForSchedule("12 */4 * * *"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
   assert.deepEqual(getTimeframesForSchedule("manual-budgeted"), []);
-  assert.equal(getScheduledDailyApiCallUpperBound(), 100);
+  assert.equal(getScheduledHourlyApiCallUpperBound(), 28);
+  assert.equal(getScheduledDailyApiCallUpperBound(), 508);
   assert.deepEqual(getTimeframesForSchedule(""), []);
   assert.throws(() => getTimeframesForSchedule("*/15 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
   assert.throws(() => getTimeframesForSchedule("17 */4 * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
@@ -120,7 +124,7 @@ test("manual workflow dispatch is maintenance-only and skips ingestion", async (
   }
 });
 
-test("refresh rejects a scheduled call upper bound that exceeds the explicit budget", async () => {
+test("refresh rejects a schedule that exceeds the configured daily request budget", async () => {
   await assert.rejects(
     refreshMarketData({
       apiUrl: "https://trademind-test.example",
@@ -128,10 +132,25 @@ test("refresh rejects a scheduled call upper bound that exceeds the explicit bud
       requestDelayMs: 0,
       symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
       schedule: "7 * * * *",
-      dailyApiCallBudget: 99,
+      dailyApiCallBudget: 507,
       now: new Date("2026-10-22T14:05:00.000Z"),
     }),
-    /could make up to 100 provider calls per day, exceeding the daily budget of 99/,
+    /could make up to 508 Tiingo requests per day, exceeding the daily budget of 507/,
+  );
+});
+
+test("refresh rejects a schedule that exceeds the configured hourly request budget", async () => {
+  await assert.rejects(
+    refreshMarketData({
+      apiUrl: "https://trademind-test.example",
+      secret: "test-secret",
+      requestDelayMs: 0,
+      symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+      schedule: "7 * * * *",
+      hourlyApiCallBudget: 27,
+      now: new Date("2026-10-22T14:05:00.000Z"),
+    }),
+    /could make up to 28 Tiingo requests per hour, exceeding the hourly budget of 27/,
   );
 });
 
@@ -232,6 +251,54 @@ test("daily refresh uses one provider call per pair", async () => {
     });
     assert.equal(ingestionCalls.length, 4);
     assert.ok(ingestionCalls.every((call) => call.timeframe === "1day"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("15-minute and 4-hour schedules refresh every pair without invoking forward-test sync", async () => {
+  const originalFetch = globalThis.fetch;
+  const ingestionCalls = [];
+  const freshnessChecks = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      ingestionCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ candlesStored: 10 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/market") {
+      const timeframe = url.searchParams.get("timeframe");
+      freshnessChecks.push(timeframe);
+      const ageHours = timeframe === "15min" ? 0.25 : 4;
+      return new Response(JSON.stringify({
+        latestCandleAt: new Date(Date.now() - ageHours * 3_600_000).toISOString(),
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error(`Unexpected test request: ${url.toString()}`);
+  };
+
+  try {
+    for (const [schedule, timeframe] of [
+      ["2,17,32,47 * * * *", "15min"],
+      ["12 */4 * * *", "4h"],
+    ]) {
+      ingestionCalls.length = 0;
+      freshnessChecks.length = 0;
+      await refreshMarketData({
+        apiUrl: "https://trademind-api.example",
+        secret: "test-secret",
+        requestDelayMs: 0,
+        symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+        schedule,
+        now: new Date("2026-10-22T14:05:00.000Z"),
+      });
+      assert.equal(ingestionCalls.length, 4);
+      assert.ok(ingestionCalls.every((call) => call.timeframe === timeframe));
+      assert.deepEqual(freshnessChecks, Array(4).fill(timeframe));
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
