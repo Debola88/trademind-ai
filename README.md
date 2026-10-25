@@ -39,6 +39,8 @@ npm test
 
 Deploy `apps/web` as the Next.js frontend (for example, on Vercel) and deploy `apps/api` as a separate Node.js service. Configure `API_INTERNAL_URL` on the frontend to the public HTTPS base URL of the Express service, without an `/api` suffix. Keep the frontend rewrite enabled so browser requests and the session cookie remain same-origin.
 
+For Vercel, set the project's **Root Directory** to `apps/web` and keep the **Next.js** framework preset, build command, and output directory at their detected defaults (`next build` and `.next`). Enable access to source files outside the root directory so the build can resolve the root npm workspace and `packages/shared`. Do not set the output directory to the repository-level `.next`: the Next build writes its routes manifest to `apps/web/.next/routes-manifest.json`. After changing these settings, redeploy without reusing a previous build cache.
+
 Configure these server-side variables on the API host:
 
 - `DATABASE_URL` — PostgreSQL connection string with the hosted database's TLS options.
