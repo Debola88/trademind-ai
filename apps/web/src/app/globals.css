@@ -83,7 +83,7 @@
 
 @layer components {
   .auth-shell {
-    @apply min-h-[100svh] p-0 sm:p-4 lg:p-6;
+    @apply grid min-h-[100svh] place-items-center p-0 sm:p-4 lg:p-6;
     background:
       radial-gradient(ellipse at 18% 10%, rgba(0, 219, 233, 0.09), transparent 32rem),
       radial-gradient(ellipse at 82% 90%, rgba(0, 83, 219, 0.1), transparent 30rem),
@@ -91,12 +91,12 @@
   }
 
   .auth-frame {
-    @apply relative mx-auto flex min-h-[100svh] max-w-[1600px] flex-col overflow-hidden border border-white/[0.06] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[calc(100svh-3rem)] lg:flex-row;
+    @apply relative mx-auto flex min-h-[100svh] w-full max-w-[1600px] flex-col overflow-hidden border border-white/[0.06] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[max(640px,calc(100svh-3rem))] lg:flex-row;
     background: #0b0e16;
   }
 
   .auth-story {
-    @apply relative flex w-full flex-col justify-between overflow-hidden p-5 sm:p-8 lg:w-[54%] lg:p-12;
+    @apply relative flex w-full flex-col justify-between overflow-hidden p-5 sm:p-8 lg:w-[54%] lg:p-10 xl:p-12;
     background: linear-gradient(145deg, rgba(24, 27, 36, 0.9), rgba(11, 14, 22, 0.96));
   }
 
@@ -230,7 +230,7 @@
   }
 
   .auth-panel {
-    @apply relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-8 sm:py-10 lg:w-[46%] lg:p-14;
+    @apply relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-8 sm:py-10 lg:w-[46%] lg:p-10 xl:p-14;
   }
 
   .auth-panel::before {
@@ -316,9 +316,13 @@
     @apply mt-7 flex items-center justify-center gap-2 border-t border-white/[0.06] pt-5 text-center text-[10px] leading-4 text-slate-500;
   }
 
-  @media (min-width: 1024px) {
+  @media (min-width: 1024px) and (max-height: 720px) {
+    .auth-shell {
+      @apply items-start;
+    }
+
     .auth-frame {
-      min-height: calc(100svh - 3rem);
+      min-height: 640px;
     }
   }
 

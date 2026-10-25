@@ -57,7 +57,6 @@ export default function LoginForm() {
             <span className="auth-brand-mark"><Activity size={23} /></span>
             <span className="auth-brand-name">TradeMind <b>AI</b></span>
           </div>
-
           <div className="auth-story-copy">
             <p className="auth-eyebrow"><span /> MARKET INTELLIGENCE WORKSPACE</p>
             <h1>Trade with clarity.<br /><span>Not guesswork.</span></h1>
