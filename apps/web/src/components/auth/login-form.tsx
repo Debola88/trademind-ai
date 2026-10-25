@@ -50,33 +50,51 @@ export default function LoginForm() {
   }
 
   return (
-    <main className="auth-shell">
-      <div className="auth-frame">
-        <section className="auth-story" aria-label="TradeMind AI introduction">
-          <div className="auth-brand">
-            <span className="auth-brand-mark"><Activity size={23} /></span>
-            <span className="auth-brand-name">TradeMind <b>AI</b></span>
+    <main className="grid min-h-svh place-items-center bg-[#0b0e16] p-0 [background-image:radial-gradient(ellipse_at_18%_10%,rgba(0,219,233,0.09),transparent_32rem),radial-gradient(ellipse_at_82%_90%,rgba(0,83,219,0.1),transparent_30rem)] sm:p-4 lg:p-6">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-col overflow-hidden border border-white/[0.06] bg-[#0b0e16] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[calc(100svh-3rem)] lg:flex-row">
+        <section
+          className="relative hidden w-full flex-col justify-between overflow-hidden bg-[linear-gradient(145deg,rgba(24,27,36,0.9),rgba(11,14,22,0.96))] p-10 lg:flex lg:w-[50%] xl:p-12 [@media(max-height:680px)]:p-6"
+          aria-label="TradeMind AI introduction"
+        >
+          <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-cyan-400/10 blur-[100px]" />
+          <div className="pointer-events-none absolute -bottom-40 right-0 h-96 w-96 rounded-full bg-blue-700/10 blur-[100px]" />
+
+          <div className="relative z-10 flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-xl border border-cyan-200/10 bg-slate-800/80 text-cyan-300 shadow-inner">
+              <Activity size={23} />
+            </span>
+            <span className="text-lg font-semibold tracking-tight text-slate-100">
+              TradeMind <b className="ml-1 rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">AI</b>
+            </span>
           </div>
-          <div className="auth-story-copy">
-            <p className="auth-eyebrow"><span /> MARKET INTELLIGENCE WORKSPACE</p>
-            <h1>Trade with clarity.<br /><span>Not guesswork.</span></h1>
-            <p className="auth-intro">
+
+          <div className="relative z-10 mt-10 max-w-2xl [@media(max-height:680px)]:mt-4">
+            <p className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.16em] text-slate-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_12px_rgba(0,240,255,0.7)]" />
+              MARKET INTELLIGENCE WORKSPACE
+            </p>
+            <h1 className="mt-5 text-5xl font-semibold leading-[1.08] tracking-[-0.045em] text-slate-100 xl:text-6xl [@media(max-height:680px)]:mt-3 [@media(max-height:680px)]:text-4xl">
+              Trade with clarity.<br /><span className="text-cyan-300">Not guesswork.</span>
+            </h1>
+            <p className="mt-5 max-w-xl text-[15px] leading-6 text-slate-400 [@media(max-height:680px)]:mt-3 [@media(max-height:680px)]:text-sm [@media(max-height:680px)]:leading-5">
               A focused workspace for reviewing forex signals, validating
               strategy rules, and tracking simulated trades.
             </p>
           </div>
 
-          <div className="auth-market-card" aria-label="Illustrative market chart">
-            <div className="auth-market-heading">
+          <div className="relative z-10 my-8 rounded-2xl border border-white/[0.06] bg-slate-900/70 p-5 shadow-2xl backdrop-blur-xl [@media(max-height:680px)]:hidden" aria-label="Illustrative market chart">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="auth-pair-pill">EUR/USD <small>1H</small></span>
-                <p>Illustrative market view</p>
+                <span className="inline-flex items-center gap-2 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold tracking-wide text-slate-100">
+                  EUR/USD <small className="rounded bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold tracking-widest text-cyan-300">1H</small>
+                </span>
+                <p className="mt-2 text-[11px] text-slate-500">Illustrative market view</p>
               </div>
-              <span className="auth-sample-badge">SAMPLE</span>
+              <span className="rounded border border-amber-300/15 bg-amber-300/[0.06] px-2 py-1 text-[9px] font-bold tracking-[0.15em] text-amber-200/80">SAMPLE</span>
             </div>
-            <div className="auth-chart">
-              <div className="auth-chart-grid" />
-              <svg viewBox="0 0 260 100" role="img" aria-label="Decorative sample price chart">
+            <div className="relative mt-4 h-32 overflow-hidden rounded-lg bg-slate-950/50">
+              <div className="absolute inset-0 bg-[repeating-linear-gradient(0deg,transparent_0,transparent_24%,rgba(148,163,184,0.08)_25%),repeating-linear-gradient(90deg,transparent_0,transparent_12.4%,rgba(148,163,184,0.08)_12.5%)]" />
+              <svg className="absolute inset-0 h-full w-full" viewBox="0 0 260 100" role="img" aria-label="Decorative sample price chart">
                 <defs>
                   <linearGradient id="auth-chart-fill" x1="0" x2="0" y1="0" y2="1">
                     <stop offset="0" stopColor="#00dbe9" stopOpacity=".24" />
@@ -87,33 +105,43 @@ export default function LoginForm() {
                 <path d={sampleTicks[1]} fill="none" stroke="#00dbe9" strokeWidth="2" strokeLinecap="round" />
               </svg>
             </div>
-            <div className="auth-market-footer">
-              <span><i /> Stored-candle analysis</span>
-              <span><TrendingUp size={13} /> Strategy review</span>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[10px] text-slate-400">
+              <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,251,190,0.5)]" /> Stored-candle analysis</span>
+              <span className="flex items-center gap-1.5"><TrendingUp size={13} /> Strategy review</span>
             </div>
           </div>
 
-          <div className="auth-story-foot">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-[10px] tracking-wide text-slate-500">
             <span>Built for disciplined decision-making.</span>
-            <span className="auth-private"><ShieldCheck size={14} /> Private workspace</span>
+            <span className="flex items-center gap-1.5 text-slate-400"><ShieldCheck size={14} /> Private workspace</span>
           </div>
         </section>
 
-        <section className="auth-panel" aria-labelledby="auth-title">
-          <div className="auth-form-wrap">
-            <div className="auth-mobile-brand">
-              <span className="auth-brand-mark"><Activity size={22} /></span>
-              <span className="auth-brand-name">TradeMind <b>AI</b></span>
+        <section
+          className="relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-10 sm:py-12 lg:w-[46%] lg:p-10 xl:p-14 [@media(min-width:1024px)_and_(max-height:680px)]:py-6 max-lg:mx-auto max-lg:min-h-[calc(100svh-2rem)] max-lg:max-w-[520px] max-lg:rounded-3xl max-lg:border max-lg:border-white/[0.08] max-lg:bg-[radial-gradient(ellipse_at_50%_0%,rgba(21,43,57,0.42),transparent_62%),#0b0e16] max-lg:shadow-[0_24px_90px_rgba(0,0,0,0.45)] max-sm:px-5 max-sm:py-10 max-[380px]:min-h-[calc(100svh-1rem)] max-[380px]:rounded-2xl max-[380px]:px-4 max-[380px]:py-8"
+          aria-labelledby="auth-title"
+        >
+          <div className="relative z-10 w-full max-w-[420px] max-lg:max-w-[400px]">
+            <div className="mb-9 hidden items-center gap-3 max-lg:flex max-[380px]:mb-7">
+              <span className="grid h-10 w-10 place-items-center rounded-xl border border-cyan-200/10 bg-slate-800/80 text-cyan-300 shadow-inner">
+                <Activity size={22} />
+              </span>
+              <span className="text-lg font-semibold tracking-tight text-slate-100">
+                TradeMind <b className="ml-1 rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">AI</b>
+              </span>
             </div>
-            <div className="auth-terminal-label"><span /> TERMINAL ACCESS</div>
-            <h2 id="auth-title">Welcome back</h2>
-            <p className="auth-subtitle">Sign in to open your TradeMind workspace.</p>
+            <div className="mb-4 inline-flex items-center gap-2 rounded-md bg-slate-800/80 px-2.5 py-1.5 text-[9px] font-semibold tracking-[0.14em] text-slate-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_12px_rgba(0,240,255,0.7)]" />
+              TERMINAL ACCESS
+            </div>
+            <h2 id="auth-title" className="text-3xl font-semibold tracking-[-0.035em] text-slate-100 max-lg:text-[2rem] max-lg:leading-tight">Welcome back</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Sign in to open your TradeMind workspace.</p>
 
-            <form className="auth-form" onSubmit={submit}>
-              <div className="auth-field">
-                <label htmlFor="auth-email">Email address</label>
-                <div className="auth-input-wrap">
-                  <Mail size={17} aria-hidden="true" />
+            <form className="mt-8 space-y-5 max-lg:mt-7" onSubmit={submit}>
+              <div>
+                <label className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 max-lg:mb-2.5 max-lg:text-[11px] max-lg:normal-case max-lg:tracking-normal max-lg:text-slate-300" htmlFor="auth-email">Email address</label>
+                <div className="flex h-12 items-center gap-3 rounded-lg border border-white/[0.06] bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-300/10 max-lg:h-[54px] max-lg:rounded-xl max-lg:border-white/[0.09] max-lg:bg-slate-950/70 max-lg:px-4">
+                  <Mail size={17} aria-hidden="true" className="shrink-0" />
                   <input
                     autoComplete="username"
                     id="auth-email"
@@ -121,15 +149,15 @@ export default function LoginForm() {
                     placeholder="name@domain.com"
                     required
                     type="email"
-                    className="text-base"
+                    className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-100 outline-none placeholder:text-slate-600 max-lg:text-base"
                   />
                 </div>
               </div>
 
-              <div className="auth-field">
-                <label htmlFor="auth-password">Password</label>
-                <div className="auth-input-wrap">
-                  <KeyRound size={17} aria-hidden="true" />
+              <div>
+                <label className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 max-lg:mb-2.5 max-lg:text-[11px] max-lg:normal-case max-lg:tracking-normal max-lg:text-slate-300" htmlFor="auth-password">Password</label>
+                <div className="flex h-12 items-center gap-3 rounded-lg border border-white/[0.06] bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-300/10 max-lg:h-[54px] max-lg:rounded-xl max-lg:border-white/[0.09] max-lg:bg-slate-950/70 max-lg:px-4">
+                  <KeyRound size={17} aria-hidden="true" className="shrink-0" />
                   <input
                     autoComplete="current-password"
                     id="auth-password"
@@ -137,11 +165,11 @@ export default function LoginForm() {
                     placeholder="Enter your password"
                     required
                     type={showPassword ? "text" : "password"}
-                    className="text-base"
+                    className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-100 outline-none placeholder:text-slate-600 max-lg:text-base"
                   />
                   <button
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="auth-password-toggle"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
                     onClick={() => setShowPassword((value) => !value)}
                     type="button"
                   >
@@ -150,30 +178,31 @@ export default function LoginForm() {
                 </div>
               </div>
 
-              <div className="auth-form-options">
-                <label className="auth-remember">
+              <div className="flex flex-wrap items-center justify-between gap-3 max-sm:items-start max-[380px]:flex-col">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
                   <input
                     checked={remember}
                     onChange={(event) => setRemember(event.target.checked)}
                     type="checkbox"
+                    className="h-4 w-4 accent-cyan-300"
                   />
                   <span>Remember this terminal</span>
                 </label>
-                <span className="auth-reset-hint">Forgot password? Contact your administrator.</span>
+                <span className="text-[10px] leading-4 text-slate-500">Forgot password? Contact your administrator.</span>
               </div>
 
-              {error && <p className="auth-error" role="alert">{error}</p>}
+              {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/[0.07] px-3 py-2.5 text-xs leading-5 text-rose-200" role="alert">{error}</p>}
 
-              <button className="auth-submit" disabled={busy} type="submit">
+              <button className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/10 transition hover:brightness-105 active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 max-lg:h-[54px] max-lg:rounded-xl max-lg:text-[15px]" disabled={busy} type="submit">
                 <span>{busy ? "Signing in…" : "Initialize workspace"}</span>
                 <ArrowRight size={18} />
               </button>
             </form>
 
-            <p className="auth-account-note">
+            <p className="mt-7 text-center text-xs leading-5 text-slate-400 max-lg:mt-6 max-[380px]:text-left">
               Accounts are provisioned by your workspace administrator.
             </p>
-            <div className="auth-security-note">
+            <div className="mt-7 flex items-center justify-center gap-2 border-t border-white/[0.06] pt-5 text-center text-[10px] leading-4 text-slate-500 max-lg:mt-6 max-lg:pt-4">
               <ShieldCheck size={15} />
               Sign-in is protected by a private, server-managed session.
             </div>
