@@ -224,11 +224,17 @@ export async function refreshMarketData({
             );
           }
 
-          const params = new URLSearchParams({ symbol, timeframe });
-          const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
-            cache: "no-store",
-            signal: AbortSignal.timeout(20_000),
-          });
+         const params = new URLSearchParams({ symbol, timeframe });
+          const marketResponse = await fetch(
+            `${apiBaseUrl}/api/market?${params}`,
+            {
+              headers: {
+                authorization: `Bearer ${secret}`,
+              },
+              cache: "no-store",
+              signal: AbortSignal.timeout(20_000),
+            },
+          );
           const marketResult = await marketResponse.json().catch(() => ({}));
           if (!marketResponse.ok || typeof marketResult.latestCandleAt !== "string") {
             throw new Error(

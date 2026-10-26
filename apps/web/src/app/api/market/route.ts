@@ -6,8 +6,7 @@ import {
   type MarketSymbol,
   type MarketTimeframe,
 } from "@trademind/api/lib/market-data-store";
-import { requireUser } from "../../../lib/server/http";
-
+import { requireUser, hasValidBearerToken } from "../../../lib/server/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -30,8 +29,10 @@ const candlesPerDay: Record<MarketTimeframe, number> = {
 };
 
 export async function GET(request: NextRequest) {
-  const auth = await requireUser(request);
-  if (auth.response) return auth.response;
+  if (!hasValidBearerToken(request)) {
+    const auth = await requireUser(request);
+    if (auth.response) return auth.response;
+  }
 
   const { searchParams } = request.nextUrl;
   const symbol = searchParams.get("symbol") ?? "EUR/USD";
