@@ -22,7 +22,11 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { calculateTechnicalIndicators, evaluateSignalRuleScore } from "@/lib/technical-signals";
 import { analyzeSignalWithAi, normalizeAiVerdict } from "@trademind/shared/ai-signal-analysis";
 import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
-import { evaluateTradePlanWindow, filterClosedCandles } from "@trademind/shared/trade-plan-window";
+import {
+  evaluateTradePlanWindow,
+  filterClosedCandles,
+  type TradePlanWindowStatus,
+} from "@trademind/shared/trade-plan-window";
 import type { MarketCandle, PageId, PaperRiskPolicy, Position, Signal } from "@trademind/shared/trademind-types";
 
 
@@ -671,9 +675,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               entryMax: trendSignal.entryMax ?? undefined,
               validFrom,
               validUntil,
-              entryStatus: trendSignal.direction === "WAIT"
-                ? undefined
-                : windowEvaluation?.status ?? "STALE",
+        entryStatus: trendSignal.direction === "WAIT"
+  ? undefined
+  : (windowEvaluation?.status as TradePlanWindowStatus | undefined) ?? "STALE",
               monitorPrice: windowEvaluation?.latestPrice ?? undefined,
               monitorTime: windowEvaluation?.latestObservedAt ?? undefined,
               dailyTrend,

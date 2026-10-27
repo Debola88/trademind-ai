@@ -247,8 +247,7 @@ export function buildTechnicalSignals(
       ema50,
       enabledRules,
     });
-    const direction = ruleDecision.direction;
-    const side = direction === "SELL" ? "Short" : "Long";
+const direction: Signal["direction"] = ruleDecision.direction;    const side = direction === "SELL" ? "Short" : "Long";
     const swing = candles.slice(-5);
     const pip = pair.endsWith("JPY") ? 0.01 : 0.0001;
     const stop =
