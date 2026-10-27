@@ -1,46 +1,127 @@
-import type { MarketCandle, Signal } from "@trademind/shared/trademind-types";
-import { evaluateLondonMomentumRules } from "@trademind/shared/london-momentum-rules";
+import { evaluateLondonMomentumRules } from '@trademind/shared/london-momentum-rules';
+import { MarketCandle, Signal } from './../../../../packages/shared/src/trademind-types';
 
 const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"] as const;
 
 function ema(values: number[], period: number) {
   const multiplier = 2 / (period + 1);
   let average =
-    values.slice(0, period).reduce((total, value) => total + value, 0) /
-    period;
+    values.slice(0, period).reduce((total, value) => total + value, 0) / period;
 
   for (let index = period; index < values.length; index += 1) {
-    average =
-      (values[index] - average) * multiplier + average;
+    average = (values[index] - average) * multiplier + average;
   }
   return average;
 }
 
 export function calculateTechnicalIndicators(candles: MarketCandle[]) {
-  const closes = candles.map((candle) => candle.close);
-  const ema20 = ema(closes, 20);
-  const ema50 = ema(closes, 50);
-  const changes = closes.slice(-15).slice(1).map((close, index) => close - closes.slice(-15)[index]);
-  const gains = changes.reduce((total, change) => total + Math.max(change, 0), 0) / 14;
-  const losses = changes.reduce((total, change) => total + Math.max(-change, 0), 0) / 14;
-  const rsi14 = losses === 0 ? 100 : 100 - 100 / (1 + gains / losses);
-  const recent = candles.slice(-14);
-  const atr14 =
-    recent.reduce((total, candle, index) => {
-      const previousClose =
-        candles[candles.length - recent.length + index - 1]?.close ??
-        candle.close;
-      return (
-        total +
-        Math.max(
-          candle.high - candle.low,
-          Math.abs(candle.high - previousClose),
-          Math.abs(candle.low - previousClose),
-        )
-      );
-    }, 0) / recent.length;
+  const period = 14;
 
-  return { ema20, ema50, rsi14, atr14 };
+  if (
+    !Array.isArray(candles) ||
+    candles.length < 50 ||
+    candles.some(
+      (candle) =>
+        !Number.isFinite(candle.open) ||
+        !Number.isFinite(candle.high) ||
+        !Number.isFinite(candle.low) ||
+        !Number.isFinite(candle.close) ||
+        candle.high < candle.low ||
+        candle.high < Math.max(candle.open, candle.close) ||
+        candle.low > Math.min(candle.open, candle.close),
+    )
+  ) {
+    throw new Error(
+      "At least 50 valid OHLC candles are required to calculate technical indicators.",
+    );
+  }
+
+  const closes = candles.map((candle) => candle.close);
+
+  function calculateEma(values: number[], length: number): number {
+    if (values.length < length) {
+      throw new Error(`EMA requires at least ${length} values.`);
+    }
+
+    const seed =
+      values.slice(0, length).reduce((sum, value) => sum + value, 0) / length;
+
+    const multiplier = 2 / (length + 1);
+    let average = seed;
+
+    for (let index = length; index < values.length; index += 1) {
+      average = (values[index] - average) * multiplier + average;
+    }
+
+    return average;
+  }
+
+  // RSI using Wilder's smoothed average gains and losses.
+  const changes: number[] = [];
+
+  for (let index = 1; index < closes.length; index += 1) {
+    changes.push(closes[index] - closes[index - 1]);
+  }
+
+  let averageGain =
+    changes
+      .slice(0, period)
+      .reduce((sum, change) => sum + Math.max(change, 0), 0) / period;
+
+  let averageLoss =
+    changes
+      .slice(0, period)
+      .reduce((sum, change) => sum + Math.max(-change, 0), 0) / period;
+
+  for (let index = period; index < changes.length; index += 1) {
+    const change = changes[index];
+
+    averageGain = (averageGain * (period - 1) + Math.max(change, 0)) / period;
+
+    averageLoss = (averageLoss * (period - 1) + Math.max(-change, 0)) / period;
+  }
+
+  const rsi14 =
+    averageGain === 0 && averageLoss === 0
+      ? 50
+      : averageLoss === 0
+        ? 100
+        : averageGain === 0
+          ? 0
+          : 100 - 100 / (1 + averageGain / averageLoss);
+
+  // ATR using true range and Wilder's smoothing.
+  const trueRanges: number[] = [];
+
+  for (let index = 1; index < candles.length; index += 1) {
+    const candle = candles[index];
+    const previousClose = candles[index - 1].close;
+
+    trueRanges.push(
+      Math.max(
+        candle.high - candle.low,
+        Math.abs(candle.high - previousClose),
+        Math.abs(candle.low - previousClose),
+      ),
+    );
+  }
+
+  let atr14 =
+    trueRanges.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
+
+  for (let index = period; index < trueRanges.length; index += 1) {
+    atr14 = (atr14 * (period - 1) + trueRanges[index]) / period;
+  }
+
+  const ema20 = calculateEma(closes, 20);
+  const ema50 = calculateEma(closes, 50);
+
+  return {
+    ema20,
+    ema50,
+    rsi14,
+    atr14,
+  };
 }
 
 export function evaluateSignalRuleScore({
@@ -73,7 +154,9 @@ export function evaluateSignalRuleScore({
     passed >= 0 &&
     passed <= total;
   if (!validRuleCounts || !Number.isFinite(rsi14)) {
-    throw new Error("Rule-score inputs must contain valid rule counts and RSI.");
+    throw new Error(
+      "Rule-score inputs must contain valid rule counts and RSI.",
+    );
   }
 
   const trendPoints = dailyTrend === "Neutral" ? 0 : 20;
@@ -176,9 +259,10 @@ export function buildTechnicalSignals(
     const target =
       side === "Long" ? last.close + risk * 2 : last.close - risk * 2;
     const dailyTrend = "Neutral";
-    const pullbackDetected = ruleDecision.longChecks[2] || ruleDecision.shortChecks[2]
-      ? "Detected"
-      : "Not detected";
+    const pullbackDetected =
+      ruleDecision.longChecks[2] || ruleDecision.shortChecks[2]
+        ? "Detected"
+        : "Not detected";
     const entryConfirmation = "Not monitored";
     const riskValidation =
       direction !== "WAIT" &&
@@ -198,34 +282,35 @@ export function buildTechnicalSignals(
       rsi14,
     });
 
-    return [{
-      pair,
-      direction,
-      timeframe: "1H",
-      passed: ruleDecision.passed,
-      total: ruleDecision.enabledCount,
-      rr: direction === "WAIT" ? "—" : "1:2.0",
-      regime:
-        Math.abs(ema20 - ema50) > atr14 * 0.25 ? "Trending" : "Ranging",
-      note: `${ruleDecision.passed}/${ruleDecision.enabledCount} enabled London Momentum Pullback rules currently pass. Indicators use ${candles.length} stored hourly candles and ignore the newest candle to avoid using an unfinished bar.`,
-      time: last.time,
-      price: last.close,
-      ema20,
-      ema50,
-      rsi14,
-      atr14,
-      candleCount: candles.length,
-      entry: last.close,
-      stop,
-      target,
-      dailyTrend,
-      pullbackDetected,
-      entryConfirmation,
-      riskValidation,
-      finalDecision: direction,
-      ruleScore: ruleScore.ruleScore,
-      ruleGrade: ruleScore.ruleGrade,
-      rationale: ruleScore.rationale,
-    }];
+    return [
+      {
+        pair,
+        direction,
+        timeframe: "1H",
+        passed: ruleDecision.passed,
+        total: ruleDecision.enabledCount,
+        rr: direction === "WAIT" ? "—" : "1:2.0",
+        regime: Math.abs(ema20 - ema50) > atr14 * 0.25 ? "Trending" : "Ranging",
+        note: `${ruleDecision.passed}/${ruleDecision.enabledCount} enabled London Momentum Pullback rules currently pass. Indicators use ${candles.length} stored hourly candles and ignore the newest candle to avoid using an unfinished bar.`,
+        time: last.time,
+        price: last.close,
+        ema20,
+        ema50,
+        rsi14,
+        atr14,
+        candleCount: candles.length,
+        entry: last.close,
+        stop,
+        target,
+        dailyTrend,
+        pullbackDetected,
+        entryConfirmation,
+        riskValidation,
+        finalDecision: direction,
+        ruleScore: ruleScore.ruleScore,
+        ruleGrade: ruleScore.ruleGrade,
+        rationale: ruleScore.rationale,
+      },
+    ];
   });
 }

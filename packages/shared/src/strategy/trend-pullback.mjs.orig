@@ -1,0 +1,497 @@
+export function ema(values, period) {
+  if (!Array.isArray(values) || values.length === 0) {
+    return [];
+  }
+
+  const usablePeriod = Math.min(period, values.length);
+  if (usablePeriod <= 1) {
+    return [...values];
+  }
+
+  const output = Array(values.length).fill(null);
+  const multiplier = 2 / (usablePeriod + 1);
+  let average = values
+    .slice(0, usablePeriod)
+    .reduce((sum, value) => sum + value, 0) / usablePeriod;
+
+  for (let index = 0; index < values.length; index += 1) {
+    if (index < usablePeriod - 1) {
+      output[index] = null;
+      continue;
+    }
+    if (index === usablePeriod - 1) {
+      output[index] = average;
+      continue;
+    }
+    average = (values[index] - average) * multiplier + average;
+    output[index] = average;
+  }
+
+  return output;
+}
+
+export function atr(candles, period = 14) {
+  if (!Array.isArray(candles) || candles.length === 0) {
+    return 0;
+  }
+
+  const window = candles.slice(-Math.max(1, period));
+  let total = 0;
+  for (let index = 0; index < window.length; index += 1) {
+    const candle = window[index];
+    const previousClose = index === 0 ? window[0].close : window[index - 1].close;
+    total += Math.max(
+      candle.high - candle.low,
+      Math.abs(candle.high - previousClose),
+      Math.abs(candle.low - previousClose),
+    );
+  }
+
+  return total / window.length;
+}
+
+export function identifyDailyTrend(dailyCandles) {
+  if (!Array.isArray(dailyCandles) || dailyCandles.length < 200) {
+    return {
+      direction: "WAIT",
+      reason: "Insufficient daily history for a valid trend read.",
+      ema50: null,
+      ema200: null,
+      close: null,
+    };
+  }
+
+  const closes = dailyCandles.map((candle) => candle.close);
+  const ema50Series = ema(closes, 50);
+  const ema200Series = ema(closes, 200);
+  const ema50 = ema50Series.at(-1);
+  const ema200 = ema200Series.at(-1);
+  const recentClose = dailyCandles.at(-1)?.close ?? null;
+
+  if (recentClose === null || ema50 === null || ema200 === null) {
+    return {
+      direction: "WAIT",
+      reason: "Unable to calculate the current daily trend.",
+      ema50: null,
+      ema200: null,
+      close: recentClose,
+    };
+  }
+
+  if (recentClose > ema200 && ema50 > ema200) {
+    return {
+      direction: "BUY",
+      reason: "Daily trend is bullish: price is above the 200 EMA and the 50 EMA is above the 200 EMA.",
+      ema50,
+      ema200,
+      close: recentClose,
+    };
+  }
+
+  if (recentClose < ema200 && ema50 < ema200) {
+    return {
+      direction: "SELL",
+      reason: "Daily trend is bearish: price is below the 200 EMA and the 50 EMA is below the 200 EMA.",
+      ema50,
+      ema200,
+      close: recentClose,
+    };
+  }
+
+  return {
+    direction: "WAIT",
+    reason: "Daily trend is neutral or not strong enough to qualify for a trend-following trade.",
+    ema50,
+    ema200,
+    close: recentClose,
+  };
+}
+
+function resolveEntryTimeframe(h4Candles, h1Candles) {
+  if (Array.isArray(h1Candles) && h1Candles.length >= 20) {
+    return "H1";
+  }
+  if (Array.isArray(h4Candles) && h4Candles.length >= 20) {
+    return "H4";
+  }
+  if (Array.isArray(h1Candles) && h1Candles.length > 0) return "H1";
+  if (Array.isArray(h4Candles) && h4Candles.length > 0) return "H4";
+  return "WAIT";
+}
+
+export function chooseTakeProfit({
+  direction,
+  entry,
+  riskDistance,
+  dailyCandles,
+  symbol,
+}) {
+  const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
+  const dailyAtr = atr(dailyCandles, 14);
+  const targetBuffer = Math.max(dailyAtr * 0.1, pip * 0.5);
+  const recentDaily = dailyCandles.slice(-120);
+  const swingLevels = [];
+
+  for (let index = 2; index < recentDaily.length - 2; index += 1) {
+    const candle = recentDaily[index];
+    const neighbors = recentDaily.slice(index - 2, index + 3);
+    const isSwingHigh = neighbors.every(
+      (neighbor, neighborIndex) =>
+        neighborIndex === 2 || candle.high > neighbor.high,
+    );
+    const isSwingLow = neighbors.every(
+      (neighbor, neighborIndex) =>
+        neighborIndex === 2 || candle.low < neighbor.low,
+    );
+    if (direction === "BUY" && isSwingHigh && candle.high > entry) {
+      swingLevels.push(candle.high);
+    } else if (direction === "SELL" && isSwingLow && candle.low < entry) {
+      swingLevels.push(candle.low);
+    }
+  }
+
+  if (swingLevels.length === 0) {
+    return {
+      takeProfit: direction === "BUY"
+        ? entry + riskDistance * 2
+        : entry - riskDistance * 2,
+      basis: "2R fallback · no confirmed daily swing",
+    };
+  }
+
+  const nearestSwing = direction === "BUY"
+    ? Math.min(...swingLevels)
+    : Math.max(...swingLevels);
+  const structuralTarget = direction === "BUY"
+    ? nearestSwing - targetBuffer
+    : nearestSwing + targetBuffer;
+  const threeRTarget = direction === "BUY"
+    ? entry + riskDistance * 3
+    : entry - riskDistance * 3;
+  const takeProfit = direction === "BUY"
+    ? Math.min(structuralTarget, threeRTarget)
+    : Math.max(structuralTarget, threeRTarget);
+  const rewardRisk = Math.abs(takeProfit - entry) / riskDistance;
+
+  if (rewardRisk < 1.5) {
+    return {
+      takeProfit: null,
+      basis: null,
+      reason: "The nearest confirmed daily swing leaves less than 1.5R of room. Wait for a better entry or a new setup.",
+    };
+  }
+
+  return {
+    takeProfit,
+    basis: structuralTarget === takeProfit
+      ? "Nearest confirmed daily swing · buffered"
+      : "3R cap before daily swing",
+  };
+}
+
+/**
+ * @param {{
+ *   symbol: string,
+ *   dailyCandles: Array<{ time: string, open: number, high: number, low: number, close: number }>,
+ *   h4Candles?: Array<{ time: string, open: number, high: number, low: number, close: number }>,
+ *   h1Candles?: Array<{ time: string, open: number, high: number, low: number, close: number }>,
+ *   generatedAt?: string,
+ *   accountRiskPercent?: number,
+ * }} options
+ */
+export function buildTrendPullbackSignal({
+  symbol,
+  dailyCandles,
+  h4Candles = [],
+  h1Candles = [],
+  generatedAt = new Date().toISOString(),
+  accountRiskPercent = 1,
+}) {
+  const trend = identifyDailyTrend(dailyCandles);
+  const validationCandles = resolveEntryTimeframe(h4Candles, h1Candles);
+
+  if (trend.direction === "WAIT") {
+    return {
+      symbol,
+      direction: "WAIT",
+      trendDirection: "WAIT",
+      pullbackConfirmed: false,
+      pullbackEvaluated: false,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      status: "Waiting",
+      reason: trend.reason,
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: dailyCandles.at(-1)?.time ?? null,
+      riskPercent: accountRiskPercent,
+    };
+  }
+
+  const timeFrameCandles = validationCandles === "H1" ? h1Candles : h4Candles;
+  if (!Array.isArray(timeFrameCandles) || timeFrameCandles.length < 20) {
+    return {
+      symbol,
+      direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: false,
+      pullbackEvaluated: false,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      status: "Waiting",
+      reason: `Not enough ${validationCandles} candles to validate a pullback entry.`,
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: dailyCandles.at(-1)?.time ?? null,
+      riskPercent: accountRiskPercent,
+    };
+  }
+
+  const indicatorCandles = timeFrameCandles.slice(-20);
+  const swingCandles = timeFrameCandles.slice(-5);
+  const lastCandle = indicatorCandles.at(-1);
+  const previousCandle = indicatorCandles.at(-2) ?? lastCandle;
+  if (!lastCandle || !previousCandle) {
+    return {
+      symbol,
+      direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: false,
+      pullbackEvaluated: false,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      status: "Waiting",
+      reason: "No completed intraday candles are available for the pullback check.",
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: dailyCandles.at(-1)?.time ?? null,
+      riskPercent: accountRiskPercent,
+    };
+  }
+
+  const ema20 = ema(indicatorCandles.map((candle) => candle.close), 20).at(-1) ?? lastCandle.close;
+  const recentLow = Math.min(...swingCandles.map((candle) => candle.low));
+  const recentHigh = Math.max(...swingCandles.map((candle) => candle.high));
+  const recentClose = indicatorCandles.at(-1)?.close ?? lastCandle.close;
+  const atrValue = atr(indicatorCandles, 14);
+
+  if (trend.direction === "BUY") {
+    const hasPullbackConfirmation =
+      lastCandle.close > ema20 &&
+      lastCandle.close > previousCandle.close &&
+      lastCandle.low <= recentClose + atrValue * 0.5;
+
+    if (!hasPullbackConfirmation) {
+      return {
+        symbol,
+        direction: "WAIT",
+        trendDirection: trend.direction,
+        pullbackConfirmed: false,
+        pullbackEvaluated: true,
+        trendTimeframe: "D1",
+        entryTimeframe: validationCandles,
+        entryMin: null,
+        entryMax: null,
+        stopLoss: null,
+        takeProfit: null,
+        riskReward: null,
+        status: "Waiting",
+        reason: `Bullish trend is present, but the pullback is not yet confirmed on the ${validationCandles} chart.`,
+        generatedAt,
+        expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+        signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+        candleTime: lastCandle.time,
+        riskPercent: accountRiskPercent,
+      };
+    }
+
+    const entryMin = Math.max(lastCandle.low, recentLow);
+    const entryMax = lastCandle.close;
+    const stopLoss = Math.min(recentLow, ema20) - atrValue * 0.25;
+    const entry = (entryMin + entryMax) / 2;
+    const riskDistance = Math.max(Math.abs(entry - stopLoss), 0.0000001);
+    const targetPlan = chooseTakeProfit({
+      direction: "BUY",
+      entry,
+      riskDistance,
+      dailyCandles,
+      symbol,
+    });
+    if (targetPlan.takeProfit == null) {
+      return {
+        symbol,
+        direction: "WAIT",
+        trendDirection: trend.direction,
+        pullbackConfirmed: true,
+        pullbackEvaluated: true,
+        trendTimeframe: "D1",
+        entryTimeframe: validationCandles,
+        entryMin: null,
+        entryMax: null,
+        stopLoss: null,
+        takeProfit: null,
+        riskReward: null,
+        status: "Waiting",
+        reason: targetPlan.reason,
+        generatedAt,
+        expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+        signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+        candleTime: lastCandle.time,
+        riskPercent: accountRiskPercent,
+      };
+    }
+    const takeProfit = targetPlan.takeProfit;
+    const riskReward = Number((Math.abs(takeProfit - entry) / riskDistance).toFixed(2));
+
+    return {
+      symbol,
+      direction: "BUY",
+      trendDirection: trend.direction,
+      pullbackConfirmed: true,
+      pullbackEvaluated: true,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin,
+      entryMax,
+      stopLoss,
+      takeProfit,
+      riskReward,
+      targetBasis: targetPlan.basis,
+      status: "Waiting",
+      reason: `Bullish daily trend confirmed. Price pulled back into support and the latest ${validationCandles} candle closed above the pullback zone and the short-term EMA.`,
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: lastCandle.time,
+      riskPercent: accountRiskPercent,
+    };
+  }
+
+  const hasPullbackConfirmation =
+    lastCandle.close < ema20 &&
+    lastCandle.close < previousCandle.close &&
+    lastCandle.high >= recentClose - atrValue * 0.5;
+
+  if (!hasPullbackConfirmation) {
+    return {
+      symbol,
+      direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: false,
+      pullbackEvaluated: true,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      status: "Waiting",
+      reason: `Bearish trend is present, but the pullback is not yet confirmed on the ${validationCandles} chart.`,
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: lastCandle.time,
+      riskPercent: accountRiskPercent,
+    };
+  }
+
+  const entryMin = lastCandle.close;
+  const entryMax = Math.min(lastCandle.high, recentHigh);
+  const stopLoss = Math.max(recentHigh, ema20) + atrValue * 0.25;
+  const entry = (entryMin + entryMax) / 2;
+  const riskDistance = Math.max(Math.abs(stopLoss - entry), 0.0000001);
+  const targetPlan = chooseTakeProfit({
+    direction: "SELL",
+    entry,
+    riskDistance,
+    dailyCandles,
+    symbol,
+  });
+  if (targetPlan.takeProfit == null) {
+    return {
+      symbol,
+      direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: true,
+      pullbackEvaluated: true,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      status: "Waiting",
+      reason: targetPlan.reason,
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: lastCandle.time,
+      riskPercent: accountRiskPercent,
+    };
+  }
+  const takeProfit = targetPlan.takeProfit;
+  const riskReward = Number((Math.abs(entry - takeProfit) / riskDistance).toFixed(2));
+
+  return {
+    symbol,
+    direction: "SELL",
+    trendDirection: trend.direction,
+    pullbackConfirmed: true,
+    pullbackEvaluated: true,
+    trendTimeframe: "D1",
+    entryTimeframe: validationCandles,
+    entryMin,
+    entryMax,
+    stopLoss,
+    takeProfit,
+    riskReward,
+    targetBasis: targetPlan.basis,
+    status: "Waiting",
+    reason: `Bearish daily trend confirmed. Price retraced into resistance and the latest ${validationCandles} candle closed below the pullback zone and the short-term EMA.`,
+    generatedAt,
+    expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+    signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+    candleTime: lastCandle.time,
+    riskPercent: accountRiskPercent,
+  };
+}
+
+export function buildTrendPullbackSignals({
+  symbol,
+  dailyCandles,
+  h4Candles = [],
+  h1Candles = [],
+  generatedAt = new Date().toISOString(),
+  accountRiskPercent = 1,
+}) {
+  return [
+    buildTrendPullbackSignal({
+      symbol,
+      dailyCandles,
+      h4Candles,
+      h1Candles,
+      generatedAt,
+      accountRiskPercent,
+    }),
+  ];
+}

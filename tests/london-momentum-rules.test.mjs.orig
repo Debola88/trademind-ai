@@ -1,0 +1,489 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { evaluateLondonMomentumRules } from "../packages/shared/src/london-momentum-rules.mjs";
+import {
+  buildTrendPullbackSignal,
+  chooseTakeProfit,
+  identifyDailyTrend,
+} from "../packages/shared/src/strategy/trend-pullback.mjs";
+import { runTrendPullbackBacktest } from "../apps/web/src/lib/backtesting/trend-pullback-backtest.ts";
+
+function longCandles() {
+  return [
+    ...Array.from({ length: 5 }, (_, index) => ({
+      time: new Date(Date.UTC(2024, 0, 8, 7 + index)).toISOString(),
+      open: 1.25,
+      high: 1.5,
+      low: 1.35,
+      close: 1.2,
+    })),
+    {
+      time: "2024-01-08T08:00:00.000Z",
+      open: 1.2,
+      high: 1.6,
+      low: 0.9,
+      close: 1.25,
+    },
+  ];
+}
+
+function shortCandles() {
+  return [
+    ...Array.from({ length: 5 }, (_, index) => ({
+      time: new Date(Date.UTC(2024, 0, 8, 7 + index)).toISOString(),
+      open: 1.17,
+      high: 1.185,
+      low: 1.0,
+      close: 1.18,
+    })),
+    {
+      time: "2024-01-08T08:00:00.000Z",
+      open: 1.3,
+      high: 1.5,
+      low: 1.0,
+      close: 1.15,
+    },
+  ];
+}
+
+function evaluate(candles, ema20, ema50, enabledRules) {
+  return evaluateLondonMomentumRules({
+    candles,
+    signalIndex: candles.length - 1,
+    ema20,
+    ema50,
+    enabledRules,
+  });
+}
+
+const allRulesEnabled = [true, true, true, true, true];
+
+test("the five enabled rules allow a qualifying long and short", () => {
+  assert.equal(evaluate(longCandles(), 1.2, 1.1, allRulesEnabled).direction, "BUY");
+  assert.equal(evaluate(shortCandles(), 1.2, 1.3, allRulesEnabled).direction, "SELL");
+});
+
+test("disabling each failed long rule ignores only that rule", () => {
+  const cases = [
+    {
+      index: 0,
+      candles: longCandles(),
+      ema20: 1.2,
+      ema50: 1.3,
+    },
+    {
+      index: 1,
+      candles: longCandles().map((candle, index, candles) =>
+        index === candles.length - 1
+          ? { ...candle, time: "2024-01-08T12:00:00.000Z" }
+          : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.1,
+    },
+    {
+      index: 2,
+      candles: longCandles().map((candle, index, candles) =>
+        index === candles.length - 1 ? { ...candle, low: 1.31 } : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.1,
+    },
+    {
+      index: 3,
+      candles: longCandles().map((candle, index, candles) =>
+        index < candles.length - 1 ? { ...candle, low: 0.8 } : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.1,
+    },
+    {
+      index: 4,
+      candles: longCandles().map((candle, index, candles) =>
+        index === candles.length - 1 ? { ...candle, open: 1.3 } : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.1,
+    },
+  ];
+
+  for (const { index, candles, ema20, ema50 } of cases) {
+    assert.equal(
+      evaluate(candles, ema20, ema50, allRulesEnabled).direction,
+      "WAIT",
+      `enabled rule ${index} should reject the long setup`,
+    );
+    const toggledRules = [...allRulesEnabled];
+    toggledRules[index] = false;
+    assert.equal(
+      evaluate(candles, ema20, ema50, toggledRules).direction,
+      "BUY",
+      `disabled rule ${index} should not impose an alternate filter`,
+    );
+  }
+});
+
+test("disabling each failed short rule ignores only that rule", () => {
+  const cases = [
+    {
+      index: 0,
+      candles: shortCandles(),
+      ema20: 1.2,
+      ema50: 1.1,
+    },
+    {
+      index: 1,
+      candles: shortCandles().map((candle, index, candles) =>
+        index === candles.length - 1
+          ? { ...candle, time: "2024-01-08T12:00:00.000Z" }
+          : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.3,
+    },
+    {
+      index: 2,
+      candles: shortCandles().map((candle, index, candles) =>
+        index === candles.length - 1 ? { ...candle, high: 1.19 } : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.3,
+    },
+    {
+      index: 3,
+      candles: shortCandles().map((candle, index, candles) =>
+        index < candles.length - 1 ? { ...candle, high: 1.6 } : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.3,
+    },
+    {
+      index: 4,
+      candles: shortCandles().map((candle, index, candles) =>
+        index === candles.length - 1 ? { ...candle, open: 1.1 } : candle,
+      ),
+      ema20: 1.2,
+      ema50: 1.3,
+    },
+  ];
+
+  for (const { index, candles, ema20, ema50 } of cases) {
+    assert.equal(
+      evaluate(candles, ema20, ema50, allRulesEnabled).direction,
+      "WAIT",
+      `enabled rule ${index} should reject the short setup`,
+    );
+    const toggledRules = [...allRulesEnabled];
+    toggledRules[index] = false;
+    assert.equal(
+      evaluate(candles, ema20, ema50, toggledRules).direction,
+      "SELL",
+      `disabled rule ${index} should not impose an alternate filter`,
+    );
+  }
+});
+
+test("all rules disabled produces no candidate", () => {
+  assert.equal(
+    evaluate(longCandles(), 1.2, 1.1, [false, false, false, false, false]).direction,
+    "WAIT",
+  );
+});
+
+function makeDailyCandles(trend, startValue = 1.1) {
+  const candles = [];
+  let price = startValue;
+  for (let i = 0; i < 220; i += 1) {
+    price += trend === "bullish" ? 0.004 : -0.004;
+    candles.push({
+      time: new Date(Date.UTC(2024, 0, i + 1)).toISOString(),
+      open: price,
+      high: price + 0.012,
+      low: price - 0.012,
+      close: price + (trend === "bullish" ? 0.006 : -0.006),
+    });
+  }
+  return candles;
+}
+
+function makeH1Candles(direction = "bullish") {
+  const candles = [];
+  let price = 1.2;
+  for (let i = 0; i < 25; i += 1) {
+    const change = direction === "bullish" ? 0.002 : -0.002;
+    const open = price;
+    const close = open + change;
+    const high = Math.max(open, close) + 0.004;
+    const low = Math.min(open, close) - 0.004;
+    candles.push({ time: new Date(Date.UTC(2024, 0, 1, i)).toISOString(), open, high, low, close });
+    price = close;
+  }
+  return candles;
+}
+
+test("daily trend classification identifies bullish and bearish regimes", () => {
+  const bullish = identifyDailyTrend(makeDailyCandles("bullish", 1.08));
+  const bearish = identifyDailyTrend(makeDailyCandles("bearish", 1.2));
+
+  assert.equal(bullish.direction, "BUY");
+  assert.equal(bearish.direction, "SELL");
+});
+
+test("trend-pullback signal emits BUY and SELL plans with valid zones and risk metrics", () => {
+  const bullishSignal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h4Candles: makeH1Candles("bullish"),
+    h1Candles: makeH1Candles("bullish"),
+  });
+  const bearishSignal = buildTrendPullbackSignal({
+    symbol: "GBP/USD",
+    dailyCandles: makeDailyCandles("bearish", 1.3),
+    h4Candles: makeH1Candles("bearish"),
+    h1Candles: makeH1Candles("bearish"),
+  });
+
+  assert.equal(bullishSignal.direction, "BUY");
+  assert.equal(bullishSignal.entryTimeframe, "H1");
+  assert.equal(bullishSignal.candleTime, makeH1Candles("bullish").at(-1).time);
+  assert.equal(bullishSignal.trendDirection, "BUY");
+  assert.equal(bullishSignal.pullbackConfirmed, true);
+  assert.ok(bullishSignal.entryMin != null && bullishSignal.entryMax != null);
+  assert.ok(bullishSignal.stopLoss != null && bullishSignal.takeProfit != null);
+  assert.ok(bullishSignal.riskReward > 0);
+  const bullishEntry = (bullishSignal.entryMin + bullishSignal.entryMax) / 2;
+  assert.ok(
+    Math.abs(
+      bullishSignal.riskReward -
+        Math.abs(bullishSignal.takeProfit - bullishEntry) /
+          Math.abs(bullishEntry - bullishSignal.stopLoss),
+    ) < 0.01,
+  );
+  assert.match(bullishSignal.targetBasis, /2R fallback|daily swing|3R cap/);
+
+  assert.equal(bearishSignal.direction, "SELL");
+  assert.equal(bearishSignal.trendDirection, "SELL");
+  assert.equal(bearishSignal.pullbackConfirmed, true);
+  assert.ok(bearishSignal.entryMin != null && bearishSignal.entryMax != null);
+  assert.ok(bearishSignal.stopLoss != null && bearishSignal.takeProfit != null);
+  assert.ok(bearishSignal.riskReward > 0);
+});
+
+test("trend-pullback uses supplied four-hour candles when hourly data is unavailable", () => {
+  const fourHourCandles = makeH1Candles("bullish").map((candle, index) => ({
+    ...candle,
+    time: new Date(Date.UTC(2024, 0, 1) + index * 4 * 60 * 60 * 1000).toISOString(),
+  }));
+  const signal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h4Candles: fourHourCandles,
+  });
+
+  assert.equal(signal.entryTimeframe, "H4");
+  assert.equal(signal.candleTime, fourHourCandles.at(-1).time);
+  assert.equal(signal.direction, "BUY");
+});
+
+test("trend-pullback falls back to sufficient four-hour history when hourly history is insufficient", () => {
+  const fourHourCandles = makeH1Candles("bullish").map((candle, index) => ({
+    ...candle,
+    time: new Date(Date.UTC(2024, 0, 1) + index * 4 * 60 * 60 * 1000).toISOString(),
+  }));
+  const signal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h4Candles: fourHourCandles,
+    h1Candles: fourHourCandles.slice(-5),
+  });
+
+  assert.equal(signal.entryTimeframe, "H4");
+  assert.equal(signal.candleTime, fourHourCandles.at(-1).time);
+});
+
+test("daily trend and pullback evidence remain visible when the final direction is WAIT", () => {
+  const signal = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.09),
+    h1Candles: [],
+  });
+
+  assert.equal(signal.direction, "WAIT");
+  assert.equal(signal.trendDirection, "BUY");
+  assert.equal(signal.pullbackConfirmed, false);
+  assert.equal(signal.pullbackEvaluated, false);
+});
+
+test("trend-pullback stops use the recent swing instead of distant intraday extremes", () => {
+  const dailyCandles = makeDailyCandles("bullish", 1.09);
+  const hourlyCandles = makeH1Candles("bullish");
+  const baseline = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles,
+    h1Candles: hourlyCandles,
+  });
+  const withDistantLow = hourlyCandles.map((candle, index) =>
+    index === 6 ? { ...candle, low: candle.low - 0.5 } : candle,
+  );
+  const revised = buildTrendPullbackSignal({
+    symbol: "EUR/USD",
+    dailyCandles,
+    h1Candles: withDistantLow,
+  });
+
+  assert.equal(baseline.direction, "BUY");
+  assert.equal(revised.direction, "BUY");
+  assert.equal(revised.stopLoss, baseline.stopLoss);
+});
+
+test("take profit uses the nearest confirmed daily swing and leaves a reward buffer", () => {
+  const dailyCandles = Array.from({ length: 10 }, (_, index) => ({
+    time: new Date(Date.UTC(2024, 0, index + 1)).toISOString(),
+    open: 1.1,
+    high: index === 5 ? 1.12 : 1.11,
+    low: 1.09,
+    close: 1.1,
+  }));
+  const plan = chooseTakeProfit({
+    direction: "BUY",
+    entry: 1.1,
+    riskDistance: 0.01,
+    dailyCandles,
+    symbol: "EUR/USD",
+  });
+
+  assert.ok(plan.takeProfit != null);
+  assert.ok(plan.takeProfit < 1.12);
+  assert.ok(plan.takeProfit > 1.1 + 0.01 * 1.5);
+  assert.equal(plan.basis, "Nearest confirmed daily swing · buffered");
+});
+
+test("take profit rejects a setup when nearby daily structure leaves less than 1.5R", () => {
+  const dailyCandles = Array.from({ length: 10 }, (_, index) => ({
+    time: new Date(Date.UTC(2024, 0, index + 1)).toISOString(),
+    open: 1.1,
+    high: index === 5 ? 1.103 : 1.102,
+    low: 1.09,
+    close: 1.1,
+  }));
+  const plan = chooseTakeProfit({
+    direction: "BUY",
+    entry: 1.1,
+    riskDistance: 0.002,
+    dailyCandles,
+    symbol: "EUR/USD",
+  });
+
+  assert.equal(plan.takeProfit, null);
+  assert.match(plan.reason, /less than 1\.5R/);
+});
+
+test("trend-pullback backtest produces a valid trade summary from historical-like data", () => {
+  const dailyCandles = makeDailyCandles("bullish", 1.12);
+  const hourlyCandles = [];
+  let price = 1.18;
+
+  for (let i = 0; i < 260; i += 1) {
+    const open = price;
+    const drift = 0.0009;
+    const pullback = i % 12 === 0 ? -0.0025 : 0;
+    const close = open + drift + pullback;
+    const high = Math.max(open, close) + 0.0015;
+    const low = Math.min(open, close) - 0.0015;
+    hourlyCandles.push({
+      time: new Date(Date.UTC(2024, 0, i + 1)).toISOString(),
+      open,
+      high,
+      low,
+      close,
+    });
+    price = close;
+  }
+
+  const result = runTrendPullbackBacktest({
+    symbol: "EUR/USD",
+    dailyCandles,
+    hourlyCandles,
+    requestedDays: 7,
+    startingBalance: 10000,
+    spreadPips: 0.4,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+  });
+
+  assert.ok(result.totalTrades >= 0);
+  assert.ok(Array.isArray(result.trades));
+  assert.equal(typeof result.winRatePct, "number");
+  assert.equal(typeof result.totalReturnPct, "number");
+});
+
+test("D1 + H1 backtest walks forward inside the requested window and applies per-lot costs", () => {
+  const dailyCandles = Array.from({ length: 260 }, (_, index) => {
+    const close = 1.1 + index * 0.001;
+    return {
+      time: new Date(Date.UTC(2024, 0, 1 + index)).toISOString(),
+      open: close - 0.0002,
+      high: close + 0.01,
+      low: close - 0.01,
+      close,
+    };
+  });
+  const hourlyCandles = [];
+  let price = 1.32;
+  for (let index = 0; index < 400; index += 1) {
+    const open = price;
+    const change = index % 12 === 9 ? -0.003 : 0.001;
+    const close = open + change;
+    hourlyCandles.push({
+      time: new Date(Date.UTC(2024, 8, 6) + index * 60 * 60 * 1000).toISOString(),
+      open,
+      high: Math.max(open, close) + 0.001,
+      low: Math.min(open, close) - 0.001,
+      close,
+    });
+    price = close;
+  }
+
+  const options = {
+    symbol: "EUR/USD",
+    dailyCandles,
+    hourlyCandles,
+    requestedDays: 5,
+    startingBalance: 10_000,
+    spreadPips: 0.4,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+  };
+  const result = runTrendPullbackBacktest(options);
+  assert.ok(result.totalTrades > 0);
+  assert.equal(result.outOfSampleCandleCount, 120);
+  assert.ok(result.trades.every((trade) => {
+    const entryIndex = hourlyCandles.findIndex((candle) => candle.time === trade.entryTime);
+    return (
+      entryIndex > 0 &&
+      Date.parse(trade.entryTime) === Date.parse(hourlyCandles[entryIndex - 1].time) + 60 * 60 * 1000 &&
+      (trade.exitTime === null || Date.parse(trade.exitTime) >= Date.parse(trade.entryTime)) &&
+      trade.lots > 0 &&
+      Math.abs(trade.commissionUsd - 7 * trade.lots) < 1e-8
+    );
+  }));
+  assert.ok(result.commissionPaidUsd > 0);
+  assert.equal(result.equityCurve.at(-1).time, hourlyCandles.at(-1).time);
+
+  const futureDailyChange = {
+    ...dailyCandles.at(-1),
+    time: new Date(Date.UTC(2025, 0, 1)).toISOString(),
+    open: 0.5,
+    close: 0.5,
+    high: 0.51,
+    low: 0.49,
+  };
+  const withFutureDailyBar = runTrendPullbackBacktest({
+    ...options,
+    dailyCandles: [...dailyCandles, futureDailyChange],
+  });
+  assert.deepEqual(
+    withFutureDailyBar.trades.map((trade) => [trade.entryTime, trade.direction, trade.entry]),
+    result.trades.map((trade) => [trade.entryTime, trade.direction, trade.entry]),
+  );
+});

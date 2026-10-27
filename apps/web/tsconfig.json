@@ -25,6 +25,24 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@trademind/shared/london-momentum-rules": [
+        "../../packages/shared/src/london-momentum-rules.d.mts"
+      ],
+      "@trademind/shared/paper-trade-math": [
+        "../../packages/shared/src/paper-trade-math.d.mts"
+      ],
+      "@trademind/shared/trade-plan-window": [
+        "../../packages/shared/src/trade-plan-window.d.mts"
+      ],
+      "@trademind/shared/ai-signal-analysis": [
+        "../../packages/shared/src/ai-signal-analysis.ts"
+      ],
+      "@trademind/shared/auth-constants": [
+        "../../packages/shared/src/auth-constants.ts"
+      ],
+      "@trademind/shared/trademind-types": [
+        "../../packages/shared/src/trademind-types.ts"
       ]
     }
   },
