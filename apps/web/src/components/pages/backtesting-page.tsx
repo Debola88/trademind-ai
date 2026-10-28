@@ -47,12 +47,16 @@ export function Backtesting({
   period,
   setPeriod,
   strategyPair,
+  strategy,
+  setStrategy,
 }: {
   run: BacktestResult | null;
   setRun: (result: BacktestResult | null) => void;
   period: string;
   setPeriod: (v: string) => void;
   strategyPair: string;
+  strategy: "trend-pullback" | "trend-trading";
+  setStrategy: (v: "trend-pullback" | "trend-trading") => void;
 }) {
   const [symbol, setSymbol] = useState(strategyPair);
   const [balance, setBalance] = useState("10000");
@@ -234,7 +238,7 @@ export function Backtesting({
 
     return {
       source: results[0]?.source ?? "PostgreSQL",
-      strategyName: "Trend Pullback",
+      strategyName: results[0]?.strategyName ?? "Trend Pullback",
       enabledRules: [true, true, true, true, true],
       symbol: "ALL",
       interval: "D1 + H1",
@@ -339,6 +343,7 @@ export function Backtesting({
     slippagePips: number,
     commissionPerLotPerSideUsd: number,
     source: string,
+    strategyName: string,
   ): BacktestResult {
     const tradeRows: BacktestTrade[] = summary.trades.map((trade) => ({
       time: trade.exitTime ?? trade.entryTime,
@@ -359,7 +364,7 @@ export function Backtesting({
 
     return {
       source,
-      strategyName: "Trend Pullback",
+      strategyName,
       enabledRules: [true, true, true, true, true],
       symbol: summary.symbol,
       interval: "D1 + H1",
@@ -489,6 +494,7 @@ export function Backtesting({
             symbol: pairSymbol,
             dailyCandles,
             hourlyCandles,
+            strategy,
             requestedDays: days,
             startingBalance: pairStartingBalance,
             spreadPips,
@@ -503,6 +509,7 @@ export function Backtesting({
             slippagePips,
             commissionPerLotPerSideUsd,
             source,
+            strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback",
           );
         },
       );
@@ -539,12 +546,18 @@ export function Backtesting({
       <section className="panel">
         <PanelTitle
           title="Backtest configuration"
-          subtitle="Trend Pullback · Multi-window tests · Single-pair or four-pair portfolio"
+          subtitle={`${strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback"} · Multi-window tests · Single-pair or four-pair portfolio`}
         />
         <div className="backtest-fields">
           <div>
             <label className="field-label">STRATEGY</label>
-            <Input className="input-control" value="Trend Pullback" readOnly />
+            <Select value={strategy} onValueChange={setStrategy}>
+              <SelectTrigger className="input-control"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="trend-pullback">Trend Pullback</SelectItem>
+                <SelectItem value="trend-trading">Trend Trading</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <label className="field-label">INSTRUMENT / PORTFOLIO</label>
@@ -628,11 +641,12 @@ export function Backtesting({
           <span className="muted tiny">
             <AlertTriangle size={13} /> The selected window defines the test period.
             Costs include spread, two-sided slippage, and two-sided commission. Risk is 1% per trade.
+            {strategy === "trend-trading" && " Trend Trading backtests also close on a confirmed opposite trend signal."}
             Selecting <strong>All 4 pairs</strong> aggregates trade count and portfolio equity.
           </span>
           <Button
             variant="default"
-            className="button primary-button h-auto px-[12px] py-[9px] text-[11px]"
+            className="button primary-button h-auto px-3 py-2.25 text-[11px]"
             disabled={loading}
             onClick={() => void runBacktest()}
           >

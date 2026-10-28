@@ -65,7 +65,7 @@ export function TradeHistory({
                   variant="ghost"
                   size="sm"
                   key={value}
-                  className={`h-auto rounded-sm px-[9px] py-[6px] text-[9px] ${filter === value ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                  className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === value ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
                   aria-pressed={filter === value}
                   onClick={() => setFilter(value)}
                 >

@@ -122,6 +122,7 @@ export function calculateTechnicalIndicators(candles: MarketCandle[]) {
 }
 
 export function evaluateSignalRuleScore({
+  strategyName = "Trend Pullback",
   direction,
   dailyTrend,
   pullbackDetected,
@@ -131,6 +132,7 @@ export function evaluateSignalRuleScore({
   total,
   rsi14,
 }: {
+  strategyName?: "Trend Pullback" | "Trend Trading";
   direction: "BUY" | "SELL" | "WAIT";
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
   pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
@@ -167,8 +169,11 @@ export function evaluateSignalRuleScore({
   const riskPoints = riskValidation === "Passed" ? 20 : 0;
   const rulePoints = total > 0 ? (passed / total) * 15 : 0;
   const momentumSupportsDirection =
-    (direction === "BUY" && rsi14 >= 50 && rsi14 <= 70) ||
-    (direction === "SELL" && rsi14 >= 30 && rsi14 <= 50);
+    strategyName === "Trend Trading"
+      ? (direction === "BUY" && rsi14 >= 50) ||
+        (direction === "SELL" && rsi14 <= 50)
+      : (direction === "BUY" && rsi14 >= 50 && rsi14 <= 70) ||
+        (direction === "SELL" && rsi14 >= 30 && rsi14 <= 50);
   const momentumPoints = momentumSupportsDirection ? 5 : 0;
   const bounded = Math.round(
     trendPoints +
@@ -189,10 +194,16 @@ export function evaluateSignalRuleScore({
   );
   rationale.push(
     pullbackDetected === "Detected"
-      ? "The strategy's intraday pullback conditions passed (20/20 rule points)."
+      ? strategyName === "Trend Trading"
+        ? "The strategy's intraday momentum conditions passed (20/20 rule points)."
+        : "The strategy's intraday pullback conditions passed (20/20 rule points)."
       : pullbackDetected === "Not detected"
-        ? "The strategy's intraday pullback conditions did not pass (0/20 rule points)."
-        : "The intraday pullback could not be evaluated with the available data (0/20 rule points).",
+        ? strategyName === "Trend Trading"
+          ? "The strategy's intraday momentum conditions did not pass (0/20 rule points)."
+          : "The strategy's intraday pullback conditions did not pass (0/20 rule points)."
+        : strategyName === "Trend Trading"
+          ? "The intraday momentum could not be evaluated with the available data (0/20 rule points)."
+          : "The intraday pullback could not be evaluated with the available data (0/20 rule points).",
   );
   rationale.push(
     entryConfirmation === "Confirmed"
@@ -217,7 +228,9 @@ export function evaluateSignalRuleScore({
     direction === "WAIT"
       ? `RSI is ${rsi14.toFixed(1)}; no directional momentum points are assigned while the strategy is waiting.`
       : momentumSupportsDirection
-        ? `RSI ${rsi14.toFixed(1)} is within the configured momentum range for ${direction} (5/5 rule points).`
+        ? strategyName === "Trend Trading"
+          ? `RSI ${rsi14.toFixed(1)} confirms ${direction} momentum (5/5 rule points); overbought/oversold readings alone do not reverse the trend.`
+          : `RSI ${rsi14.toFixed(1)} is within the configured momentum range for ${direction} (5/5 rule points).`
         : `RSI ${rsi14.toFixed(1)} is outside the configured momentum range for ${direction} (0/5 rule points).`,
   );
 

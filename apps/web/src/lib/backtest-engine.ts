@@ -20,7 +20,7 @@ export type BacktestTrade = {
   netR: number;
   pnl: number;
   unrealizedPnl: number;
-  result: "Target" | "Stop" | "Open";
+  result: "Target" | "Stop" | "Reversal" | "Open";
 };
 
 export type HoldoutMetrics = {

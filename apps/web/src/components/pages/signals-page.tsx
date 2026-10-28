@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ChevronRight, Clock3, Database, Filter, Search, ShieldCheck, TrendingDown } from "lucide-react";
+import { Activity, BrainCircuit, ChevronRight, Clock3, Database, Filter, LoaderCircle, Search, ShieldCheck, TrendingDown } from "lucide-react";
 import { MetricCard, PanelTitle, cx } from "./shared";
 import type { Signal } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,9 @@ export function SignalsPage({
   search,
   setSearch,
   onSelect,
+  onAnalyze,
+  analyzingPairs,
+  analysisErrors,
   loading,
   error,
 }: {
@@ -22,6 +25,9 @@ export function SignalsPage({
   search: string;
   setSearch: (v: string) => void;
   onSelect: (v: Signal) => void;
+  onAnalyze: (v: Signal) => void;
+  analyzingPairs: Record<string, boolean>;
+  analysisErrors: Record<string, string>;
   loading: boolean;
   error: string | null;
 }) {
@@ -29,10 +35,10 @@ export function SignalsPage({
     if (signal.direction === "WAIT") {
       if (signal.dailyTrend === "Neutral") return "NO QUALIFIED DIRECTIONAL SETUP";
       if (signal.pullbackDetected === "Not evaluated") {
-        return `${signal.dailyTrend.toUpperCase()} BIAS · PULLBACK DATA UNAVAILABLE`;
+        return `${signal.dailyTrend.toUpperCase()} BIAS · ${signal.strategyName === "Trend Trading" ? "MOMENTUM DATA UNAVAILABLE" : "PULLBACK DATA UNAVAILABLE"}`;
       }
       if (signal.pullbackDetected === "Not detected") {
-        return `${signal.dailyTrend.toUpperCase()} BIAS · PULLBACK NOT CONFIRMED`;
+        return `${signal.dailyTrend.toUpperCase()} BIAS · ${signal.strategyName === "Trend Trading" ? "MOMENTUM NOT CONFIRMED" : "PULLBACK NOT CONFIRMED"}`;
       }
       return `${signal.dailyTrend.toUpperCase()} BIAS · SETUP NOT QUALIFIED`;
     }
@@ -88,7 +94,7 @@ export function SignalsPage({
             <Search size={15} />
             <Input
               id="global-search"
-              className="h-[34px] border-0 bg-transparent px-0 py-0 text-[10px] shadow-none"
+              className="h-8.5 border-0 bg-transparent px-0 py-0 text-[10px] shadow-none"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search pair or market regime"
@@ -100,7 +106,7 @@ export function SignalsPage({
                 variant="ghost"
                 size="sm"
                 key={v}
-                className={`h-auto rounded-sm px-[9px] py-[6px] text-[9px] ${filter === v ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === v ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
                 aria-pressed={filter === v}
                 onClick={() => setFilter(v)}
               >
@@ -110,7 +116,7 @@ export function SignalsPage({
           </div>
           <Button
             variant="secondary"
-            className="button secondary-button h-auto px-[12px] py-[9px] text-[11px]"
+            className="button secondary-button h-auto px-3 py-2.25 text-[11px]"
             onClick={() => {
               setSearch("");
               setFilter("ALL");
@@ -121,11 +127,9 @@ export function SignalsPage({
         </div>
         <div className="signal-cards">
           {signals.map((s) => (
-            <Button
-              variant="ghost"
-              className="signal-card h-auto w-full flex-col items-stretch whitespace-normal border border-slate-800 bg-gradient-to-br from-slate-900/90 to-slate-950/90 p-[14px] text-left hover:border-slate-600 hover:bg-slate-900/90"
+            <article
+              className="signal-card w-full border border-slate-800 bg-linear-to-br from-slate-900/90 to-slate-950/90 p-3.5 text-left"
               key={s.pair}
-              onClick={() => onSelect(s)}
             >
               <div className="signal-card-top">
                 <span
@@ -141,6 +145,9 @@ export function SignalsPage({
                 {s.pair}
                 <span>{s.timeframe}</span>
               </div>
+              <div className="signal-card-facts">
+                <span>{s.strategyName}</span>
+              </div>
               {s.entryStatus && (
                 <div className="signal-card-facts">
                   <span>{planLabel(s)}</span>
@@ -152,7 +159,7 @@ export function SignalsPage({
               )}
               <div className="signal-stage-grid">
                 <div><span>Trend</span><strong>{s.dailyTrend}</strong></div>
-                <div><span>Pullback</span><strong>{s.pullbackDetected}</strong></div>
+                <div><span>{s.strategyName === "Trend Trading" ? "Momentum" : "Pullback"}</span><strong>{s.pullbackDetected}</strong></div>
                 <div><span>Entry</span><strong>{s.entryConfirmation}</strong></div>
                 <div><span>Risk</span><strong>{s.riskValidation}</strong></div>
               </div>
@@ -165,18 +172,39 @@ export function SignalsPage({
                   <span style={{ width: `${s.ruleScore}%` }} />
                 </div>
               </div>
-              <div className="ai-explanation" style={{ margin: "12px 0" }}>
-                <div className="ai-explanation-title">
-                  <ShieldCheck size={14} /> {s.aiAnalysis?.source === "openai" ? "OPENAI INDEPENDENT REVIEW" : "RULE-BASED FALLBACK"}
-                </div>
-                <p>{s.aiAnalysis?.summary ?? "No AI verdict is available yet."}</p>
-                <small className="muted tiny">{s.aiAnalysis?.verdict ?? "Monitor"} · {s.aiAnalysis?.suggestedAction ?? "Monitor"}</small>
-                {s.aiAnalysis?.source === "openai" && (
+              {s.aiAnalysis && (
+                <div className="ai-explanation my-3">
+                  <div className="ai-explanation-title">
+                    <BrainCircuit size={14} /> OPENAI CANDLE REVIEW
+                  </div>
+                  <p>{s.aiAnalysis.summary}</p>
                   <small className="muted tiny">
-                    Model assessment {s.aiAnalysis.confidenceScore}/100 · qualitative, not a probability
+                    {s.aiAnalysis.verdict} · {s.aiAnalysis.confidenceScore}/100 qualitative · {s.aiAnalysis.suggestedAction}
                   </small>
-                )}
-              </div>
+                  <div className="signal-stage-grid mt-3">
+                    <div><span>Entry timing</span><strong>{s.aiAnalysis.entryTiming ?? "—"}</strong></div>
+                    <div><span>Suggested entry</span><strong>{s.aiAnalysis.suggestedEntry == null ? "—" : s.aiAnalysis.suggestedEntry.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</strong></div>
+                    <div><span>Suggested stop</span><strong>{s.aiAnalysis.suggestedStopLoss == null ? "—" : s.aiAnalysis.suggestedStopLoss.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</strong></div>
+                    <div><span>Suggested target</span><strong>{s.aiAnalysis.suggestedTakeProfit == null ? "—" : s.aiAnalysis.suggestedTakeProfit.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</strong></div>
+                  </div>
+                  {s.aiAnalysis.reasons.map((reason) => (
+                    <small className="muted tiny block mt-2" key={reason}>{reason}</small>
+                  ))}
+                  {s.aiAnalysis.riskFlags.length > 0 && (
+                    <small className="muted tiny block mt-2">
+                      Risk notes: {s.aiAnalysis.riskFlags.join(" ")}
+                    </small>
+                  )}
+                  <small className="muted tiny block mt-2">
+                    Advisory levels only; verify the current candle and risk before trading.
+                  </small>
+                </div>
+              )}
+              {analysisErrors[s.pair] && (
+                <p role="alert" className="micro-disclaimer red my-2">
+                  {analysisErrors[s.pair]}
+                </p>
+              )}
               <div className="signal-card-facts">
                 <span>{s.regime}</span>
                 <span>
@@ -184,10 +212,28 @@ export function SignalsPage({
                 </span>
                 <span>EMA20 {s.ema20.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</span>
               </div>
-              <div className="signal-card-footer">
-                Review signal <ChevronRight size={14} />
+              <div className="signal-card-footer flex flex-wrap justify-between gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-auto px-3 py-2"
+                  onClick={() => onSelect(s)}
+                >
+                  Review signal <ChevronRight size={14} />
+                </Button>
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="h-auto px-3 py-2"
+                  disabled={Boolean(analyzingPairs[s.pair])}
+                  onClick={() => onAnalyze(s)}
+                >
+                  {analyzingPairs[s.pair]
+                    ? <><LoaderCircle size={14} className="animate-spin" /> Checking candles...</>
+                    : <><BrainCircuit size={14} /> {s.aiAnalysis ? "Analyze again" : "AI Analysis"}</>}
+                </Button>
               </div>
-            </Button>
+            </article>
           ))}
         </div>
         {loading && <div className="empty-state"><Activity size={24} /><strong>Loading stored candle data</strong><span>Calculating technical indicators.</span></div>}

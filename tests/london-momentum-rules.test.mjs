@@ -6,6 +6,7 @@ import {
   chooseTakeProfit,
   identifyDailyTrend,
 } from "../packages/shared/src/strategy/trend-pullback.mjs";
+import { buildTrendTradingSignal } from "../packages/shared/src/strategy/trend-trading.mjs";
 import { runTrendPullbackBacktest } from "../apps/web/src/lib/backtesting/trend-pullback-backtest.ts";
 
 function longCandles() {
@@ -221,12 +222,93 @@ function makeH1Candles(direction = "bullish") {
   return candles;
 }
 
+function makeTrendCandles(direction, count, durationMs) {
+  const candles = [];
+  let price = direction === "bullish" ? 1.2 : 1.4;
+  for (let index = 0; index < count; index += 1) {
+    const change = direction === "bullish" ? 0.0002 : -0.0002;
+    const open = price;
+    const close = open + change;
+    candles.push({
+      time: new Date(Date.UTC(2024, 0, 1) + index * durationMs).toISOString(),
+      open,
+      high: Math.max(open, close) + 0.0001,
+      low: Math.min(open, close) - 0.0001,
+      close,
+    });
+    price = close;
+  }
+  return candles;
+}
+
 test("daily trend classification identifies bullish and bearish regimes", () => {
   const bullish = identifyDailyTrend(makeDailyCandles("bullish", 1.08));
   const bearish = identifyDailyTrend(makeDailyCandles("bearish", 1.2));
 
   assert.equal(bullish.direction, "BUY");
   assert.equal(bearish.direction, "SELL");
+});
+
+test("trend trading confirms both trend directions with aligned momentum and risk levels", () => {
+  const bullish = buildTrendTradingSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.08),
+    h1Candles: makeTrendCandles("bullish", 80, 60 * 60 * 1000),
+  });
+  const bearish = buildTrendTradingSignal({
+    symbol: "GBP/USD",
+    dailyCandles: makeDailyCandles("bearish", 1.4),
+    h1Candles: makeTrendCandles("bearish", 80, 60 * 60 * 1000),
+  });
+
+  assert.equal(bullish.direction, "BUY");
+  assert.equal(bullish.rsi14, 100);
+  assert.ok(bullish.stopLoss < bullish.entryMin);
+  assert.ok(bullish.takeProfit > bullish.entryMax);
+  assert.equal(bearish.direction, "SELL");
+  assert.equal(bearish.rsi14, 0);
+  assert.ok(bearish.stopLoss > bearish.entryMax);
+  assert.ok(bearish.takeProfit < bearish.entryMin);
+});
+
+test("trend trading waits for aligned momentum and falls back to H4 when needed", () => {
+  const againstTrend = buildTrendTradingSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.08),
+    h1Candles: makeTrendCandles("bearish", 80, 60 * 60 * 1000),
+  });
+  const h4Fallback = buildTrendTradingSignal({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.08),
+    h1Candles: makeTrendCandles("bullish", 30, 60 * 60 * 1000),
+    h4Candles: makeTrendCandles("bullish", 80, 4 * 60 * 60 * 1000),
+  });
+
+  assert.equal(againstTrend.direction, "WAIT");
+  assert.match(againstTrend.reason, /momentum do not yet confirm/i);
+  assert.equal(h4Fallback.direction, "BUY");
+  assert.equal(h4Fallback.entryTimeframe, "H4");
+});
+
+test("Trend Trading historical simulation opens a trade from aligned trend data", () => {
+  const summary = runTrendPullbackBacktest({
+    symbol: "EUR/USD",
+    dailyCandles: makeDailyCandles("bullish", 1.08),
+    hourlyCandles: makeTrendCandles(
+      "bullish",
+      220 * 24,
+      60 * 60 * 1000,
+    ),
+    strategy: "trend-trading",
+    requestedDays: 7,
+    startingBalance: 10_000,
+    spreadPips: 0.4,
+    slippagePips: 0.2,
+    commissionPerLotPerSideUsd: 3.5,
+  });
+
+  assert.equal(summary.symbol, "EUR/USD");
+  assert.ok(summary.totalTrades > 0);
 });
 
 test("trend-pullback signal emits BUY and SELL plans with valid zones and risk metrics", () => {

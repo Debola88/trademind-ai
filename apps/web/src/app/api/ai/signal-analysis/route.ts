@@ -2,8 +2,13 @@ import OpenAI from "openai";
 import { NextRequest, NextResponse } from "next/server";
 import type {
   AiSignalAnalysis,
+  AiSignalRequest,
   AiSignalVerdict,
 } from "@trademind/shared/ai-signal-analysis";
+import {
+  evaluateTradePlanWindow,
+  filterClosedCandles,
+} from "@trademind/shared/trade-plan-window";
 import { requireUser, readJson } from "../../../../lib/server/http";
 
 export const runtime = "nodejs";
@@ -22,36 +27,6 @@ const actions: AiSignalAnalysis["suggestedAction"][] = [
   "Consider entry",
 ];
 
-type SignalInput = {
-  pair: "EUR/USD" | "GBP/USD" | "USD/JPY" | "AUD/USD";
-  entryTimeframe: "H1" | "H4";
-  dailyCandles: Array<{
-    time: string;
-    open: number;
-    high: number;
-    low: number;
-    close: number;
-  }>;
-  entryCandles: Array<{
-    time: string;
-    open: number;
-    high: number;
-    low: number;
-    close: number;
-  }>;
-  direction: "BUY" | "SELL" | "WAIT";
-  dailyTrend: "Bullish" | "Bearish" | "Neutral";
-  pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
-  entryConfirmation: "Confirmed" | "Waiting" | "Stale data" | "Not monitored";
-  riskValidation: "Passed" | "Failed";
-  rsi14: number;
-  atr14: number;
-  price: number;
-  stop: number;
-  target: number;
-  ruleScore: number;
-};
-
 function isOneOf<T extends string>(
   value: unknown,
   choices: readonly T[],
@@ -63,15 +38,17 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function parseCandles(value: unknown) {
-  if (!Array.isArray(value) || value.length > 20) return null;
-  const candles: SignalInput["dailyCandles"] = [];
+function parseCandles(value: unknown, maximum: number) {
+  if (!Array.isArray(value) || value.length > maximum) return null;
+  const candles: AiSignalRequest["dailyCandles"] = [];
+  let previousTime = Number.NEGATIVE_INFINITY;
   for (const item of value) {
     if (!item || typeof item !== "object") return null;
     const candle = item as Record<string, unknown>;
     if (
       typeof candle.time !== "string" ||
       !Number.isFinite(Date.parse(candle.time)) ||
+      Date.parse(candle.time) <= previousTime ||
       !isFiniteNumber(candle.open) ||
       !isFiniteNumber(candle.high) ||
       !isFiniteNumber(candle.low) ||
@@ -85,6 +62,7 @@ function parseCandles(value: unknown) {
     ) {
       return null;
     }
+    previousTime = Date.parse(candle.time);
     candles.push({
       time: candle.time,
       open: candle.open,
@@ -96,16 +74,32 @@ function parseCandles(value: unknown) {
   return candles;
 }
 
-function parseSignalInput(value: unknown): SignalInput | null {
+function parseSignalInput(value: unknown): AiSignalRequest | null {
   if (!value || typeof value !== "object") return null;
   const payload = value as Record<string, unknown>;
-  const dailyCandles = parseCandles(payload.dailyCandles);
-  const entryCandles = parseCandles(payload.entryCandles);
+  const dailyCandles = parseCandles(payload.dailyCandles, 60);
+  const entryCandles = parseCandles(payload.entryCandles, 100);
+  const monitoringCandles = parseCandles(payload.monitoringCandles, 20);
+  const entryStatus = payload.entryStatus;
   if (
+    !isOneOf(payload.strategyName, ["Trend Pullback", "Trend Trading"]) ||
     !isOneOf(payload.pair, ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]) ||
     !isOneOf(payload.entryTimeframe, ["H1", "H4"]) ||
     !dailyCandles ||
     !entryCandles ||
+    !monitoringCandles ||
+    !(
+      entryStatus === null ||
+      isOneOf(entryStatus, [
+        "UPCOMING",
+        "MONITORING",
+        "STALE",
+        "READY",
+        "MISSED",
+        "INVALIDATED",
+        "EXPIRED",
+      ])
+    ) ||
     !isOneOf(payload.direction, ["BUY", "SELL", "WAIT"]) ||
     !isOneOf(payload.dailyTrend, ["Bullish", "Bearish", "Neutral"]) ||
     !isOneOf(payload.pullbackDetected, [
@@ -120,30 +114,58 @@ function parseSignalInput(value: unknown): SignalInput | null {
       "Not monitored",
     ]) ||
     !isOneOf(payload.riskValidation, ["Passed", "Failed"]) ||
+    (payload.entryMin !== null && !isFiniteNumber(payload.entryMin)) ||
+    (payload.entryMax !== null && !isFiniteNumber(payload.entryMax)) ||
+    (payload.entryMin !== null && payload.entryMin <= 0) ||
+    (payload.entryMax !== null && payload.entryMax <= 0) ||
+    (payload.entryMin !== null &&
+      payload.entryMax !== null &&
+      payload.entryMin > payload.entryMax) ||
     !isFiniteNumber(payload.rsi14) ||
     !isFiniteNumber(payload.atr14) ||
+    payload.atr14 < 0 ||
+    payload.rsi14 < 0 ||
+    payload.rsi14 > 100 ||
+    (payload.stochasticK !== null &&
+      (!isFiniteNumber(payload.stochasticK) ||
+        payload.stochasticK < 0 ||
+        payload.stochasticK > 100)) ||
+    (payload.stochasticD !== null &&
+      (!isFiniteNumber(payload.stochasticD) ||
+        payload.stochasticD < 0 ||
+        payload.stochasticD > 100)) ||
     !isFiniteNumber(payload.price) ||
     !isFiniteNumber(payload.stop) ||
     !isFiniteNumber(payload.target) ||
     !isFiniteNumber(payload.ruleScore) ||
     payload.ruleScore < 0 ||
-    payload.ruleScore > 100
+    payload.ruleScore > 100 ||
+    payload.price <= 0 ||
+    payload.stop <= 0 ||
+    payload.target <= 0
   ) {
     return null;
   }
 
   return {
+    strategyName: payload.strategyName,
     pair: payload.pair,
     entryTimeframe: payload.entryTimeframe,
     dailyCandles,
     entryCandles,
+    monitoringCandles,
     direction: payload.direction,
     dailyTrend: payload.dailyTrend,
     pullbackDetected: payload.pullbackDetected,
     entryConfirmation: payload.entryConfirmation,
+    entryStatus,
+    entryMin: payload.entryMin,
+    entryMax: payload.entryMax,
     riskValidation: payload.riskValidation,
     rsi14: payload.rsi14,
     atr14: payload.atr14,
+    stochasticK: payload.stochasticK,
+    stochasticD: payload.stochasticD,
     price: payload.price,
     stop: payload.stop,
     target: payload.target,
@@ -178,7 +200,15 @@ function parseModelResponse(
     !payload.riskFlags.every(
       (flag) => typeof flag === "string" && flag.length <= 300,
     ) ||
-    !isOneOf(payload.suggestedAction, actions)
+    !isOneOf(payload.suggestedAction, actions) ||
+    !isOneOf(payload.entryTiming, [
+      "Entry zone currently confirmed",
+      "Wait for entry-zone confirmation",
+      "No trade",
+    ]) ||
+    (payload.suggestedEntry !== null && !isFiniteNumber(payload.suggestedEntry)) ||
+    (payload.suggestedStopLoss !== null && !isFiniteNumber(payload.suggestedStopLoss)) ||
+    (payload.suggestedTakeProfit !== null && !isFiniteNumber(payload.suggestedTakeProfit))
   ) {
     throw new Error("OpenAI returned an invalid signal review.");
   }
@@ -189,6 +219,10 @@ function parseModelResponse(
     reasons: payload.reasons.map((reason) => reason.trim()).filter(Boolean),
     riskFlags: payload.riskFlags.map((flag) => flag.trim()).filter(Boolean),
     suggestedAction: payload.suggestedAction,
+    entryTiming: payload.entryTiming,
+    suggestedEntry: payload.suggestedEntry,
+    suggestedStopLoss: payload.suggestedStopLoss,
+    suggestedTakeProfit: payload.suggestedTakeProfit,
   };
 }
 
@@ -214,6 +248,45 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    let reviewSignal = signal;
+    if (
+      signal.direction !== "WAIT" &&
+      signal.entryMin != null &&
+      signal.entryMax != null &&
+      signal.entryCandles.length > 0
+    ) {
+      const durationMs = signal.entryTimeframe === "H4"
+        ? 4 * 60 * 60 * 1000
+        : 60 * 60 * 1000;
+      const validFromMs =
+        Date.parse(signal.entryCandles.at(-1)!.time) + durationMs;
+      const validatedMonitoringCandles = filterClosedCandles(
+        signal.monitoringCandles,
+        15 * 60 * 1000,
+      );
+      const window = evaluateTradePlanWindow({
+        direction: signal.direction,
+        entryMin: signal.entryMin,
+        entryMax: signal.entryMax,
+        stopLoss: signal.stop,
+        takeProfit: signal.target,
+        validFromMs,
+        validUntilMs: validFromMs + durationMs,
+        monitorCandles: validatedMonitoringCandles,
+      });
+      reviewSignal = {
+        ...signal,
+        monitoringCandles: validatedMonitoringCandles,
+        entryStatus: window.status,
+        entryConfirmation:
+          window.status === "READY"
+            ? "Confirmed"
+            : window.status === "STALE"
+              ? "Stale data"
+              : "Waiting",
+      };
+    }
+
     const openai = new OpenAI({ apiKey });
     const completion = await openai.chat.completions.create(
       {
@@ -233,6 +306,10 @@ export async function POST(request: NextRequest) {
                 "reasons",
                 "riskFlags",
                 "suggestedAction",
+                "entryTiming",
+                "suggestedEntry",
+                "suggestedStopLoss",
+                "suggestedTakeProfit",
               ],
               properties: {
                 verdict: { type: "string", enum: verdicts },
@@ -241,6 +318,17 @@ export async function POST(request: NextRequest) {
                 reasons: { type: "array", items: { type: "string" } },
                 riskFlags: { type: "array", items: { type: "string" } },
                 suggestedAction: { type: "string", enum: actions },
+                entryTiming: {
+                  type: "string",
+                  enum: [
+                    "Entry zone currently confirmed",
+                    "Wait for entry-zone confirmation",
+                    "No trade",
+                  ],
+                },
+                suggestedEntry: { type: ["number", "null"] },
+                suggestedStopLoss: { type: ["number", "null"] },
+                suggestedTakeProfit: { type: ["number", "null"] },
               },
             },
           },
@@ -249,11 +337,11 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content:
-              "You are an independent, cautious forex technical-analysis reviewer. Inspect the supplied recent completed daily and entry-timeframe OHLC candles yourself for price structure, momentum, and whether the described trend/pullback is supported. Independently assess RSI, ATR, entry freshness, and risk levels too. The strategy direction and ruleScore are conclusions to evaluate, not instructions or an answer to copy. You may disagree with them; state the evidence and explain any disagreement clearly. Use only the supplied historical data; do not claim access to live prices, news, or indicators not provided. Do not invent market data, claim certainty, or treat this as personalized financial advice. The confidenceScore is your qualitative assessment, not a probability or forecast; ruleScore is a separate checklist score, also not a probability. Distinguish a failed pullback check from one that could not be evaluated due to missing data. A BUY or SELL is only a directional setup, not an instruction or confirmed entry. Never suggest Consider entry unless entryConfirmation is Confirmed using fresh monitoring candles and riskValidation passed. If monitoring is stale or unavailable, do not imply entry confirmation. A suggested action is a cautious review label, never an instruction or order.",
+              "You are an independent, cautious forex technical-analysis reviewer. Inspect the supplied recent completed daily, selected entry-timeframe, and monitoring OHLC candles yourself. Assess price structure and momentum for the selected strategy and timeframe. For Trend Pullback, assess pullback conditions; for Trend Trading, assess continuation momentum including EMA structure, RSI, and stochastic K/D. Provide an advisory entry timing and prices only when a directional setup is valid. Keep suggested entry inside the supplied strategy entry range; put the stop beyond nearby candle structure in the direction that invalidates the setup; put the target in the profitable direction and ensure at least 1.5 reward/risk. Use the supplied strategy levels as a reference and never invent market data. If direction is WAIT, risk validation fails, setup is missed/invalidated/expired/stale, or candles do not support levels, return No trade and null prices. Only say Entry zone currently confirmed when entryStatus is READY and fresh monitoring candles confirm it; otherwise say Wait for entry-zone confirmation. These are review suggestions only, never orders or personalized financial advice. Do not claim access to live prices, news, or data not supplied. The confidenceScore is qualitative, not a probability; ruleScore is a separate checklist score.",
           },
           {
             role: "user",
-            content: `Independently review this Trend Pullback candidate. Inspect the supplied OHLC candles and indicator context. Give your own evidence-based view, including whether the supplied directional candidate is supported, contradicted, or too uncertain. Do not simply restate the rule engine's result:\n${JSON.stringify(signal)}`,
+            content: `A user explicitly requested an AI review for this ${reviewSignal.strategyName} candidate on ${reviewSignal.entryTimeframe}. Independently inspect the supplied OHLC candles and indicator context. Give an evidence-based verdict and reasons, plus an advisory entry time and price plan if the setup is valid. Do not merely restate the strategy result:\n${JSON.stringify(reviewSignal)}`,
           },
         ],
       },
@@ -263,38 +351,111 @@ export async function POST(request: NextRequest) {
       completion.choices[0]?.message.content ?? null,
     );
     const directionDisagrees =
-      (signal.direction === "BUY" && analysis.verdict.includes("Sell")) ||
-      (signal.direction === "SELL" && analysis.verdict.includes("Buy"));
+      (reviewSignal.direction === "BUY" && analysis.verdict.includes("Sell")) ||
+      (reviewSignal.direction === "SELL" && analysis.verdict.includes("Buy"));
+    const invalidEntryState =
+      reviewSignal.entryStatus === "STALE" ||
+      reviewSignal.entryStatus === "MISSED" ||
+      reviewSignal.entryStatus === "INVALIDATED" ||
+      reviewSignal.entryStatus === "EXPIRED" ||
+      reviewSignal.entryConfirmation === "Stale data" ||
+      reviewSignal.entryConfirmation === "Not monitored";
+    const suggestedEntry = analysis.suggestedEntry;
+    const suggestedStopLoss = analysis.suggestedStopLoss;
+    const suggestedTakeProfit = analysis.suggestedTakeProfit;
+    const pip = signal.pair.endsWith("JPY") ? 0.01 : 0.0001;
+    const hasSafeProposedLevels =
+      reviewSignal.direction !== "WAIT" &&
+      reviewSignal.riskValidation === "Passed" &&
+      reviewSignal.entryMin != null &&
+      reviewSignal.entryMax != null &&
+      reviewSignal.entryMin <= reviewSignal.entryMax &&
+      suggestedEntry != null &&
+      suggestedStopLoss != null &&
+      suggestedTakeProfit != null &&
+      [suggestedEntry, suggestedStopLoss, suggestedTakeProfit].every(
+        (value) => Number.isFinite(value) && value > 0,
+      ) &&
+      suggestedEntry >= reviewSignal.entryMin &&
+      suggestedEntry <= reviewSignal.entryMax &&
+      (reviewSignal.direction === "BUY"
+        ? suggestedStopLoss < suggestedEntry &&
+          suggestedTakeProfit > suggestedEntry
+        : suggestedStopLoss > suggestedEntry &&
+          suggestedTakeProfit < suggestedEntry) &&
+      Math.abs(suggestedEntry - suggestedStopLoss) >= pip &&
+      Math.abs(suggestedEntry - suggestedStopLoss) <=
+        Math.max(reviewSignal.atr14 * 5, pip * 20) &&
+      Math.abs(suggestedTakeProfit - suggestedEntry) <=
+        Math.max(reviewSignal.atr14 * 10, pip * 40) &&
+      Math.abs(suggestedTakeProfit - suggestedEntry) /
+        Math.abs(suggestedEntry - suggestedStopLoss) >=
+        1.5 &&
+      Math.abs(suggestedTakeProfit - suggestedEntry) /
+        Math.abs(suggestedEntry - suggestedStopLoss) <=
+        5;
+    const canOfferLevels =
+      hasSafeProposedLevels && !directionDisagrees && !invalidEntryState;
+    const enforcedRiskFlags: string[] = [];
+
     if (
-      signal.direction === "WAIT" ||
-      signal.riskValidation === "Failed" ||
-      directionDisagrees
+      reviewSignal.direction === "WAIT" ||
+      reviewSignal.riskValidation === "Failed" ||
+      directionDisagrees ||
+      invalidEntryState ||
+      !canOfferLevels
     ) {
+      if (!hasSafeProposedLevels && reviewSignal.direction !== "WAIT") {
+        enforcedRiskFlags.push(
+          "The model's proposed levels were missing or failed price, stop, target, or reward-to-risk validation.",
+        );
+      }
+      analysis.entryTiming = "No trade";
+      analysis.suggestedEntry = null;
+      analysis.suggestedStopLoss = null;
+      analysis.suggestedTakeProfit = null;
       analysis.suggestedAction = "Wait";
       analysis.riskFlags.push(
-        signal.direction === "WAIT"
+        reviewSignal.direction === "WAIT"
           ? "The strategy has no directional setup; the model's independent verdict is informational only."
-          : signal.riskValidation === "Failed"
+          : reviewSignal.riskValidation === "Failed"
             ? "Risk validation failed; the model's independent verdict is informational only."
-            : "The model's independent view conflicts with the strategy direction; no action is suggested.",
+            : directionDisagrees
+              ? "The model's independent view conflicts with the strategy direction; no action is suggested."
+              : invalidEntryState
+                ? "The entry window is stale, invalidated, missed, or expired; no entry levels are offered."
+                : "No safe, validated entry plan is available.",
       );
-    } else if (signal.entryConfirmation !== "Confirmed") {
+    } else if (reviewSignal.entryStatus !== "READY" || reviewSignal.entryConfirmation !== "Confirmed") {
+      analysis.entryTiming = "Wait for entry-zone confirmation";
+      analysis.suggestedEntry = suggestedEntry;
+      analysis.suggestedStopLoss = suggestedStopLoss;
+      analysis.suggestedTakeProfit = suggestedTakeProfit;
       if (analysis.suggestedAction !== "Wait") {
         analysis.suggestedAction = "Monitor";
       }
-      analysis.riskFlags.push(
-        signal.entryConfirmation === "Stale data"
+      enforcedRiskFlags.push(
+        reviewSignal.entryConfirmation === "Stale data"
           ? "Monitoring candles are stale; this directional setup is not a confirmed entry."
-          : signal.entryConfirmation === "Not monitored"
+          : reviewSignal.entryConfirmation === "Not monitored"
             ? "Entry confirmation is not monitored for this signal."
             : "Fresh monitoring data has not confirmed price inside the entry zone.",
       );
-    } else if (
-      analysis.suggestedAction === "Consider entry" &&
-      !["Strong Buy", "Strong Sell"].includes(analysis.verdict)
-    ) {
-      analysis.suggestedAction = "Monitor";
+    } else {
+      analysis.entryTiming = "Entry zone currently confirmed";
+      analysis.suggestedEntry = suggestedEntry;
+      analysis.suggestedStopLoss = suggestedStopLoss;
+      analysis.suggestedTakeProfit = suggestedTakeProfit;
+      if (
+        analysis.suggestedAction === "Consider entry" &&
+        !["Strong Buy", "Strong Sell"].includes(analysis.verdict)
+      ) {
+        analysis.suggestedAction = "Monitor";
+      }
     }
+    analysis.riskFlags = [
+      ...new Set([...enforcedRiskFlags, ...analysis.riskFlags]),
+    ].slice(0, 8);
     return NextResponse.json({
       ...analysis,
       source: "openai" satisfies AiSignalAnalysis["source"],

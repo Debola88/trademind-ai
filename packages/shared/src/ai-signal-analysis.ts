@@ -34,9 +34,39 @@ export type AiSignalAnalysis = {
   reasons: string[];
   riskFlags: string[];
   suggestedAction: "Wait" | "Monitor" | "Consider entry";
+  entryTiming?: "Entry zone currently confirmed" | "Wait for entry-zone confirmation" | "No trade";
+  suggestedEntry?: number | null;
+  suggestedStopLoss?: number | null;
+  suggestedTakeProfit?: number | null;
+};
+
+export type AiSignalRequest = {
+  strategyName: "Trend Pullback" | "Trend Trading";
+  pair: "EUR/USD" | "GBP/USD" | "USD/JPY" | "AUD/USD";
+  entryTimeframe: "H1" | "H4";
+  dailyCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
+  entryCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
+  monitoringCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
+  direction: "BUY" | "SELL" | "WAIT";
+  dailyTrend: "Bullish" | "Bearish" | "Neutral";
+  pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
+  entryConfirmation: "Confirmed" | "Waiting" | "Stale data" | "Not monitored";
+  entryStatus: "UPCOMING" | "MONITORING" | "STALE" | "READY" | "MISSED" | "INVALIDATED" | "EXPIRED" | null;
+  entryMin: number | null;
+  entryMax: number | null;
+  riskValidation: "Passed" | "Failed";
+  rsi14: number;
+  atr14: number;
+  stochasticK: number | null;
+  stochasticD: number | null;
+  price: number;
+  stop: number;
+  target: number;
+  ruleScore: number;
 };
 
 export function analyzeSignalWithAi({
+  strategyName = "Trend Pullback",
   direction,
   dailyTrend,
   pullbackDetected,
@@ -49,6 +79,7 @@ export function analyzeSignalWithAi({
   target,
   ruleScore,
 }: {
+  strategyName?: "Trend Pullback" | "Trend Trading";
   direction: "BUY" | "SELL" | "WAIT";
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
   pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
@@ -92,13 +123,29 @@ export function analyzeSignalWithAi({
 
   if (pullbackDetected === "Detected") {
     score += 12;
-    reasons.push("A valid lower-timeframe pullback is present, which supports the continuation idea.");
+    reasons.push(
+      strategyName === "Trend Trading"
+        ? "Lower-timeframe momentum confirmation supports the trend-continuation idea."
+        : "A valid lower-timeframe pullback is present, which supports the continuation idea.",
+    );
   } else if (pullbackDetected === "Not detected") {
     score -= 12;
-    reasons.push("The pullback check is not yet confirmed, so the setup is weaker.");
+    reasons.push(
+      strategyName === "Trend Trading"
+        ? "Lower-timeframe momentum confirmation is not yet aligned, so the setup is weaker."
+        : "The pullback check is not yet confirmed, so the setup is weaker.",
+    );
   } else {
-    riskFlags.push("The available data was insufficient to evaluate the pullback conditions.");
-    reasons.push("The pullback conditions could not be evaluated with the available data.");
+    riskFlags.push(
+      strategyName === "Trend Trading"
+        ? "The available data was insufficient to evaluate trend momentum."
+        : "The available data was insufficient to evaluate the pullback conditions.",
+    );
+    reasons.push(
+      strategyName === "Trend Trading"
+        ? "Trend momentum could not be evaluated with the available data."
+        : "The pullback conditions could not be evaluated with the available data.",
+    );
   }
 
   if (entryConfirmation === "Confirmed") {
@@ -125,12 +172,26 @@ export function analyzeSignalWithAi({
     reasons.push("Risk validation failed, which reduces the setup quality.");
   }
 
-  if (rsi14 >= 55 && rsi14 <= 70) {
+  const trendMomentumAligned =
+    (direction === "BUY" && rsi14 >= 50) ||
+    (direction === "SELL" && rsi14 <= 50);
+  if (
+    (strategyName === "Trend Trading" && trendMomentumAligned) ||
+    (strategyName !== "Trend Trading" && rsi14 >= 55 && rsi14 <= 70)
+  ) {
     score += 8;
-    reasons.push("Momentum is constructive without being overextended.");
+    reasons.push(
+      strategyName === "Trend Trading"
+        ? "RSI supports the prevailing trend; strong-trend overbought/oversold readings alone do not trigger reversals."
+        : "Momentum is constructive without being overextended.",
+    );
   } else if (rsi14 > 70 || rsi14 < 30) {
-    score -= 8;
-    riskFlags.push("Momentum is stretched and may be vulnerable to reversal.");
+    if (strategyName !== "Trend Trading") score -= 8;
+    riskFlags.push(
+      strategyName === "Trend Trading"
+        ? "RSI is overbought/oversold; this can persist during trends, so it is context rather than a reversal signal."
+        : "Momentum is stretched and may be vulnerable to reversal.",
+    );
   }
 
   if (Number.isFinite(atr14) && atr14 <= 0) {
@@ -165,7 +226,9 @@ export function analyzeSignalWithAi({
       verdict,
       confidenceScore: normalizedScore,
       summary:
-        "The local rule-based review sees a strong continuation setup with trend, pullback, and risk alignment. This is a rules assessment, not an AI-generated forecast.",
+        strategyName === "Trend Trading"
+          ? "The local rule-based review sees a strong continuation setup with trend, momentum, and risk alignment. This is a rules assessment, not an AI-generated forecast."
+          : "The local rule-based review sees a strong continuation setup with trend, pullback, and risk alignment. This is a rules assessment, not an AI-generated forecast.",
       reasons,
       riskFlags: riskFlags.length ? riskFlags : ["No major AI risk flags are present at this time."],
       suggestedAction,
@@ -191,7 +254,9 @@ export function analyzeSignalWithAi({
     verdict: "Wait / Monitor",
     confidenceScore: normalizedScore,
     summary:
-      "The local rules are not comfortable with the current setup. The trade remains conservative until trend, pullback, and risk conditions are clearly aligned.",
+      strategyName === "Trend Trading"
+        ? "The local rules are not comfortable with the current setup. The trade remains conservative until trend, momentum, and risk conditions are clearly aligned."
+        : "The local rules are not comfortable with the current setup. The trade remains conservative until trend, pullback, and risk conditions are clearly aligned.",
     reasons,
     riskFlags: riskFlags.length ? riskFlags : ["Wait for a stronger confirmation signal before acting."],
     suggestedAction: "Wait",

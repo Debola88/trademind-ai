@@ -109,7 +109,7 @@ export function Dashboard({
                   variant="ghost"
                   size="sm"
                   key={t}
-                  className={`h-auto rounded-sm px-[8px] py-[5px] text-[10px] ${timeframe === t ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                  className={`h-auto rounded-sm px-2 py-1.25 text-[10px] ${timeframe === t ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
                   aria-pressed={timeframe === t}
                   onClick={() => setTimeframe(t)}
                 >
@@ -126,7 +126,7 @@ export function Dashboard({
               </span>
               <span className="optional-indicator">ATR 14</span>
             </div>
-            <Button variant="ghost" size="icon" className="icon-button h-[31px] min-w-[31px] w-auto px-[7px]" title="Chart options" aria-label="Chart options">
+            <Button variant="ghost" size="icon" className="icon-button h-7.75 min-w-7.75 w-auto px-1.75" title="Chart options" aria-label="Chart options">
               <SlidersHorizontal size={15} />
             </Button>
           </div>
@@ -277,7 +277,7 @@ export function Dashboard({
           </div>
           <Button
             variant="default"
-            className="button primary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
+            className="button primary-button full-width h-auto px-3 py-2.25 text-[11px]"
             onClick={() => go("market-analysis")}
           >
             View full analysis <ChevronRight size={15} />

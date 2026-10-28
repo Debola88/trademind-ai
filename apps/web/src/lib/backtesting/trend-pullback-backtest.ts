@@ -1,4 +1,5 @@
 import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
+import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-trading";
 
 type Candle = {
   time: string;
@@ -17,7 +18,7 @@ export type TrendBacktestTrade = {
   takeProfit: number;
   lots: number;
   commissionUsd: number;
-  result: "Target" | "Stop" | "Open";
+  result: "Target" | "Stop" | "Reversal" | "Open";
   exitTime: string | null;
   exit: number | null;
   pnl: number;
@@ -113,6 +114,7 @@ export function runTrendPullbackBacktest({
   symbol,
   dailyCandles,
   hourlyCandles,
+  strategy = "trend-pullback",
   requestedDays,
   startingBalance,
   spreadPips,
@@ -122,6 +124,7 @@ export function runTrendPullbackBacktest({
   symbol: string;
   dailyCandles: Candle[];
   hourlyCandles: Candle[];
+  strategy?: "trend-pullback" | "trend-trading";
   requestedDays: number;
   startingBalance: number;
   spreadPips: number;
@@ -204,7 +207,32 @@ export function runTrendPullbackBacktest({
       const targetTouched =
         targetGapped ||
         (isLong ? candle.high >= trade.takeProfit : candle.low <= trade.takeProfit);
-      const result = stopTouched ? "Stop" : targetTouched ? "Target" : "Open";
+      const candleCloseTime = toTimestamp(candle.time) + 60 * 60 * 1000;
+      const availableDaily = daily.filter(
+        (dailyCandle) =>
+          toTimestamp(dailyCandle.time) + 24 * 60 * 60 * 1000 <=
+          candleCloseTime,
+      );
+      const reversalSignal =
+        strategy === "trend-trading"
+          ? buildTrendTradingSignal({
+              symbol,
+              dailyCandles: availableDaily,
+              h1Candles: hourly.slice(Math.max(0, index - 49), index + 1),
+              generatedAt: new Date(candleCloseTime).toISOString(),
+            })
+          : null;
+      const trendReversed =
+        reversalSignal != null &&
+        reversalSignal.direction !== "WAIT" &&
+        reversalSignal.direction !== trade.direction;
+      const result = stopTouched
+        ? "Stop"
+        : targetTouched
+          ? "Target"
+          : trendReversed
+            ? "Reversal"
+            : "Open";
       const exit = stopTouched
         ? stopGapped
           ? candle.open
@@ -247,12 +275,20 @@ export function runTrendPullbackBacktest({
           toTimestamp(dailyCandle.time) + 24 * 60 * 60 * 1000 <=
           signalCloseTime,
       );
-      const signal = buildTrendPullbackSignal({
-        symbol,
-        dailyCandles: availableDaily,
-        h1Candles: hourly.slice(Math.max(0, signalIndex - 19), signalIndex + 1),
-        generatedAt: new Date(signalCloseTime).toISOString(),
-      });
+      const signal =
+        strategy === "trend-trading"
+          ? buildTrendTradingSignal({
+              symbol,
+              dailyCandles: availableDaily,
+              h1Candles: hourly.slice(Math.max(0, signalIndex - 49), signalIndex + 1),
+              generatedAt: new Date(signalCloseTime).toISOString(),
+            })
+          : buildTrendPullbackSignal({
+              symbol,
+              dailyCandles: availableDaily,
+              h1Candles: hourly.slice(Math.max(0, signalIndex - 19), signalIndex + 1),
+              generatedAt: new Date(signalCloseTime).toISOString(),
+            });
 
       if (
         (signal.direction === "BUY" || signal.direction === "SELL") &&

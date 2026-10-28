@@ -50,8 +50,8 @@ export default function LoginForm() {
   }
 
   return (
-    <main className="grid min-h-svh place-items-center bg-[#0b0e16] p-0 [background-image:radial-gradient(ellipse_at_18%_10%,rgba(0,219,233,0.09),transparent_32rem),radial-gradient(ellipse_at_82%_90%,rgba(0,83,219,0.1),transparent_30rem)] sm:p-4 lg:p-6">
-      <div className="mx-auto flex w-full max-w-[4/5] flex-col overflow-hidden border border-white/[0.06] bg-[#0b0e16] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[max(640px,calc(100svh-3rem))] lg:flex-row">
+    <main className="grid min-h-svh place-items-center bg-[#0b0e16] p-0 bg-[radial-gradient(ellipse_at_18%_10%,rgba(0,219,233,0.09),transparent_32rem),radial-gradient(ellipse_at_82%_90%,rgba(0,83,219,0.1),transparent_30rem)] sm:p-4 lg:p-6">
+      <div className="mx-auto flex w-full max-w-[4/5] flex-col overflow-hidden border border-white/6 bg-[#0b0e16] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[max(640px,calc(100svh-3rem))] lg:flex-row">
         <section
           className="relative hidden w-full flex-col justify-between overflow-hidden bg-[linear-gradient(145deg,rgba(24,27,36,0.9),rgba(11,14,22,0.96))] p-10 lg:flex lg:w-[50%] xl:p-12"
           aria-label="TradeMind AI introduction"
@@ -82,7 +82,7 @@ export default function LoginForm() {
             </p>
           </div>
 
-          <div className="z-10 my-4 rounded-2xl border border-white/[0.06] bg-slate-900/70 p-4 shadow-2xl backdrop-blur-xl" aria-label="Illustrative market chart">
+          <div className="z-10 my-4 rounded-2xl border border-white/6 bg-slate-900/70 p-4 shadow-2xl backdrop-blur-xl" aria-label="Illustrative market chart">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <span className="inline-flex items-center gap-2 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold tracking-wide text-slate-100">
@@ -90,7 +90,7 @@ export default function LoginForm() {
                 </span>
                 <p className="mt-2 text-[11px] text-slate-500">Illustrative market view</p>
               </div>
-              <span className="rounded border border-amber-300/15 bg-amber-300/[0.06] px-2 py-1 text-[9px] font-bold tracking-[0.15em] text-amber-200/80">SAMPLE</span>
+              <span className="rounded border border-amber-300/15 bg-amber-300/6 px-2 py-1 text-[9px] font-bold tracking-[0.15em] text-amber-200/80">SAMPLE</span>
             </div>
             <div className="relative mt-4 h-32 overflow-hidden rounded-lg bg-slate-950/50">
               <div className="absolute inset-0 bg-[repeating-linear-gradient(0deg,transparent_0,transparent_24%,rgba(148,163,184,0.08)_25%),repeating-linear-gradient(90deg,transparent_0,transparent_12.4%,rgba(148,163,184,0.08)_12.5%)]" />
@@ -113,10 +113,10 @@ export default function LoginForm() {
         </section>
 
         <section
-          className="relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-10 sm:py-12 lg:w-[46%] lg:p-10 xl:p-14 max-lg:mx-auto max-lg:min-h-[calc(100svh-2rem)] max-lg:max-w-[520px] max-lg:rounded-3xl max-lg:border max-lg:border-white/[0.08] max-lg:bg-[radial-gradient(ellipse_at_50%_0%,rgba(21,43,57,0.42),transparent_62%),#0b0e16] max-lg:shadow-[0_24px_90px_rgba(0,0,0,0.45)] max-sm:px-5 max-sm:py-10 max-[380px]:min-h-[calc(100svh-1rem)] max-[380px]:rounded-2xl max-[380px]:px-4 max-[380px]:py-8"
+          className="relative flex w-full flex-1 items-center justify-center bg-[#0b0e16] px-5 py-8 sm:px-10 sm:py-12 lg:w-[46%] lg:p-10 xl:p-14 max-lg:mx-auto max-lg:min-h-[calc(100svh-2rem)] max-lg:max-w-130 max-lg:rounded-3xl max-lg:border max-lg:border-white/8 max-lg:bg-[radial-gradient(ellipse_at_50%_0%,rgba(21,43,57,0.42),transparent_62%),#0b0e16] max-lg:shadow-[0_24px_90px_rgba(0,0,0,0.45)] max-sm:px-5 max-sm:py-10 max-[380px]:min-h-[calc(100svh-1rem)] max-[380px]:rounded-2xl max-[380px]:px-4 max-[380px]:py-8"
           aria-labelledby="auth-title"
         >
-          <div className="relative z-10 w-full max-w-[420px] max-lg:max-w-[400px]">
+          <div className="relative z-10 w-full max-w-105 max-lg:max-w-100">
             <div className="mb-9 hidden items-center gap-3 max-lg:flex max-[380px]:mb-7">
               <span className="grid h-10 w-10 place-items-center rounded-xl border border-cyan-200/10 bg-slate-800/80 text-cyan-300 shadow-inner">
                 <Activity size={22} />
@@ -135,7 +135,7 @@ export default function LoginForm() {
             <form className="mt-8 space-y-5 max-lg:mt-7" onSubmit={submit}>
               <div>
                 <label className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 max-lg:mb-2.5 max-lg:text-[11px] max-lg:normal-case max-lg:tracking-normal max-lg:text-slate-300" htmlFor="auth-email">Email address</label>
-                <div className="flex h-12 items-center gap-3 rounded-lg border border-white/[0.06] bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-300/10 max-lg:h-[54px] max-lg:rounded-xl max-lg:border-white/[0.09] max-lg:bg-slate-950/70 max-lg:px-4">
+                <div className="flex h-12 items-center gap-3 rounded-lg border border-white/6 bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-300/10 max-lg:h-13.5 max-lg:rounded-xl max-lg:border-white/9 max-lg:bg-slate-950/70 max-lg:px-4">
                   <Mail size={17} aria-hidden="true" className="shrink-0" />
                   <input
                     autoComplete="username"
@@ -151,7 +151,7 @@ export default function LoginForm() {
 
               <div>
                 <label className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 max-lg:mb-2.5 max-lg:text-[11px] max-lg:normal-case max-lg:tracking-normal max-lg:text-slate-300" htmlFor="auth-password">Password</label>
-                <div className="flex h-12 items-center gap-3 rounded-lg border border-white/[0.06] bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-300/10 max-lg:h-[54px] max-lg:rounded-xl max-lg:border-white/[0.09] max-lg:bg-slate-950/70 max-lg:px-4">
+                <div className="flex h-12 items-center gap-3 rounded-lg border border-white/6 bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-300/10 max-lg:h-13.5 max-lg:rounded-xl max-lg:border-white/9 max-lg:bg-slate-950/70 max-lg:px-4">
                   <KeyRound size={17} aria-hidden="true" className="shrink-0" />
                   <input
                     autoComplete="current-password"
@@ -188,7 +188,7 @@ export default function LoginForm() {
 
               {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/[0.07] px-3 py-2.5 text-xs leading-5 text-rose-200" role="alert">{error}</p>}
 
-              <button className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/10 transition hover:brightness-105 active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 max-lg:h-[54px] max-lg:rounded-xl max-lg:text-[15px]" disabled={busy} type="submit">
+              <button className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/10 transition hover:brightness-105 active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 max-lg:h-13.5 max-lg:rounded-xl max-lg:text-[15px]" disabled={busy} type="submit">
                 <span>{busy ? "Signing in…" : "Initialize workspace"}</span>
                 <ArrowRight size={18} />
               </button>

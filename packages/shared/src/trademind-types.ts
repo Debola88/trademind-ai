@@ -11,6 +11,9 @@ export type PageId =
 import type { AiSignalAnalysis } from "./ai-signal-analysis";
 
 export type Signal = {
+  strategyName: "Trend Pullback" | "Trend Trading";
+  stochasticK?: number;
+  stochasticD?: number;
   pair: string;
   direction: "BUY" | "SELL" | "WAIT";
   timeframe: string;

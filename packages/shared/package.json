@@ -22,6 +22,10 @@
     "./strategy/trend-pullback": {
       "types": "./src/strategy/trend-pullback.d.mts",
       "import": "./src/strategy/trend-pullback.mjs"
+    },
+    "./strategy/trend-trading": {
+      "types": "./src/strategy/trend-trading.d.mts",
+      "import": "./src/strategy/trend-trading.mjs"
     }
   }
 }
