@@ -55,10 +55,10 @@ export const TIINGO_MAX_REQUESTS_PER_DAY = 1_000;
 const DEFAULT_DAILY_API_CALL_BUDGET = 800;
 
 const timeframeBySchedule = {
-  "2,17,32,47 * * * *": {
+  "3,13,23,33,43,53 * * * *": {
     timeframes: ["15min"],
-    runsPerDay: 96,
-    runsInPeakHour: 4,
+    runsPerDay: 144,
+    runsInPeakHour: 6,
   },
   "7 * * * *": { timeframes: ["1h"], runsPerDay: 24, runsInPeakHour: 1 },
   "12 */4 * * *": { timeframes: ["4h"], runsPerDay: 6, runsInPeakHour: 1 },

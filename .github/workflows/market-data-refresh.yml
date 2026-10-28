@@ -2,9 +2,9 @@ name: Refresh market data
 
 on:
   schedule:
-    # Refresh entry-confirmation candles shortly after each 15-minute close:
-    # 16 Tiingo requests per hour across all four symbols.
-    - cron: "2,17,32,47 * * * *"
+    # Check for new 15-minute candles every 10 minutes:
+    # 24 Tiingo requests per hour across all four symbols.
+    - cron: "3,13,23,33,43,53 * * * *"
     # Refresh the strategy's hourly entry timeframe.
     - cron: "7 * * * *"
     # Keep 4-hour chart and fallback-strategy data current.

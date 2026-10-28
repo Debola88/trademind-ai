@@ -81,12 +81,12 @@ GitHub Actions refreshes all four Tiingo-supported app intervals for EUR/USD, GB
 
 | Candle interval | UTC schedule | Maximum requests/day |
 | --- | --- | ---: |
-| 15-minute | At minutes 02, 17, 32, and 47 | 384 |
+| 15-minute | Every 10 minutes, at minutes 03, 13, 23, 33, 43, and 53 | 576 |
 | 1-hour | At minute 07 every hour | 96 |
 | 4-hour | At minute 12 every four hours | 24 |
 | Daily | At 00:27 | 4 |
 
-That is at most 508 scheduled requests per full day and 28 in any clock hour, below the Tiingo plan limits of 1,000/day and 50/hour. The workflow caps its planned schedule at 800/day and 50/hour for additional headroom. These are schedule estimates, not a live Tiingo usage counter; any separate scripts or clients using the same Tiingo token also consume quota. Requests are not automatically retried. Manual GitHub Actions runs let you choose one candle interval to refresh (1-hour by default) for all four pairs; they do not run the paper forward-test sync. The hourly scheduled job also synchronizes paper forward testing from stored candles without additional Tiingo calls. The market-closed check skips unnecessary refreshes, and freshness checks fail the workflow when an expected interval remains stale.
+That is at most 700 scheduled requests per full day and 36 in any clock hour, below the Tiingo plan limits of 1,000/day and 50/hour. The workflow caps its planned schedule at 800/day and 50/hour, leaving 100 requests/day and 14/hour of schedule headroom. These are schedule estimates, not a live Tiingo usage counter; any separate scripts, manual runs, backfills, or clients using the same Tiingo token also consume quota. Requests are not automatically retried. Manual GitHub Actions runs let you choose one candle interval to refresh (1-hour by default) for all four pairs; they do not run the paper forward-test sync. The hourly scheduled job also synchronizes paper forward testing from stored candles without additional Tiingo calls. The market-closed check skips unnecessary refreshes, and freshness checks fail the workflow when an expected interval remains stale.
 
 To enable GitHub Actions refreshes, configure the repository variable `MARKET_DATA_API_URL` with the HTTPS base URL of your Vercel deployment (no `/api` suffix) and the repository secret `MARKET_DATA_INGEST_SECRET` with the same value configured in Vercel. Scheduled workflows may be delayed and are not a real-time monitoring guarantee.
 

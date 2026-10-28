@@ -818,7 +818,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       }
     }
     void refreshSignals();
-    const interval = window.setInterval(() => void refreshSignals(), 15 * 60 * 1000);
+    const interval = window.setInterval(() => void refreshSignals(), 10 * 60 * 1000);
     return () => {
       active = false;
       window.clearInterval(interval);

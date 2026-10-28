@@ -49,7 +49,7 @@ test("isForexMarketOpen enforces Sunday reopening grace period and weekly bounda
 });
 
 test("schedule refreshes all app timeframes within Tiingo hourly and daily limits", () => {
-  assert.deepEqual(getTimeframesForSchedule("2,17,32,47 * * * *"), ["15min"]);
+  assert.deepEqual(getTimeframesForSchedule("3,13,23,33,43,53 * * * *"), ["15min"]);
   assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
   assert.deepEqual(getTimeframesForSchedule("12 */4 * * *"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
@@ -57,8 +57,8 @@ test("schedule refreshes all app timeframes within Tiingo hourly and daily limit
   assert.deepEqual(getTimeframesForSchedule("manual-1h"), ["1h"]);
   assert.deepEqual(getTimeframesForSchedule("manual-4h"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("manual-1day"), ["1day"]);
-  assert.equal(getScheduledHourlyApiCallUpperBound(), 28);
-  assert.equal(getScheduledDailyApiCallUpperBound(), 508);
+  assert.equal(getScheduledHourlyApiCallUpperBound(), 36);
+  assert.equal(getScheduledDailyApiCallUpperBound(), 700);
   assert.deepEqual(getTimeframesForSchedule(""), []);
   assert.throws(() => getTimeframesForSchedule("*/15 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
   assert.throws(() => getTimeframesForSchedule("17 */4 * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
@@ -159,7 +159,7 @@ test("refresh rejects a schedule that exceeds the configured daily request budge
       dailyApiCallBudget: 507,
       now: new Date("2026-10-22T14:05:00.000Z"),
     }),
-    /could make up to 508 Tiingo requests per day, exceeding the daily budget of 507/,
+    /could make up to 700 Tiingo requests per day, exceeding the daily budget of 507/,
   );
 });
 
@@ -174,7 +174,7 @@ test("refresh rejects a schedule that exceeds the configured hourly request budg
       hourlyApiCallBudget: 27,
       now: new Date("2026-10-22T14:05:00.000Z"),
     }),
-    /could make up to 28 Tiingo requests per hour, exceeding the hourly budget of 27/,
+    /could make up to 36 Tiingo requests per hour, exceeding the hourly budget of 27/,
   );
 });
 
@@ -306,7 +306,7 @@ test("15-minute and 4-hour schedules refresh every pair without invoking forward
 
   try {
     for (const [schedule, timeframe] of [
-      ["2,17,32,47 * * * *", "15min"],
+      ["3,13,23,33,43,53 * * * *", "15min"],
       ["12 */4 * * *", "4h"],
     ]) {
       ingestionCalls.length = 0;
