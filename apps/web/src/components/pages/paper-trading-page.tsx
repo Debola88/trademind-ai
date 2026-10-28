@@ -58,6 +58,15 @@ export function PaperTrading({
     stopValue > 0 &&
     targetValue > 0 &&
     sizeValue > 0;
+  const riskSizingUnavailable =
+    autoSize &&
+    riskPolicy !== null &&
+    Number.isFinite(entryValue) &&
+    Number.isFinite(stopValue) &&
+    entryValue > 0 &&
+    stopValue > 0 &&
+    entryValue !== stopValue &&
+    sizeValue === 0;
   const risk = estimatesValid
     ? estimateFxRiskUsd(pair, entryValue, stopValue, sizeValue)
     : null;
@@ -105,14 +114,14 @@ export function PaperTrading({
           <div className="side-selector">
             <Button
               variant="ghost"
-              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-[6px] py-[11px] text-[11px] ${side === "BUY" ? "buy-selected border-emerald-500/50 bg-emerald-950/60 text-emerald-300" : "text-slate-400"}`}
+              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-1.5 py-2.75 text-[11px] ${side === "BUY" ? "buy-selected border-emerald-500/50 bg-emerald-950/60 text-emerald-300" : "text-slate-400"}`}
               onClick={() => setSide("BUY")}
             >
               <TrendingUp size={16} /> Buy / Long
             </Button>
             <Button
               variant="ghost"
-              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-[6px] py-[11px] text-[11px] ${side === "SELL" ? "sell-selected border-rose-500/50 bg-rose-950/60 text-rose-300" : "text-slate-400"}`}
+              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-1.5 py-2.75 text-[11px] ${side === "SELL" ? "sell-selected border-rose-500/50 bg-rose-950/60 text-rose-300" : "text-slate-400"}`}
               onClick={() => setSide("SELL")}
             >
               <TrendingDown size={16} /> Sell / Short
@@ -217,7 +226,7 @@ export function PaperTrading({
                 : 1
               </strong>
             </div>
-            {autoSize && sizeValue === 0 && (
+            {riskSizingUnavailable && (
               <p role="status" className="micro-disclaimer red">
                 The configured risk limit is too small for the minimum 0.01 lot
                 at this stop distance. Tighten the stop or review the risk policy.
@@ -235,7 +244,7 @@ export function PaperTrading({
           </p>
           <Button
             variant="default"
-            className="button primary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
+            className="button primary-button full-width h-auto px-3 py-2.25 text-[11px]"
             onClick={onPlace}
           >
             <Check size={15} /> Place paper trade

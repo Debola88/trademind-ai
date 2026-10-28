@@ -1215,12 +1215,17 @@
     @apply flex min-w-0 flex-col gap-[7px] rounded-md border border-slate-700 bg-slate-900/80 p-[10px_8px];
   }
 
+  .order-estimates > p {
+    @apply col-span-full;
+  }
+
   .order-estimates span {
     @apply text-[8px] text-slate-400;
   }
 
   .order-estimates strong {
     @apply font-mono text-[12px] font-medium text-slate-100;
+    overflow-wrap: anywhere;
   }
 
   .centered {
@@ -1689,7 +1694,7 @@
   }
 
   .order-estimates {
-    @apply gap-[5px];
+    @apply grid-cols-2 gap-[7px];
   }
 
   .order-estimates div {

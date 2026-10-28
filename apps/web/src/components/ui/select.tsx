@@ -38,7 +38,7 @@ export const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        "relative z-100 max-h-(--radix-select-content-available-height) min-w-32 overflow-hidden rounded-md border border-slate-700 bg-slate-950 text-slate-100 shadow-xl data-[state=open]:animate-in data-[state=closed]:animate-out",
+        "relative z-100 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) min-w-(--radix-select-trigger-width) overflow-hidden rounded-md border border-slate-700 bg-slate-950 text-slate-100 shadow-xl data-[state=open]:animate-in data-[state=closed]:animate-out",
         className,
       )}
       {...props}
