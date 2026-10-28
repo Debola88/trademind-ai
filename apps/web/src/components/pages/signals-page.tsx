@@ -31,7 +31,23 @@ export function SignalsPage({
   loading: boolean;
   error: string | null;
 }) {
+  const formatWat = (timestamp: string | null | undefined) => {
+    if (!timestamp || !Number.isFinite(Date.parse(timestamp))) return "Unavailable";
+    return `${new Intl.DateTimeFormat("en-NG", {
+      timeZone: "Africa/Lagos",
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(timestamp))} WAT`;
+  };
+
   const planLabel = (signal: Signal) => {
+    if (signal.dataFreshness?.status === "STALE") {
+      return "DATA STALE — NO NEW TRADE";
+    }
     if (signal.direction === "WAIT") {
       if (signal.dailyTrend === "Neutral") return "NO QUALIFIED DIRECTIONAL SETUP";
       if (signal.pullbackDetected === "Not evaluated") {
@@ -156,6 +172,28 @@ export function SignalsPage({
               )}
               {!s.entryStatus && (
                 <div className="signal-card-facts"><span>{planLabel(s)}</span></div>
+              )}
+              {s.dataFreshness && (
+                <div className="signal-data-status" role="status">
+                  <strong className={s.dataFreshness.status === "FRESH" ? "green" : "red"}>
+                    {s.dataFreshness.status === "FRESH" ? "DATA FRESH" : "DATA STALE — NO NEW TRADE"}
+                  </strong>
+                  <span>{s.dataFreshness.reason}</span>
+                  <small>
+                    DB sync · D1 {formatWat(s.dataFreshness.dailyFetchedAt)} · {s.timeframe} {formatWat(s.dataFreshness.entryFetchedAt)} · 15m {formatWat(s.dataFreshness.monitoringFetchedAt)}
+                  </small>
+                  <small>
+                    Latest candles · D1 {formatWat(s.dataFreshness.latestDailyCandleAt)} · {s.timeframe} {formatWat(s.dataFreshness.latestEntryCandleAt)} · 15m {formatWat(s.dataFreshness.latestMonitoringCandleAt)}
+                  </small>
+                  <small>
+                    Latest completed candles · D1 {formatWat(s.dataFreshness.latestDailyCandleCloseAt)} · {s.timeframe} {formatWat(s.dataFreshness.latestEntryCandleCloseAt)} · 15m {formatWat(s.dataFreshness.latestMonitoringCandleCloseAt)}
+                  </small>
+                  {s.dataFreshness.storedPrice != null && (
+                    <small>
+                      Stored 15m close · {s.dataFreshness.storedPrice.toFixed(s.pair.endsWith("JPY") ? 3 : 5)} · {formatWat(s.dataFreshness.storedPriceAt)} · Not a live quote
+                    </small>
+                  )}
+                </div>
               )}
               <div className="signal-stage-grid">
                 <div><span>Trend</span><strong>{s.dailyTrend}</strong></div>

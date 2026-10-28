@@ -32,7 +32,7 @@ import {
   filterClosedCandles,
   type TradePlanWindowStatus,
 } from "@trademind/shared/trade-plan-window";
-import type { MarketCandle, PageId, PaperRiskPolicy, Position, Signal } from "@trademind/shared/trademind-types";
+import type { MarketCandle, MarketDataResponse, PageId, PaperRiskPolicy, Position, Signal } from "@trademind/shared/trademind-types";
 
 
 type SavedStrategy = {
@@ -187,6 +187,36 @@ function isMarketCandleList(value: unknown): value is MarketCandle[] {
         candle.high >= Math.max(candle.open, candle.close, candle.low) &&
         candle.low <= Math.min(candle.open, candle.close, candle.high),
     )
+  );
+}
+
+function isMarketDataResponse(value: unknown): value is MarketDataResponse {
+  if (!value || typeof value !== "object") return false;
+  const response = value as Record<string, unknown>;
+  const freshness = response.freshness;
+  return (
+    typeof response.symbol === "string" &&
+    typeof response.interval === "string" &&
+    typeof response.source === "string" &&
+    (response.fetchedAt === null || typeof response.fetchedAt === "string") &&
+    typeof response.latestCandleAt === "string" &&
+    (response.latestClosedCandleAt === null || typeof response.latestClosedCandleAt === "string") &&
+    (response.latestClosedCandleCloseAt === null || typeof response.latestClosedCandleCloseAt === "string") &&
+    typeof response.storedPrice === "number" &&
+    Number.isFinite(response.storedPrice) &&
+    response.priceType === "STORED_CANDLE_CLOSE" &&
+    !!freshness &&
+    typeof freshness === "object" &&
+    "status" in freshness &&
+    (freshness.status === "FRESH" || freshness.status === "STALE") &&
+    "reason" in freshness &&
+    typeof freshness.reason === "string" &&
+    "candleAgeMs" in freshness &&
+    (freshness.candleAgeMs === null || typeof freshness.candleAgeMs === "number") &&
+    "fetchAgeMs" in freshness &&
+    (freshness.fetchAgeMs === null || typeof freshness.fetchAgeMs === "number") &&
+    "candles" in response &&
+    isMarketCandleList(response.candles)
   );
 }
 
@@ -484,6 +514,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       const fourHourCandles: Record<string, MarketCandle[]> = {};
       const monitorCandles: Record<string, MarketCandle[]> = {};
       const dailyCandles: Record<string, MarketCandle[]> = {};
+      const marketFeeds: Record<string, MarketDataResponse> = {};
       const analysisRequests: Record<string, AiSignalRequest> = {};
       const errors: string[] = [];
 
@@ -493,25 +524,27 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             cache: "no-store",
           }).then(async (response) => {
             const payload: unknown = await response.json();
-            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+            if (!response.ok || !isMarketDataResponse(payload)) {
               const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
                 ? payload.error
                 : `Unable to load ${symbol} hourly candles.`;
               throw new Error(message);
             }
             intradayCandles[symbol] = payload.candles;
+            marketFeeds[`${symbol}|1h`] = payload;
           }),
           fetch(`/api/market?${new URLSearchParams({ symbol, timeframe: "4H" })}`, {
             cache: "no-store",
           }).then(async (response) => {
             const payload: unknown = await response.json();
-            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+            if (!response.ok || !isMarketDataResponse(payload)) {
               const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
                 ? payload.error
                 : `Unable to load ${symbol} four-hour candles.`;
               throw new Error(message);
             }
             fourHourCandles[symbol] = payload.candles;
+            marketFeeds[`${symbol}|4h`] = payload;
           }).catch((error) => {
             errors.push(error instanceof Error ? error.message : `Unable to load ${symbol} four-hour candles.`);
           }),
@@ -519,25 +552,27 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             cache: "no-store",
           }).then(async (response) => {
             const payload: unknown = await response.json();
-            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+            if (!response.ok || !isMarketDataResponse(payload)) {
               const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
                 ? payload.error
                 : `Unable to load ${symbol} daily candles.`;
               throw new Error(message);
             }
             dailyCandles[symbol] = payload.candles;
+            marketFeeds[`${symbol}|1day`] = payload;
           }),
           fetch(`/api/market?${new URLSearchParams({ symbol, timeframe: "15min" })}`, {
             cache: "no-store",
           }).then(async (response) => {
             const payload: unknown = await response.json();
-            if (!response.ok || !payload || typeof payload !== "object" || !("candles" in payload) || !isMarketCandleList(payload.candles)) {
+            if (!response.ok || !isMarketDataResponse(payload)) {
               const message = payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
                 ? payload.error
                 : `Unable to load ${symbol} 15-minute monitoring candles.`;
               throw new Error(message);
             }
             monitorCandles[symbol] = payload.candles;
+            marketFeeds[`${symbol}|15min`] = payload;
           }).catch((error) => {
             errors.push(error instanceof Error ? error.message : `Unable to load ${symbol} 15-minute monitoring candles.`);
           }),
@@ -599,6 +634,56 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const entryCandles = trendSignal.entryTimeframe === "H4"
               ? completedFourHour
               : hourly;
+            const entryDataTimeframe = trendSignal.entryTimeframe === "H4"
+              ? "4h"
+              : "1h";
+            const dailyFeed = marketFeeds[`${pair}|1day`];
+            const entryFeed = marketFeeds[`${pair}|${entryDataTimeframe}`];
+            const monitoringFeed = marketFeeds[`${pair}|15min`];
+            const latestStoredPriceCandle = completedMonitoringCandles.at(-1) ?? null;
+            const monitorCloseAt = latestStoredPriceCandle
+              ? Date.parse(latestStoredPriceCandle.time) + 15 * 60 * 1000
+              : null;
+            const monitorCloseAgeMs = monitorCloseAt == null
+              ? null
+              : nowMs - monitorCloseAt;
+            const requiredFeedsFresh =
+              dailyFeed?.freshness.status === "FRESH" &&
+              entryFeed?.freshness.status === "FRESH" &&
+              monitoringFeed?.freshness.status === "FRESH" &&
+              monitorCloseAgeMs !== null &&
+              monitorCloseAgeMs >= 0 &&
+              monitorCloseAgeMs <= 20 * 60 * 1000;
+            const freshnessReason = !dailyFeed || dailyFeed.freshness.status !== "FRESH"
+              ? "Daily trend candles are stale or their last successful database sync is unavailable."
+              : !entryFeed || entryFeed.freshness.status !== "FRESH"
+                ? `${entryDataTimeframe.toUpperCase()} setup candles are stale or their last successful database sync is unavailable.`
+                : !monitoringFeed || monitoringFeed.freshness.status !== "FRESH" ||
+                    monitorCloseAgeMs === null ||
+                    monitorCloseAgeMs < 0 ||
+                    monitorCloseAgeMs > 20 * 60 * 1000
+                  ? "Fresh 15-minute candles or a recent stored price are unavailable."
+                  : "Daily, setup, and 15-minute candles are fresh.";
+            const dataFreshness: NonNullable<Signal["dataFreshness"]> = {
+              status: requiredFeedsFresh ? "FRESH" : "STALE",
+              reason: freshnessReason,
+              dailyFetchedAt: dailyFeed?.fetchedAt ?? null,
+              entryFetchedAt: entryFeed?.fetchedAt ?? null,
+              monitoringFetchedAt: monitoringFeed?.fetchedAt ?? null,
+              latestDailyCandleAt: dailyFeed?.latestCandleAt ?? null,
+              latestDailyCandleCloseAt: dailyFeed?.latestClosedCandleCloseAt ?? null,
+              latestEntryCandleAt: entryFeed?.latestCandleAt ?? null,
+              latestEntryCandleCloseAt: entryFeed?.latestClosedCandleCloseAt ?? null,
+              latestMonitoringCandleAt: monitoringFeed?.latestCandleAt ?? null,
+              latestMonitoringCandleCloseAt: monitoringFeed?.latestClosedCandleCloseAt ?? null,
+              storedPrice: latestStoredPriceCandle?.close ?? null,
+              storedPriceAt: monitorCloseAt == null
+                ? null
+                : new Date(monitorCloseAt).toISOString(),
+            };
+            const direction: Signal["direction"] = requiredFeedsFresh
+              ? trendSignal.direction
+              : "WAIT";
             const indicatorSet = entryCandles.length >= 50
               ? calculateTechnicalIndicators(entryCandles)
               : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
@@ -614,8 +699,8 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const validUntilMs = validFromMs == null
               ? null
               : validFromMs + entryDurationMs;
-            const planDirection = trendSignal.direction === "BUY" || trendSignal.direction === "SELL"
-              ? trendSignal.direction
+            const planDirection = direction === "BUY" || direction === "SELL"
+              ? direction
               : null;
             const windowEvaluation = planDirection != null &&
                 trendSignal.entryMin != null &&
@@ -661,7 +746,6 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const validFrom = validFromMs == null ? undefined : new Date(validFromMs).toISOString();
             const validUntil = validUntilMs == null ? undefined : new Date(validUntilMs).toISOString();
 
-            const direction = trendSignal.direction;
             const signalRsi14 =
               "rsi14" in trendSignal && typeof trendSignal.rsi14 === "number"
                 ? trendSignal.rsi14
@@ -689,7 +773,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                   ? "Detected"
                   : "Not detected";
             const entryConfirmation: Signal["entryConfirmation"] =
-              windowEvaluation?.status === "READY"
+              !requiredFeedsFresh
+                ? "Stale data"
+                : windowEvaluation?.status === "READY"
                 ? "Confirmed"
                 : windowEvaluation?.status === "STALE"
                   ? "Stale data"
@@ -737,7 +823,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               monitoringCandles: completedMonitoringCandles.slice(-20),
               entryMin: trendSignal.entryMin,
               entryMax: trendSignal.entryMax,
-              entryStatus: windowEvaluation?.status ?? null,
+              entryStatus: !requiredFeedsFresh && trendSignal.direction !== "WAIT"
+                ? "STALE"
+                : windowEvaluation?.status ?? null,
               stochasticK,
               stochasticD,
               direction,
@@ -763,7 +851,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               total: 3,
               rr: currentRewardRisk != null ? `1:${currentRewardRisk.toFixed(1)}` : "—",
               regime: trendSignal.direction === "WAIT" ? "Neutral" : "Trending",
-              note: trendSignal.reason,
+              note: requiredFeedsFresh
+                ? trendSignal.reason
+                : `DATA STALE — NO NEW TRADE. ${freshnessReason}`,
               time: lastCompletedEntryCandle
                 ? new Date(Date.parse(lastCompletedEntryCandle.time) + entryDurationMs).toISOString()
                 : daily.at(-1)?.time ?? new Date().toISOString(),
@@ -785,15 +875,18 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               entryMax: trendSignal.entryMax ?? undefined,
               validFrom,
               validUntil,
-        entryStatus: trendSignal.direction === "WAIT"
-  ? undefined
-  : (windowEvaluation?.status as TradePlanWindowStatus | undefined) ?? "STALE",
+        entryStatus: !requiredFeedsFresh
+    ? "STALE"
+    : trendSignal.direction === "WAIT"
+      ? undefined
+      : (windowEvaluation?.status as TradePlanWindowStatus | undefined) ?? "STALE",
               monitorPrice: windowEvaluation?.latestPrice ?? undefined,
               monitorTime: windowEvaluation?.latestObservedAt ?? undefined,
               dailyTrend,
               pullbackDetected,
               entryConfirmation,
               riskValidation,
+              dataFreshness,
               finalDecision: direction,
               ruleScore: ruleScore.ruleScore,
               ruleGrade: ruleScore.ruleGrade,
@@ -1684,30 +1777,39 @@ function SignalModal({
         )}
       </div>
       <div className="modal-facts">
+        {signal.dataFreshness?.status === "STALE" && (
+          <div className="modal-fact-warning">
+            <span>DATA STALE — NO NEW TRADE</span>
+          </div>
+        )}
         <div>
           <span>Entry zone · {signal.timeframe}</span>
           <strong>
-            {signal.entryStatus === "READY" && signal.monitorPrice != null
+            {signal.dataFreshness?.status === "STALE"
+              ? "—"
+              : signal.entryStatus === "READY" && signal.monitorPrice != null
               ? formatPrice(signal.pair, signal.monitorPrice)
               : formatPrice(signal.pair, signal.entry)}
           </strong>
         </div>
-        {signal.entryMin != null && signal.entryMax != null && (
+        {signal.dataFreshness?.status !== "STALE" &&
+          signal.entryMin != null &&
+          signal.entryMax != null && (
           <div>
             <span>Planned entry range</span>
             <strong>{formatPrice(signal.pair, signal.entryMin)}–{formatPrice(signal.pair, signal.entryMax)}</strong>
           </div>
         )}
         <div>
-          <span>Stop loss · {(
+          <span>{signal.dataFreshness?.status === "STALE" ? "Stop loss" : `Stop loss · ${(
             Math.abs(signal.entry - signal.stop) /
             (signal.pair.endsWith("JPY") ? 0.01 : 0.0001)
-          ).toFixed(1)} pips</span>
-          <strong>{signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.stop)}</strong>
+          ).toFixed(1)} pips`}</span>
+          <strong>{signal.dataFreshness?.status === "STALE" || signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.stop)}</strong>
         </div>
         <div>
           <span>Take profit</span>
-          <strong>{signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.target)}</strong>
+          <strong>{signal.dataFreshness?.status === "STALE" || signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.target)}</strong>
         </div>
         <div>
           <span>TP basis · reward:risk</span>
@@ -1719,7 +1821,9 @@ function SignalModal({
         </div>
       </div>
       <p className="micro-disclaimer">
-        A BUY or SELL shows directional setup evidence, not a confirmed entry. The plan is built from a completed {signal.timeframe} candle and is valid for the next {signal.timeframe === "H4" ? "four hours" : "hour"} (WAT). It becomes actionable only when a fresh 15-minute close confirms price inside the planned entry zone. Stale monitoring data cannot confirm entry. If price skips the zone, hits the stop first, or the plan expires, do not chase it. Daily candles provide trend and TP structure; there is no London-session filter.
+        {signal.dataFreshness?.status === "STALE"
+          ? "Stored market data is stale. No entry, stop, or target is actionable; refresh after the next successful database sync."
+          : `A BUY or SELL shows directional setup evidence, not a confirmed entry. The plan is built from a completed ${signal.timeframe} candle and is valid for the next ${signal.timeframe === "H4" ? "four hours" : "hour"} (WAT). It becomes actionable only when a fresh 15-minute close confirms price inside the planned entry zone. Stale monitoring data cannot confirm entry. If price skips the zone, hits the stop first, or the plan expires, do not chase it. Daily candles provide trend and TP structure; there is no London-session filter.`}
       </p>
       <div className="ai-explanation">
         <div className="ai-explanation-title">

@@ -5,6 +5,10 @@
   "type": "module",
   "exports": {
     "./ai-signal-analysis": "./src/ai-signal-analysis.ts",
+    "./market-data-freshness": {
+      "types": "./src/market-data-freshness.d.mts",
+      "import": "./src/market-data-freshness.mjs"
+    },
     "./auth-constants": "./src/auth-constants.ts",
     "./london-momentum-rules": {
       "types": "./src/london-momentum-rules.d.mts",

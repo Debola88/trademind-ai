@@ -199,7 +199,7 @@ export function CandlestickChartView({
             typeof candle.time === "string",
         );
 
-        if (!validCandles || !Number.isFinite(result.current)) {
+        if (!validCandles || !Number.isFinite(result.storedPrice)) {
           throw new Error(
             "The provider returned invalid candle values.",
           );
@@ -320,7 +320,7 @@ export function CandlestickChartView({
         2,
         Math.min(9, slotWidth * 0.62),
       ),
-      currentY: y(data.current),
+      currentY: y(data.storedPrice),
     };
   }, [data]);
 
@@ -349,6 +349,19 @@ export function CandlestickChartView({
       timeZone: "UTC",
       timeZoneName: "short",
     });
+  };
+
+  const formatWatTime = (time: string | null) => {
+    if (!time || !Number.isFinite(Date.parse(time))) return "Unavailable";
+    return `${new Intl.DateTimeFormat("en-NG", {
+      timeZone: "Africa/Lagos",
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(time))} WAT`;
   };
 
   if (loading && !data) {
@@ -639,7 +652,7 @@ export function CandlestickChartView({
           />
         )}
 
-        {/* Current market price line */}
+        {/* Latest stored candle close, not a live quote */}
         <line
           x1="0"
           x2={chart.width}
@@ -651,7 +664,7 @@ export function CandlestickChartView({
           pointerEvents="none"
         />
 
-        {/* Current market price label */}
+        {/* Stored candle close label */}
         <rect
           x={chart.width - 72}
           y={chart.currentY - 10}
@@ -670,7 +683,7 @@ export function CandlestickChartView({
           textAnchor="middle"
           pointerEvents="none"
         >
-          {formatPrice(data.current)}
+          {formatPrice(data.storedPrice)}
         </text>
       </svg>
 
@@ -679,11 +692,11 @@ export function CandlestickChartView({
         <span>
           {activeCandle
             ? "Selected candle close: "
-            : "Latest candle close: "}
+            : "Latest stored candle close: "}
 
           <strong className="text-slate-200">
             {formatPrice(
-              activeCandle?.close ?? data.current,
+              activeCandle?.close ?? data.storedPrice,
             )}
           </strong>
         </span>
@@ -692,6 +705,25 @@ export function CandlestickChartView({
           {chart.candles[0]?.time} –{" "}
           {chart.candles[chart.candles.length - 1]?.time}
         </span>
+      </div>
+
+      <div
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-800 px-3 py-2 text-[10px] text-slate-400"
+        role="status"
+      >
+        <strong className={data.freshness.status === "FRESH" ? "text-emerald-400" : "text-red-400"}>
+          {data.freshness.status === "FRESH" ? "STORED DATA FRESH" : "DATA STALE"}
+        </strong>
+        <span>Last successful DB sync: {formatWatTime(data.fetchedAt)}</span>
+        <span>
+          Latest {timeframe} candle: {formatWatTime(data.latestCandleAt)}
+        </span>
+        <span>
+          Latest completed {timeframe} close:{" "}
+          {formatWatTime(data.latestClosedCandleCloseAt)}
+        </span>
+        <span>{data.freshness.reason}</span>
+        <strong className="text-slate-300">Stored close is not a live quote.</strong>
       </div>
 
       {loading && (

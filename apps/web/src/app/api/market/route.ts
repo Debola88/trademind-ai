@@ -6,6 +6,10 @@ import {
   type MarketSymbol,
   type MarketTimeframe,
 } from "@trademind/api/lib/market-data-store";
+import {
+  assessMarketDataFreshness,
+  type MarketTimeframe as FreshnessTimeframe,
+} from "@trademind/shared/market-data-freshness";
 import { requireUser, hasValidBearerToken } from "../../../lib/server/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,14 +86,30 @@ export async function GET(request: NextRequest) {
       );
     }
     const latestCandle = stored.candles.at(-1)!;
+    const freshness = assessMarketDataFreshness({
+      timeframe: timeframe as FreshnessTimeframe,
+      candles: stored.candles,
+      fetchedAt: stored.fetchedAt,
+    });
+    const latestClosedCandle = freshness.latestClosedCandleAt
+      ? stored.candles.find(
+          (candle) => candle.time === freshness.latestClosedCandleAt,
+        )
+      : null;
     return NextResponse.json(
       {
         symbol,
         interval: timeframe,
         source: `${stored.source ?? "Unknown provider"} · PostgreSQL`,
         updatedAt: stored.updatedAt,
+        fetchedAt: stored.fetchedAt,
         latestCandleAt: latestCandle.time,
-        current: latestCandle.close,
+        latestClosedCandleAt: freshness.latestClosedCandleAt,
+        latestClosedCandleCloseAt: freshness.latestClosedCandleCloseAt,
+        freshness,
+        storedPrice: latestClosedCandle?.close ?? latestCandle.close,
+        current: latestClosedCandle?.close ?? latestCandle.close,
+        priceType: "STORED_CANDLE_CLOSE",
         candles: stored.candles,
       },
       { headers: { "Cache-Control": "private, no-store" } },

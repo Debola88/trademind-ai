@@ -6,6 +6,15 @@ import type {
   AiSignalVerdict,
 } from "@trademind/shared/ai-signal-analysis";
 import {
+  getCandles,
+  type MarketSymbol,
+  type MarketTimeframe,
+} from "@trademind/api/lib/market-data-store";
+import {
+  assessMarketDataFreshness,
+  type MarketTimeframe as FreshnessTimeframe,
+} from "@trademind/shared/market-data-freshness";
+import {
   evaluateTradePlanWindow,
   filterClosedCandles,
 } from "@trademind/shared/trade-plan-window";
@@ -244,6 +253,83 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "Signal analysis input is incomplete or invalid." },
       { status: 400 },
+    );
+  }
+
+  const entryTimeframe: MarketTimeframe =
+    signal.entryTimeframe === "H4" ? "4h" : "1h";
+  let freshnessData: Array<{
+    timeframe: MarketTimeframe;
+    candles: Awaited<ReturnType<typeof getCandles>>["candles"];
+    fetchedAt: string | null;
+  }>;
+  try {
+    const [daily, entry, monitoring] = await Promise.all([
+      getCandles({
+        symbol: signal.pair as MarketSymbol,
+        timeframe: "1day",
+        limit: 60,
+      }),
+      getCandles({
+        symbol: signal.pair as MarketSymbol,
+        timeframe: entryTimeframe,
+        limit: 100,
+      }),
+      getCandles({
+        symbol: signal.pair as MarketSymbol,
+        timeframe: "15min",
+        limit: 20,
+      }),
+    ]);
+    freshnessData = [
+      { timeframe: "1day", candles: daily.candles, fetchedAt: daily.fetchedAt },
+      { timeframe: entryTimeframe, candles: entry.candles, fetchedAt: entry.fetchedAt },
+      { timeframe: "15min", candles: monitoring.candles, fetchedAt: monitoring.fetchedAt },
+    ];
+  } catch (error) {
+    console.error("Unable to validate stored candles before AI signal analysis.", error);
+    return NextResponse.json(
+      { error: "Stored market data is unavailable. The AI review was not run." },
+      { status: 503 },
+    );
+  }
+
+  const assessedFeeds = freshnessData.map((feed) => ({
+    ...feed,
+    freshness: assessMarketDataFreshness({
+      timeframe: feed.timeframe as FreshnessTimeframe,
+      candles: feed.candles,
+      fetchedAt: feed.fetchedAt,
+    }),
+  }));
+  const requestCandles = [
+    { timeframe: "1day" as const, candles: signal.dailyCandles },
+    { timeframe: entryTimeframe, candles: signal.entryCandles },
+    { timeframe: "15min" as const, candles: signal.monitoringCandles },
+  ];
+  const requestMatchesLatest = requestCandles.every((requestFeed) => {
+    const storedFeed = assessedFeeds.find(
+      (feed) => feed.timeframe === requestFeed.timeframe,
+    );
+    return (
+      storedFeed?.freshness.latestClosedCandleAt != null &&
+      requestFeed.candles.at(-1)?.time ===
+        storedFeed.freshness.latestClosedCandleAt
+    );
+  });
+  const staleFeeds = assessedFeeds.filter(
+    (feed) => feed.freshness.status !== "FRESH",
+  );
+  if (staleFeeds.length > 0 || !requestMatchesLatest) {
+    const details = staleFeeds
+      .map((feed) => `${feed.timeframe}: ${feed.freshness.reason}`)
+      .join(" ");
+    return NextResponse.json(
+      {
+        status: "STALE",
+        error: `DATA STALE — NO NEW TRADE. ${details || "The submitted candles are no longer the latest completed database candles."} Refresh the signal data and try again.`,
+      },
+      { status: 409 },
     );
   }
 

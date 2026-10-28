@@ -96,10 +96,24 @@ export function Dashboard({
               </div>
             </div>
             <div className="quote">
-              <strong>{marketSignal?.price.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "—"}</strong>
-              <span className="muted small">
-                <CircleHelp size={13} /> Latest closed hourly candle
-              </span>
+                <strong>
+                  {marketSignal?.dataFreshness?.storedPrice?.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "—"}
+                </strong>
+                <span className="muted small">
+                  <CircleHelp size={13} />
+                  {marketSignal?.dataFreshness?.status === "STALE"
+                    ? marketSignal.dataFreshness.storedPrice != null
+                      ? "DATA STALE · stored price only"
+                      : "DATA STALE · no stored 15m close available"
+                    : marketSignal?.dataFreshness?.storedPriceAt
+                      ? `Latest closed 15m candle · ${new Intl.DateTimeFormat("en-NG", {
+                          timeZone: "Africa/Lagos",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          hourCycle: "h23",
+                        }).format(new Date(marketSignal.dataFreshness.storedPriceAt))} WAT · not live`
+                      : "Stored 15m close unavailable · not live"}
+                </span>
             </div>
           </div>
           <div className="chart-toolbar">
@@ -152,7 +166,8 @@ export function Dashboard({
             subtitle={`${pair} · Stored hourly candles`}
             action={
               <span className="live-indicator">
-                <span className="status-dot" /> HISTORICAL
+                <span className={`status-dot ${marketSignal?.dataFreshness?.status === "STALE" ? "stale" : ""}`} />
+                {marketSignal?.dataFreshness?.status === "STALE" ? "DATA STALE" : "STORED DATA"}
               </span>
             }
           />
@@ -163,6 +178,10 @@ export function Dashboard({
                 {!marketSignal ? (
                   <>
                     <Clock3 size={18} /> No signal data
+                  </>
+                ) : marketSignal.dataFreshness?.status === "STALE" ? (
+                  <>
+                    <Clock3 size={18} /> DATA STALE — NO NEW TRADE
                   </>
                 ) : marketSignal.direction === "SELL" ? (
                   <>

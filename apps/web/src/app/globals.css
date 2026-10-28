@@ -189,6 +189,10 @@
     @apply inline-block h-[6px] w-[6px] shrink-0 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(69,217,173,0.08)];
   }
 
+  .status-dot.stale {
+    @apply bg-red-400 shadow-[0_0_0_3px_rgba(248,113,113,0.08)];
+  }
+
   .feed-line {
     @apply mt-[8px] flex items-center justify-between gap-[8px] text-[10px] text-slate-500;
   }
@@ -1032,6 +1036,20 @@
     @apply rounded-sm bg-slate-800/80 px-[6px] py-[5px];
   }
 
+  .signal-data-status {
+    @apply mt-[10px] flex min-w-0 flex-col gap-[4px] rounded-md border border-slate-700/80 bg-slate-950/60 p-[9px];
+  }
+
+  .signal-data-status strong {
+    @apply text-[9px] tracking-[0.3px];
+  }
+
+  .signal-data-status span,
+  .signal-data-status small {
+    @apply text-[9px] leading-[1.5] text-slate-400;
+    overflow-wrap: anywhere;
+  }
+
   .signal-stage-grid {
     @apply mt-[12px] grid grid-cols-2 gap-[8px];
   }
@@ -1294,6 +1312,14 @@
 
   .modal-facts div {
     @apply flex flex-col gap-[7px] rounded-md bg-slate-900/80 p-[10px];
+  }
+
+  .modal-facts .modal-fact-warning {
+    @apply col-span-full border border-red-500/30 bg-red-950/30;
+  }
+
+  .modal-facts .modal-fact-warning span {
+    @apply text-red-300;
   }
 
   .modal-facts span {

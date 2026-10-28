@@ -23,6 +23,90 @@ const {
   evaluateTradePlanWindow,
   filterClosedCandles,
 } = await import("../packages/shared/src/trade-plan-window.mjs");
+const { assessMarketDataFreshness } = await import(
+  "../packages/shared/src/market-data-freshness.mjs"
+);
+
+test("market data freshness accepts a recently closed candle and recent database sync", () => {
+  const nowMs = Date.UTC(2026, 0, 1, 12, 20);
+  const candles = [{
+    time: new Date(nowMs - 20 * 60 * 1000).toISOString(),
+    open: 1.1,
+    high: 1.11,
+    low: 1.09,
+    close: 1.105,
+  }];
+  const freshness = assessMarketDataFreshness({
+    timeframe: "15min",
+    candles,
+    fetchedAt: new Date(nowMs - 60 * 1000).toISOString(),
+    nowMs,
+  });
+
+  assert.equal(freshness.status, "FRESH");
+  assert.equal(
+    freshness.latestClosedCandleCloseAt,
+    new Date(nowMs - 5 * 60 * 1000).toISOString(),
+  );
+});
+
+test("market data freshness rejects old or not-yet-completed candles", () => {
+  const nowMs = Date.UTC(2026, 0, 1, 12, 20);
+  const stale = assessMarketDataFreshness({
+    timeframe: "15min",
+    candles: [{
+      time: new Date(nowMs - 60 * 60 * 1000).toISOString(),
+      open: 1.1,
+      high: 1.11,
+      low: 1.09,
+      close: 1.105,
+    }],
+    fetchedAt: new Date(nowMs - 60 * 1000).toISOString(),
+    nowMs,
+  });
+  const forming = assessMarketDataFreshness({
+    timeframe: "1h",
+    candles: [{
+      time: new Date(nowMs - 30 * 60 * 1000).toISOString(),
+      open: 1.1,
+      high: 1.11,
+      low: 1.09,
+      close: 1.105,
+    }],
+    fetchedAt: new Date(nowMs - 60 * 1000).toISOString(),
+    nowMs,
+  });
+
+  assert.equal(stale.status, "STALE");
+  assert.equal(forming.status, "STALE");
+  assert.equal(forming.latestClosedCandleAt, null);
+});
+
+test("market data freshness rejects an old or missing successful sync time", () => {
+  const nowMs = Date.UTC(2026, 0, 1, 12, 20);
+  const candles = [{
+    time: new Date(nowMs - 20 * 60 * 1000).toISOString(),
+    open: 1.1,
+    high: 1.11,
+    low: 1.09,
+    close: 1.105,
+  }];
+
+  for (const fetchedAt of [
+    new Date(nowMs - 31 * 60 * 1000).toISOString(),
+    null,
+  ]) {
+    assert.equal(
+      assessMarketDataFreshness({
+        timeframe: "15min",
+        candles,
+        fetchedAt,
+        nowMs,
+      }).status,
+      "STALE",
+    );
+  }
+});
 
 test("hourly plan window filters unfinished candles and activates only within its next-hour window", () => {
   const now = Date.UTC(2026, 0, 1, 11, 15);

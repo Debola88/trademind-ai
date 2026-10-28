@@ -50,6 +50,21 @@ export type Signal = {
   rationale: string[];
   aiAnalysis?: AiSignalAnalysis;
   aiDisagreement?: boolean;
+  dataFreshness?: {
+    status: "FRESH" | "STALE";
+    reason: string;
+    dailyFetchedAt: string | null;
+    entryFetchedAt: string | null;
+    monitoringFetchedAt: string | null;
+    latestDailyCandleAt: string | null;
+    latestDailyCandleCloseAt: string | null;
+    latestEntryCandleAt: string | null;
+    latestEntryCandleCloseAt: string | null;
+    latestMonitoringCandleAt: string | null;
+    latestMonitoringCandleCloseAt: string | null;
+    storedPrice: number | null;
+    storedPriceAt: string | null;
+  };
 };
 
 export type Position = {
@@ -86,7 +101,19 @@ export type MarketDataResponse = {
   symbol: string;
   interval: string;
   source: string;
-  updatedAt: string;
+  updatedAt: string | null;
+  fetchedAt: string | null;
+  latestCandleAt: string;
+  latestClosedCandleAt: string | null;
+  latestClosedCandleCloseAt: string | null;
+  storedPrice: number;
+  priceType: "STORED_CANDLE_CLOSE";
   current: number;
+  freshness: {
+    status: "FRESH" | "STALE";
+    reason: string;
+    candleAgeMs: number | null;
+    fetchAgeMs: number | null;
+  };
   candles: MarketCandle[];
 };

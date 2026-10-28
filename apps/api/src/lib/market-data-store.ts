@@ -41,6 +41,7 @@ type StoredCandleRow = {
   close: string;
   source: string;
   updated_at: Date;
+  fetched_at: Date | null;
 };
 
 type PoolGlobal = typeof globalThis & {
@@ -171,13 +172,16 @@ export async function getCandles(options: {
   }
 
   const result = await getPool().query<StoredCandleRow>(
-    `SELECT candle_time, open::text, high::text, low::text, close::text,
-            source, updated_at
-     FROM market_candles
-     WHERE symbol = $1
-       AND timeframe = $2
-       AND ($3::integer IS NULL OR candle_time >= now() - ($3::integer * interval '1 day'))
-     ORDER BY candle_time DESC
+    `SELECT candle.candle_time, candle.open::text, candle.high::text,
+            candle.low::text, candle.close::text, candle.source,
+            candle.updated_at, sync.synced_at AS fetched_at
+     FROM market_candles AS candle
+     LEFT JOIN market_candle_syncs AS sync
+       ON sync.symbol = candle.symbol AND sync.timeframe = candle.timeframe
+     WHERE candle.symbol = $1
+       AND candle.timeframe = $2
+       AND ($3::integer IS NULL OR candle.candle_time >= now() - ($3::integer * interval '1 day'))
+     ORDER BY candle.candle_time DESC
      LIMIT $4`,
     [symbol, timeframe, days ?? null, limit],
   );
@@ -198,6 +202,7 @@ export async function getCandles(options: {
         ? `Mixed providers: ${sources.join(", ")}`
         : sources[0] ?? null,
     updatedAt: rows.at(-1)?.updated_at.toISOString() ?? null,
+    fetchedAt: rows.at(-1)?.fetched_at?.toISOString() ?? null,
   };
 }
 
