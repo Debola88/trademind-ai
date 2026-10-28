@@ -13,7 +13,6 @@ const {
 } = await import("../apps/web/src/lib/backtest-engine.ts");
 const {
   calculateTechnicalIndicators,
-  buildTechnicalSignals,
   evaluateSignalRuleScore,
 } = await import("../apps/web/src/lib/technical-signals.ts");
 const { analyzeSignalWithAi } = await import(
@@ -280,7 +279,7 @@ test("technical indicators calculate EMA, RSI, and ATR from candles", () => {
   assert.ok(Math.abs(indicators.atr14 - 0.0015) < 1e-10);
 });
 
-test("signals and indicator calculations ignore the newest unfinished candle", () => {
+test("unfinished candles are excluded before signal indicators are calculated", () => {
   const candles = Array.from({ length: 60 }, (_, index) => {
     const close = 1.1 + index * 0.0001;
     return {
@@ -291,7 +290,6 @@ test("signals and indicator calculations ignore the newest unfinished candle", (
       close,
     };
   });
-  const baseline = buildTechnicalSignals({ "EUR/USD": candles });
   const changedUnfinished = [...candles];
   changedUnfinished[59] = {
     ...changedUnfinished[59],
@@ -300,10 +298,17 @@ test("signals and indicator calculations ignore the newest unfinished candle", (
     low: 9,
     close: 9,
   };
-  assert.deepEqual(buildTechnicalSignals({ "EUR/USD": changedUnfinished }), baseline);
+  const now = Date.parse(candles.at(-1).time) + 30 * 60 * 1000;
+  const completed = filterClosedCandles(candles, 60 * 60 * 1000, now);
+  const changedCompleted = filterClosedCandles(
+    changedUnfinished,
+    60 * 60 * 1000,
+    now,
+  );
+  assert.deepEqual(changedCompleted, completed);
   assert.equal(
-    calculateTechnicalIndicators(candles.slice(0, -1)).ema20,
-    calculateTechnicalIndicators(changedUnfinished.slice(0, -1)).ema20,
+    calculateTechnicalIndicators(completed).ema20,
+    calculateTechnicalIndicators(changedCompleted).ema20,
   );
 });
 

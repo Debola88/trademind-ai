@@ -29,8 +29,6 @@ import { MetricCard, PanelTitle, money, cx } from "./shared";
 import { useState } from "react";
 import {
   getBacktestHistoryDays,
-  runLondonMomentumPullback,
-  runPortfolioBacktest,
   type BacktestCandle,
   type BacktestResult,
   type BacktestTrade,
@@ -48,16 +46,12 @@ export function Backtesting({
   setRun,
   period,
   setPeriod,
-  rules,
-  strategyName,
   strategyPair,
 }: {
   run: BacktestResult | null;
   setRun: (result: BacktestResult | null) => void;
   period: string;
   setPeriod: (v: string) => void;
-  rules: boolean[];
-  strategyName: string;
   strategyPair: string;
 }) {
   const [symbol, setSymbol] = useState(strategyPair);
@@ -76,7 +70,10 @@ export function Backtesting({
     return Date.parse(normalizedTime);
   };
 
-  const processCandles = (rawCandles: unknown[]): BacktestCandle[] => {
+  const processCandles = (
+    rawCandles: unknown[],
+    durationMs = 60 * 60 * 1000,
+  ): BacktestCandle[] => {
     const candles = rawCandles as BacktestCandle[];
     const valid = candles.every(
       (c) =>
@@ -96,51 +93,19 @@ export function Backtesting({
     );
     const now = Date.now();
     return ordered.filter(
-      (c) => toUtcTimestamp(c.time) + 60 * 60 * 1000 <= now,
+      (c) => toUtcTimestamp(c.time) + durationMs <= now,
     );
   };
 
-  async function fetchPairCandles(pairSymbol: string, historyDays: number) {
-    const params = new URLSearchParams({
-      symbol: pairSymbol,
-      timeframe: "1H",
-      days: String(historyDays),
-    });
-    const response = await fetch(`/api/market?${params.toString()}`, {
-      cache: "no-store",
-    });
-    const payload: unknown = await response.json();
-    if (!response.ok) {
-      const message =
-        payload &&
-        typeof payload === "object" &&
-        "error" in payload &&
-        typeof payload.error === "string"
-          ? payload.error
-          : `Unable to load historical market data for ${pairSymbol}.`;
-      throw new Error(message);
-    }
-    if (
-      !payload ||
-      typeof payload !== "object" ||
-      !("candles" in payload) ||
-      !Array.isArray(payload.candles)
-    ) {
-      throw new Error(`Invalid response format from market API for ${pairSymbol}.`);
-    }
-    const data = payload as { candles: unknown[]; source?: string };
-    const closed = processCandles(data.candles);
-    return { candles: closed, source: data.source ?? "PostgreSQL" };
-  }
-
   async function fetchPairMarketData(pairSymbol: string, historyDays: number) {
+    const dailyHistoryDays = Math.max(historyDays, 220);
     const [hourlyResponse, dailyResponse] = await Promise.all([
       fetch(
         `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe: "1H", days: String(historyDays) })}`,
         { cache: "no-store" },
       ),
       fetch(
-        `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe: "1D", days: String(historyDays) })}`,
+        `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe: "1D", days: String(dailyHistoryDays) })}`,
         { cache: "no-store" },
       ),
     ]);
@@ -176,8 +141,193 @@ export function Backtesting({
 
     return {
       hourlyCandles: processCandles(hourlyPayload.candles),
-      dailyCandles: processCandles(dailyPayload.candles),
+      dailyCandles: processCandles(dailyPayload.candles, 24 * 60 * 60 * 1000),
       source: (hourlyPayload as { source?: string }).source ?? "PostgreSQL",
+    };
+  }
+
+  function aggregateTrendPullbackResults(
+    results: BacktestResult[],
+    requestedDays: number,
+    startingBalance: number,
+  ): BacktestResult {
+    const trades = results.flatMap((result) => result.trades);
+    const closedTrades = trades.filter((trade) => trade.result !== "Open");
+    const grossProfit = closedTrades
+      .filter((trade) => trade.pnl > 0)
+      .reduce((sum, trade) => sum + trade.pnl, 0);
+    const grossLoss = Math.abs(
+      closedTrades
+        .filter((trade) => trade.pnl < 0)
+        .reduce((sum, trade) => sum + trade.pnl, 0),
+    );
+    const endingBalance = results.reduce(
+      (sum, result) => sum + result.endingBalance,
+      0,
+    );
+    const endingEquity = results.reduce(
+      (sum, result) => sum + result.endingEquity,
+      0,
+    );
+    const timestamps = [
+      ...new Set(results.flatMap((result) => result.equityCurve.map((point) => point.time))),
+    ].sort((a, b) => toUtcTimestamp(a) - toUtcTimestamp(b));
+    const curveIndexes = results.map(() => 0);
+    const latestValues = results.map((result) => result.startingBalance);
+    const equityCurve = timestamps.map((time) => {
+      const timestamp = toUtcTimestamp(time);
+      results.forEach((result, index) => {
+        while (
+          curveIndexes[index] < result.equityCurve.length &&
+          toUtcTimestamp(result.equityCurve[curveIndexes[index]].time) <= timestamp
+        ) {
+          latestValues[index] = result.equityCurve[curveIndexes[index]].value;
+          curveIndexes[index] += 1;
+        }
+      });
+      return {
+        time,
+        value: latestValues.reduce((sum, value) => sum + value, 0),
+      };
+    });
+    let peak = startingBalance;
+    let maxDrawdownPct = 0;
+    for (const point of equityCurve) {
+      peak = Math.max(peak, point.value);
+      if (peak > 0) {
+        maxDrawdownPct = Math.max(
+          maxDrawdownPct,
+          ((peak - point.value) / peak) * 100,
+        );
+      }
+    }
+
+    const closedTradeCount = closedTrades.length;
+    const winRatePct =
+      closedTradeCount === 0
+        ? 0
+        : (closedTrades.filter((trade) => trade.pnl > 0).length /
+            closedTradeCount) *
+          100;
+    const totalReturnPct =
+      ((endingBalance - startingBalance) / startingBalance) * 100;
+    const avgR =
+      closedTradeCount === 0
+        ? 0
+        : closedTrades.reduce((sum, trade) => sum + trade.netR, 0) /
+          closedTradeCount;
+    const profitFactor =
+      grossLoss === 0 ? (grossProfit > 0 ? null : 0) : grossProfit / grossLoss;
+    const startTime = results
+      .map((result) => result.startTime)
+      .filter(Boolean)
+      .sort((a, b) => toUtcTimestamp(a) - toUtcTimestamp(b))[0] ?? "";
+    const endTime = results
+      .map((result) => result.endTime)
+      .filter(Boolean)
+      .sort((a, b) => toUtcTimestamp(b) - toUtcTimestamp(a))[0] ?? "";
+    const outOfSampleStartTime = results
+      .map((result) => result.outOfSampleStartTime)
+      .filter(Boolean)
+      .sort((a, b) => toUtcTimestamp(a) - toUtcTimestamp(b))[0] ?? "";
+    const sampleSizeWarning = closedTradeCount < 30;
+
+    return {
+      source: results[0]?.source ?? "PostgreSQL",
+      strategyName: "Trend Pullback",
+      enabledRules: [true, true, true, true, true],
+      symbol: "ALL",
+      interval: "D1 + H1",
+      requestedDays,
+      startTime,
+      endTime,
+      candleCount: results.reduce((sum, result) => sum + result.candleCount, 0),
+      inSampleCandleCount: results.reduce(
+        (sum, result) => sum + result.inSampleCandleCount,
+        0,
+      ),
+      outOfSampleStartTime,
+      outOfSampleCandleCount: results.reduce(
+        (sum, result) => sum + result.outOfSampleCandleCount,
+        0,
+      ),
+      startingBalance,
+      endingBalance,
+      endingEquity,
+      commissionPaidUsd: results.reduce(
+        (sum, result) => sum + result.commissionPaidUsd,
+        0,
+      ),
+      commissionPerLotPerSideUsd:
+        results[0]?.commissionPerLotPerSideUsd ?? 0,
+      spreadPips: results[0]?.spreadPips ?? 0,
+      slippagePips: results[0]?.slippagePips ?? 0,
+      totalReturnPct,
+      winRatePct,
+      profitFactor,
+      maxDrawdownPct,
+      totalTrades: results.reduce((sum, result) => sum + result.totalTrades, 0),
+      closedTrades: closedTradeCount,
+      avgR,
+      sampleSizeWarning,
+      trades: trades.sort(
+        (a, b) => toUtcTimestamp(a.time) - toUtcTimestamp(b.time),
+      ),
+      equityCurve,
+      holdoutAnalysis: {
+        inSample: {
+          candleCount: 0,
+          startTime: "",
+          endTime: "",
+          tradeCount: 0,
+          closedTradeCount: 0,
+          winRatePct: 0,
+          totalReturnPct: 0,
+          avgR: 0,
+          profitFactor: null,
+          maxDrawdownPct: 0,
+        },
+        holdout: {
+          candleCount: results.reduce(
+            (sum, result) => sum + result.outOfSampleCandleCount,
+            0,
+          ),
+          startTime,
+          endTime,
+          tradeCount: trades.length,
+          closedTradeCount,
+          winRatePct,
+          totalReturnPct,
+          avgR,
+          profitFactor,
+          maxDrawdownPct,
+        },
+        holdoutRetentionPct: null,
+        verdict: "Chronological D1 + H1 portfolio simulation",
+        warning: sampleSizeWarning
+          ? "This test has too few closed trades for a statistically reliable conclusion."
+          : undefined,
+      },
+      ruleAblation: [],
+      randomBenchmark: {
+        tradeCount: 0,
+        winRatePct: 0,
+        totalReturnPct: 0,
+        avgR: 0,
+        profitFactor: null,
+        edgeOverRandomR: 0,
+        verdict: "Not Evaluated",
+      },
+      isPortfolio: true,
+      pairBreakdown: results.map((result) => ({
+        symbol: result.symbol,
+        tradeCount: result.totalTrades,
+        winRatePct: result.winRatePct,
+        totalReturnPct: result.totalReturnPct,
+        avgR: result.avgR,
+        profitFactor: result.profitFactor,
+        maxDrawdownPct: result.maxDrawdownPct,
+      })),
     };
   }
 
@@ -306,120 +456,62 @@ export function Backtesting({
     try {
       const days = Number(period.replace("D", ""));
       const historyDays = getBacktestHistoryDays(days);
-
-      if (symbol === "ALL") {
-        // Multi-pair portfolio mode across all 4 supported forex pairs
-        const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
-        const pairsData: Record<string, BacktestCandle[]> = {};
-        let providerSource = "Tiingo · PostgreSQL";
-
-        await Promise.all(
-          pairs.map(async (sym) => {
-            const { candles, source } = await fetchPairCandles(sym, historyDays);
-            pairsData[sym] = candles;
-            providerSource = source;
-          }),
-        );
-
-        const availableDaysAcrossPairs = Object.entries(pairsData).map(
-          ([, candles]) => {
-            if (candles.length < 2) return 0;
-            return (
-              (toUtcTimestamp(candles[candles.length - 1].time) -
-                toUtcTimestamp(candles[0].time)) /
-              (24 * 60 * 60 * 1000)
-            );
-          },
-        );
-        const minCoverage = Math.min(...availableDaysAcrossPairs);
-        if (minCoverage < Math.min(days, 7)) {
-          throw new Error(
-            `Stored pair data covers only ${minCoverage.toFixed(1)} days; at least ${days} days are needed to test this window. Backfill more historical candles first.`,
-          );
-        }
-
-        const result = runPortfolioBacktest({
-          strategyName,
-          source: providerSource,
-          pairsData,
-          requestedDays: days,
-          startingBalance,
-          spreadPips,
-          slippagePips,
-          commissionPerLotPerSideUsd,
-          enabledRules: rules,
-        });
-        setRun(result);
-      } else {
-        // Single currency pair mode. Prefer the trend-pullback engine when the active
-        // strategy is specifically the new D1 + H1 validation system, while keeping the
-        // legacy London Momentum backtest available for older rule configurations.
-        const isTrendPullbackStrategy = strategyName.toLowerCase().includes("trend");
-
-        if (isTrendPullbackStrategy) {
-          const { hourlyCandles, dailyCandles, source } = await fetchPairMarketData(
-            symbol,
-            historyDays,
-          );
+      const pairs =
+        symbol === "ALL"
+          ? ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]
+          : [symbol];
+      const pairData = await Promise.all(
+        pairs.map(async (pairSymbol) => ({
+          pairSymbol,
+          ...(await fetchPairMarketData(pairSymbol, historyDays)),
+        })),
+      );
+      const pairStartingBalance = startingBalance / pairData.length;
+      const results = pairData.map(
+        ({ pairSymbol, hourlyCandles, dailyCandles, source }) => {
           if (dailyCandles.length < 200 || hourlyCandles.length < 60) {
             throw new Error(
-              `Trend-pullback signals require at least 200 daily candles and 60 hourly candles for ${symbol}. Backfill more historical data first.`,
+              `Trend Pullback requires at least 200 completed daily candles and 60 hourly candles for ${pairSymbol}. Backfill more historical data first.`,
+            );
+          }
+          const coverageDays =
+            (toUtcTimestamp(hourlyCandles.at(-1)!.time) -
+              toUtcTimestamp(hourlyCandles[0].time) +
+              60 * 60 * 1000) /
+            (24 * 60 * 60 * 1000);
+          if (coverageDays < days) {
+            throw new Error(
+              `Stored market data for ${pairSymbol} covers only ${Math.max(0, coverageDays).toFixed(1)} days; ${days} days are required for this test.`,
             );
           }
 
           const summary = runTrendPullbackBacktest({
-            symbol,
+            symbol: pairSymbol,
             dailyCandles,
             hourlyCandles,
             requestedDays: days,
-            startingBalance,
+            startingBalance: pairStartingBalance,
             spreadPips,
             slippagePips,
             commissionPerLotPerSideUsd,
           });
-
-          const result = convertTrendPullbackSummaryToResult(
+          return convertTrendPullbackSummaryToResult(
             summary,
             days,
-            startingBalance,
+            pairStartingBalance,
             spreadPips,
             slippagePips,
             commissionPerLotPerSideUsd,
             source,
           );
-          setRun(result);
-          return;
-        }
+        },
+      );
 
-        const { candles, source } = await fetchPairCandles(symbol, historyDays);
-        if (candles.length < 2) {
-          throw new Error("No completed hourly candles are available for backtesting.");
-        }
-        const firstTimestamp = toUtcTimestamp(candles[0].time);
-        const latestTimestamp = toUtcTimestamp(candles[candles.length - 1].time);
-        const coverageDays =
-          (latestTimestamp - firstTimestamp) / (24 * 60 * 60 * 1000);
-
-        if (coverageDays < Math.min(days, 7)) {
-          throw new Error(
-            `Stored market data covers only ${Math.max(0, coverageDays).toFixed(1)} days; at least ${days} days are needed to test this window. Backfill more historical candles first.`,
-          );
-        }
-
-        const result = runLondonMomentumPullback({
-          strategyName,
-          symbol,
-          source,
-          candles,
-          requestedDays: days,
-          startingBalance,
-          spreadPips,
-          slippagePips,
-          commissionPerLotPerSideUsd,
-          enabledRules: rules,
-        });
-        setRun(result);
-      }
+      setRun(
+        results.length === 1
+          ? { ...results[0], startingBalance }
+          : aggregateTrendPullbackResults(results, days, startingBalance),
+      );
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -447,12 +539,12 @@ export function Backtesting({
       <section className="panel">
         <PanelTitle
           title="Backtest configuration"
-          subtitle="Multi-window test periods · Portfolio aggregation · Holdout validation · Rule ablation"
+          subtitle="Trend Pullback · Multi-window tests · Single-pair or four-pair portfolio"
         />
         <div className="backtest-fields">
           <div>
             <label className="field-label">STRATEGY</label>
-            <Input className="input-control" value={strategyName} readOnly />
+            <Input className="input-control" value="Trend Pullback" readOnly />
           </div>
           <div>
             <label className="field-label">INSTRUMENT / PORTFOLIO</label>
@@ -721,7 +813,7 @@ export function Backtesting({
           title="Equity curve"
           subtitle={
             run
-              ? `${run.strategyName} · ${run.symbol} · ${run.requestedDays} days · ${run.enabledRules.filter(Boolean).length}/5 rules · ${run.outOfSampleCandleCount} candles · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side · commission $${run.commissionPerLotPerSideUsd}/lot/side · ${run.source}`
+              ? `${run.strategyName} · ${run.symbol} · ${run.requestedDays} days · ${run.outOfSampleCandleCount} candles · spread ${run.spreadPips} pips · slippage ${run.slippagePips} pips/side · commission $${run.commissionPerLotPerSideUsd}/lot/side · ${run.source}`
               : "The curve will use the actual results of your next run"
           }
           action={

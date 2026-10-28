@@ -44,7 +44,7 @@ Configure these server-side variables in Vercel:
 - `DATABASE_URL` — PostgreSQL connection string with the hosted database's TLS options.
 - `TIINGO_API_KEY` — Tiingo token with access to the required FX endpoints and intervals.
 - `MARKET_DATA_INGEST_SECRET` — long random bearer token protecting ingestion and automatic forward-test endpoints.
-- `OPENAI_API_KEY` — optional server-side key for AI signal review.
+- `OPENAI_API_KEY` — server-side key for AI signal review. It is never exposed to the browser; unavailable provider requests are labeled as local rule-based fallback reviews.
 - Optional paper risk policy: `PAPER_ACCOUNT_BALANCE_USD` and `PAPER_MAX_RISK_PERCENT`.
 
 Vercel's function limits apply to API requests; scheduled candle refreshes use small 10-candle updates, while large historical backfills should be run cautiously because a serverless request has a maximum execution duration.
@@ -92,4 +92,4 @@ To enable GitHub Actions refreshes, configure the repository variable `MARKET_DA
 
 ## Application scope and limitations
 
-The app includes dashboard and stored-candle charts, rule-based technical signals, a strategy builder, candle-based historical backtests, PostgreSQL-backed paper trades, and an AI signal review with a local fallback. The backtest models assumed spread, slippage, and commission, but it is not a broker-grade execution model; it does not model swaps, variable spreads, partial fills, or actual intrabar ordering. The application does not execute real-money trades or guarantee accuracy or profitability. A historical holdout is not proof of a repeatable edge. Forward-paper results need months of monitoring and a substantial trade sample, followed by independent review, before any live-trading consideration.
+The app includes dashboard and stored-candle charts, Trend Pullback signals, strategy-aligned historical backtests and automated paper forward tests, PostgreSQL-backed paper trades, and an OpenAI signal review with an explicitly labeled local fallback. The backtest models assumed spread, slippage, and commission, but it is not a broker-grade execution model; it does not model swaps, variable spreads, partial fills, or actual intrabar ordering. The application does not execute real-money trades or guarantee accuracy or profitability. A historical holdout is not proof of a repeatable edge. Forward-paper results need months of monitoring and a substantial trade sample, followed by independent review, before any live-trading consideration.

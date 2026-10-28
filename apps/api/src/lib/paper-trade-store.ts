@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { getPool } from "./market-data-store";
 import { calculatePaperTradePnl } from "@trademind/shared/paper-trade-math";
-import { evaluateLondonMomentumRules } from "@trademind/shared/london-momentum-rules";
+import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
 
 export const FORWARD_TEST_SESSION_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -300,7 +300,6 @@ export async function updatePaperTradeJournal(
 }
 
 type ForwardTestConfig = {
-  enabledRules: boolean[];
   spreadPips: number;
   slippagePips: number;
   commissionPerLotPerSideUsd: number;
@@ -319,20 +318,9 @@ function readNumberEnv(name: string, fallback: number, min: number) {
   return value;
 }
 
-// The forward test has to trade exactly the strategy that was backtested, with
-// the same costs. The defaults match the Backtesting page defaults (0.4 pip
-// spread, 0.2 pip slippage per side, $3.5 commission per lot per side). Set
-// FORWARD_TEST_RULES to five 0/1 digits, one per rule in the Strategy Builder
-// order, to match whichever rules you validated, for example "11101".
+// Keep forward-test costs aligned with the Backtesting page defaults.
 export function readForwardTestConfig(): ForwardTestConfig {
-  const rules = (process.env.FORWARD_TEST_RULES ?? "11111").trim();
-  if (!/^[01]{5}$/.test(rules)) {
-    throw new Error(
-      'FORWARD_TEST_RULES must be five 0/1 digits, for example "11111".',
-    );
-  }
   return {
-    enabledRules: [...rules].map((digit) => digit === "1"),
     spreadPips: readNumberEnv("FORWARD_TEST_SPREAD_PIPS", 0.4, 0),
     slippagePips: readNumberEnv("FORWARD_TEST_SLIPPAGE_PIPS", 0.2, 0),
     commissionPerLotPerSideUsd: readNumberEnv(
@@ -346,19 +334,6 @@ export function readForwardTestConfig(): ForwardTestConfig {
       1,
     ),
   };
-}
-
-// Same recursion as the backtest engine: seed with a simple average of the
-// first `period` closes, then smooth. Callers pass a few hundred candles so
-// the seed no longer matters.
-function emaLast(values: number[], period: number) {
-  const multiplier = 2 / (period + 1);
-  let average =
-    values.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
-  for (let i = period; i < values.length; i += 1) {
-    average = (values[i] - average) * multiplier + average;
-  }
-  return average;
 }
 
 // Round-trip cost in pips, using the same formula as the backtest: spread, plus
@@ -382,7 +357,8 @@ export function forwardTestCostPips(
   );
 }
 
-const FORWARD_TEST_MIN_CANDLES = 300;
+const FORWARD_TEST_MIN_DAILY_CANDLES = 200;
+const FORWARD_TEST_MIN_ENTRY_CANDLES = 20;
 const FORWARD_TEST_CANDLE_WINDOW = 500;
 
 export async function syncForwardTestTrades(options?: {
@@ -393,9 +369,6 @@ export async function syncForwardTestTrades(options?: {
   const maxRiskPercent = options?.maxRiskPercent ?? 1;
   const positionRiskUsd = (accountBalanceUsd * maxRiskPercent) / 100;
   const config = readForwardTestConfig();
-  const rulesLabel = config.enabledRules
-    .map((enabled) => (enabled ? "1" : "0"))
-    .join("");
 
   const pool = getPool();
   const client = await pool.connect();
@@ -406,7 +379,7 @@ export async function syncForwardTestTrades(options?: {
     // 1. Progress and settle all open paper trades across all sessions
     const settledCount = await progressOpenTrades(client);
 
-    // 2. Scan pairs for active setups on completed 1H candles
+    // 2. Scan pairs for active setups on completed D1 and entry candles
     const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"] as const;
     let newTradesCount = 0;
     const details: Array<{
@@ -435,95 +408,112 @@ export async function syncForwardTestTrades(options?: {
         continue;
       }
 
-      // Fetch completed hourly candles for this pair. A few hundred are needed
-      // so the EMAs match the ones the backtest uses.
-      const candleRes = await client.query<{
-        candle_time: Date;
-        open: string;
-        high: string;
-        low: string;
-        close: string;
-      }>(
-        `SELECT candle_time, open::text, high::text, low::text, close::text
-         FROM market_candles
-         WHERE symbol = $1 AND timeframe = '1h'
-           AND candle_time + interval '1 hour' <= now()
-         ORDER BY candle_time DESC
-         LIMIT ${FORWARD_TEST_CANDLE_WINDOW}`,
-        [symbol],
-      );
+      async function loadCompletedCandles(
+        timeframe: "1d" | "4h" | "1h",
+        duration: string,
+      ) {
+        const result = await client.query<{
+          candle_time: Date;
+          open: string;
+          high: string;
+          low: string;
+          close: string;
+        }>(
+          `SELECT candle_time, open::text, high::text, low::text, close::text
+           FROM market_candles
+           WHERE symbol = $1 AND timeframe = $2
+             AND candle_time + $3::interval <= now()
+           ORDER BY candle_time DESC
+           LIMIT ${FORWARD_TEST_CANDLE_WINDOW}`,
+          [symbol, timeframe, duration],
+        );
+        return result.rows.reverse().map((candle) => ({
+          time: candle.candle_time.toISOString(),
+          open: Number(candle.open),
+          high: Number(candle.high),
+          low: Number(candle.low),
+          close: Number(candle.close),
+        }));
+      }
 
-      const rawCandles = candleRes.rows.reverse();
-      if (rawCandles.length < FORWARD_TEST_MIN_CANDLES) {
+      const [dailyCandles, h4Candles, h1Candles] = await Promise.all([
+        loadCompletedCandles("1d", "1 day"),
+        loadCompletedCandles("4h", "4 hours"),
+        loadCompletedCandles("1h", "1 hour"),
+      ]);
+      if (
+        dailyCandles.length < FORWARD_TEST_MIN_DAILY_CANDLES ||
+        Math.max(h1Candles.length, h4Candles.length) <
+          FORWARD_TEST_MIN_ENTRY_CANDLES
+      ) {
         details.push({ symbol, action: "INSUFFICIENT_DATA" });
         continue;
       }
 
-      const candles = rawCandles.map((c) => ({
-        time: c.candle_time.toISOString(),
-        open: Number(c.open),
-        high: Number(c.high),
-        low: Number(c.low),
-        close: Number(c.close),
-      }));
+      const trendSignal = buildTrendPullbackSignal({
+        symbol,
+        dailyCandles,
+        h4Candles,
+        h1Candles,
+        generatedAt: new Date().toISOString(),
+        accountRiskPercent: maxRiskPercent,
+      });
+      if (
+        (trendSignal.direction !== "BUY" &&
+          trendSignal.direction !== "SELL") ||
+        trendSignal.stopLoss == null ||
+        trendSignal.takeProfit == null ||
+        trendSignal.entryMin == null ||
+        trendSignal.entryMax == null ||
+        trendSignal.riskReward == null
+      ) {
+        details.push({ symbol, action: "NO_SIGNAL" });
+        continue;
+      }
 
-      const signalIndex = candles.length - 1;
-      const lastCandle = candles[signalIndex];
+      const entryCandles =
+        trendSignal.entryTimeframe === "H4" ? h4Candles : h1Candles;
+      const lastCandle = entryCandles.at(-1);
+      if (!lastCandle) {
+        details.push({ symbol, action: "INSUFFICIENT_DATA" });
+        continue;
+      }
 
       // Never open a trade on an old candle. If the data feed stalls, the
       // newest stored candle can be hours old, and its close is not a price
       // anyone could trade at now.
-      const completedAt = Date.parse(lastCandle.time) + 3_600_000;
+      const entryDurationMs =
+        trendSignal.entryTimeframe === "H4" ? 4 * 3_600_000 : 3_600_000;
+      const completedAt = Date.parse(lastCandle.time) + entryDurationMs;
       const ageMinutes = (Date.now() - completedAt) / 60_000;
       if (ageMinutes > config.maxSignalAgeMinutes) {
         details.push({ symbol, action: "STALE_DATA" });
         continue;
       }
 
-      const closes = candles.map((c) => c.close);
-      const ruleDecision = evaluateLondonMomentumRules({
-        candles,
-        signalIndex,
-        ema20: emaLast(closes, 20),
-        ema50: emaLast(closes, 50),
-        enabledRules: config.enabledRules,
-      });
-
+      const side = trendSignal.direction === "BUY" ? "Long" : "Short";
+      const marketPrice = lastCandle.close;
       if (
-        ruleDecision.direction !== "BUY" &&
-        ruleDecision.direction !== "SELL"
+        marketPrice < trendSignal.entryMin ||
+        marketPrice > trendSignal.entryMax
       ) {
         details.push({ symbol, action: "NO_SIGNAL" });
         continue;
       }
 
-      const side = ruleDecision.direction === "BUY" ? "Long" : "Short";
       const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
-      const marketPrice = lastCandle.close;
-      const swing = candles.slice(
-        Math.max(0, signalIndex - 4),
-        signalIndex + 1,
-      );
-      const stop =
+      const stop = trendSignal.stopLoss;
+      const target = trendSignal.takeProfit;
+      const validLevels =
         side === "Long"
-          ? Math.min(...swing.map((c) => c.low)) - pip
-          : Math.max(...swing.map((c) => c.high)) + pip;
-      const riskDistance = Math.abs(marketPrice - stop);
-      if (riskDistance < pip) {
+          ? stop < marketPrice && target > marketPrice
+          : stop > marketPrice && target < marketPrice;
+      if (!validLevels) {
         details.push({ symbol, action: "NO_SIGNAL" });
         continue;
       }
 
-      const riskPips = riskDistance / pip;
       const costPips = forwardTestCostPips(symbol, marketPrice, config);
-      // The paper-trade table requires the target to stay beyond the entry.
-      // A trade whose costs eat more than the whole 2R reward is not worth
-      // taking, and cannot be stored.
-      if (costPips >= riskPips * 2) {
-        details.push({ symbol, action: "SKIPPED_COST_TOO_HIGH" });
-        continue;
-      }
-
       // Costs are paid up front: the entry is moved against the trade by the
       // full round-trip cost, so profit and loss on the paper trade match the
       // backtest, which subtracts the same costs at the exit.
@@ -531,10 +521,19 @@ export async function syncForwardTestTrades(options?: {
         side === "Long"
           ? marketPrice + costPips * pip
           : marketPrice - costPips * pip;
-      const target =
-        side === "Long"
-          ? marketPrice + riskDistance * 2
-          : marketPrice - riskDistance * 2;
+      if (
+        (side === "Long" && (entry >= target || stop >= entry)) ||
+        (side === "Short" && (entry <= target || stop <= entry))
+      ) {
+        details.push({ symbol, action: "SKIPPED_COST_TOO_HIGH" });
+        continue;
+      }
+      const riskPips = Math.abs(entry - stop) / pip;
+      const rewardPips = Math.abs(target - entry) / pip;
+      if (rewardPips / riskPips < 1.5) {
+        details.push({ symbol, action: "NO_SIGNAL" });
+        continue;
+      }
       const pipValueUsdPerLot = symbol.endsWith("JPY")
         ? (100_000 * pip) / marketPrice
         : 100_000 * pip;
@@ -560,8 +559,8 @@ export async function syncForwardTestTrades(options?: {
           stop,
           target,
           marketPrice,
-          rawCandles[rawCandles.length - 1].candle_time,
-          `Automated forward test: London Momentum ${side} signal on the ${lastCandle.time} 1H candle. Rules ${rulesLabel}. Target 2R. Entry includes ${costPips.toFixed(2)} pips of modeled costs (spread ${config.spreadPips}, slippage ${config.slippagePips} per side, commission $${config.commissionPerLotPerSideUsd} per lot per side).`,
+          new Date(lastCandle.time),
+          `Automated Trend Pullback ${side} signal on the ${lastCandle.time} ${trendSignal.entryTimeframe} candle. Target basis: ${trendSignal.targetBasis ?? "Trend Pullback plan"}. Entry includes ${costPips.toFixed(2)} pips of modeled costs (spread ${config.spreadPips}, slippage ${config.slippagePips} per side, commission $${config.commissionPerLotPerSideUsd} per lot per side).`,
         ],
       );
 
@@ -569,7 +568,7 @@ export async function syncForwardTestTrades(options?: {
       details.push({
         symbol,
         action: "OPENED",
-        direction: ruleDecision.direction,
+        direction: trendSignal.direction,
         tradeId: inserted.rows[0]?.id,
       });
     }

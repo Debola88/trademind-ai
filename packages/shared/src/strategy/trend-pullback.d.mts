@@ -1,0 +1,48 @@
+export type TrendPullbackCandle = {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
+export type TrendPullbackSignal = {
+  symbol: string;
+  direction: "BUY" | "SELL" | "WAIT";
+  trendDirection: "BUY" | "SELL" | "WAIT";
+  pullbackConfirmed: boolean;
+  pullbackEvaluated: boolean;
+  trendTimeframe: "D1";
+  entryTimeframe: "H1" | "H4" | "WAIT";
+  entryMin: number | null;
+  entryMax: number | null;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  riskReward: number | null;
+  targetBasis?: string;
+  status: "Waiting";
+  reason: string;
+  generatedAt: string;
+  expiresAt: string;
+  signalId: string;
+  candleTime: string | null;
+  riskPercent: number;
+};
+
+export function buildTrendPullbackSignal(options: {
+  symbol: string;
+  dailyCandles: TrendPullbackCandle[];
+  h4Candles?: TrendPullbackCandle[];
+  h1Candles?: TrendPullbackCandle[];
+  generatedAt?: string;
+  accountRiskPercent?: number;
+}): TrendPullbackSignal;
+
+export function buildTrendPullbackSignals(options: {
+  symbol: string;
+  dailyCandles: TrendPullbackCandle[];
+  h4Candles?: TrendPullbackCandle[];
+  h1Candles?: TrendPullbackCandle[];
+  generatedAt?: string;
+  accountRiskPercent?: number;
+}): TrendPullbackSignal[];

@@ -31,9 +31,7 @@ import type { MarketCandle, PageId, PaperRiskPolicy, Position, Signal } from "@t
 
 
 type SavedStrategy = {
-  name: string;
   pair: string;
-  rules: boolean[];
 };
 
 type PendingPaperOrder = {
@@ -77,12 +75,8 @@ function isSavedStrategy(value: unknown): value is SavedStrategy {
   }
   const strategy = value as Record<string, unknown>;
   return (
-    typeof strategy.name === "string" &&
     typeof strategy.pair === "string" &&
-    ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(strategy.pair) &&
-    Array.isArray(strategy.rules) &&
-    strategy.rules.length === 5 &&
-    strategy.rules.every((rule) => typeof rule === "boolean")
+    ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(strategy.pair)
   );
 }
 
@@ -315,15 +309,13 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     useLocalStorageState<SavedStrategy>(
       "trademind.strategy.v2",
       {
-        name: "Trend Pullback",
         pair: "EUR/USD",
-        rules: [true, true, true, false, true],
       },
       isSavedStrategy,
     );
   const [backtestRun, setBacktestRun, backtestStorageError] =
     useLocalStorageState<BacktestResult | null>(
-      "trademind.latest-backtest.v6",
+      "trademind.latest-backtest.v7",
       null,
       isOptionalBacktestResult,
     );
@@ -511,7 +503,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               h1Candles: hourly,
               generatedAt: new Date(nowMs).toISOString(),
               accountRiskPercent: 1,
-            } as any);
+            });
             if (typeof trendSignal.reason !== "string") {
               throw new Error(`The trend-pullback strategy returned no explanation for ${pair}.`);
             }
@@ -581,7 +573,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const validFrom = validFromMs == null ? undefined : new Date(validFromMs).toISOString();
             const validUntil = validUntilMs == null ? undefined : new Date(validUntilMs).toISOString();
 
-            const direction: "BUY" | "SELL" | "WAIT" = (trendSignal.direction as "BUY" | "SELL" | "WAIT") ?? "WAIT";
+            const direction = trendSignal.direction;
             const dailyTrend: "Bullish" | "Bearish" | "Neutral" =
               trendSignal.trendDirection === "BUY"
                 ? "Bullish"
@@ -722,7 +714,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       active = false;
       window.clearInterval(interval);
     };
-  }, [savedStrategy.rules]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -1336,26 +1328,11 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
           )}
           {page === "strategy-builder" && (
             <StrategyBuilder
-              name={savedStrategy.name}
-              setName={(name) =>
-                setSavedStrategy((current) => ({ ...current, name }))
-              }
-              rules={savedStrategy.rules}
               pair={savedStrategy.pair}
               setPair={(pair) =>
                 setSavedStrategy((current) => ({ ...current, pair }))
               }
-              setRules={(rules) =>
-                setSavedStrategy((current) => ({
-                  ...current,
-                  rules:
-                    typeof rules === "function"
-                      ? rules(current.rules)
-                      : rules,
-                }))
-              }
               go={go}
-              notify={notify}
               paperRiskPolicy={paperRiskPolicy}
             />
           )}
@@ -1365,8 +1342,6 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               setRun={setBacktestRun}
               period={period}
               setPeriod={setPeriod}
-              rules={savedStrategy.rules}
-              strategyName={savedStrategy.name}
               strategyPair={savedStrategy.pair}
             />
           )}
@@ -1599,7 +1574,7 @@ function SignalModal({
       </p>
       <div className="ai-explanation">
         <div className="ai-explanation-title">
-          <BrainCircuit size={14} /> {signal.aiAnalysis?.source === "openai" ? "OPENAI MODEL REVIEW" : "RULE-BASED FALLBACK REVIEW"}
+          <BrainCircuit size={14} /> {signal.aiAnalysis?.source === "openai" ? "Artificial Intelligence REVIEW" : "RULE-BASED FALLBACK REVIEW"}
         </div>
         <p>{signal.aiAnalysis?.summary ?? "AI review is unavailable for this setup."}</p>
         <div className="score-row">

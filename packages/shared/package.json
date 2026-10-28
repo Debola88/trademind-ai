@@ -19,6 +19,9 @@
       "import": "./src/trade-plan-window.mjs"
     },
     "./trademind-types": "./src/trademind-types.ts",
-    "./strategy/trend-pullback": "./src/strategy/trend-pullback.mjs"
+    "./strategy/trend-pullback": {
+      "types": "./src/strategy/trend-pullback.d.mts",
+      "import": "./src/strategy/trend-pullback.mjs"
+    }
   }
 }
