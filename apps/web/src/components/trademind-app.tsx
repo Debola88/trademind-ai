@@ -20,6 +20,7 @@ import { cx, formatPrice } from "@/components/pages/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { calculateTechnicalIndicators, evaluateSignalRuleScore } from "@/lib/technical-signals";
+import { calculateRiskBasedLotSize } from "@trademind/shared/paper-trade-math";
 import { analyzeSignalWithAi, normalizeAiVerdict } from "@trademind/shared/ai-signal-analysis";
 import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
 import {
@@ -323,7 +324,8 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   const [search, setSearch] = useState("");
   const [tradeSide, setTradeSide] = useState<"BUY" | "SELL">("BUY");
   const [tradePair, setTradePair] = useState("EUR/USD");
-  const [tradeSize, setTradeSize] = useState("0.10");
+  const [tradeSize, setTradeSize] = useState("0.00");
+  const [autoSizePaperTrade, setAutoSizePaperTrade] = useState(true);
   const [tradeEntry, setTradeEntry] = useState("");
   const [tradeStop, setTradeStop] = useState("");
   const [tradeTarget, setTradeTarget] = useState("");
@@ -331,6 +333,36 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   const [signingOut, setSigningOut] = useState(false);
   const [accountEmail, setAccountEmail] = useState("");
   const persistenceError = strategyStorageError ?? backtestStorageError;
+
+  useEffect(() => {
+    if (!autoSizePaperTrade || !paperRiskPolicy) {
+      return;
+    }
+    const entry = Number(tradeEntry);
+    const stop = Number(tradeStop);
+    if (
+      !Number.isFinite(entry) ||
+      !Number.isFinite(stop) ||
+      entry <= 0 ||
+      stop <= 0 ||
+      entry === stop
+    ) {
+      return;
+    }
+    const size = calculateRiskBasedLotSize({
+      symbol: tradePair,
+      entry,
+      stop,
+      maxRiskUsd: paperRiskPolicy.maxRiskUsd,
+    });
+    setTradeSize(size.toFixed(2));
+  }, [
+    autoSizePaperTrade,
+    paperRiskPolicy,
+    tradeEntry,
+    tradePair,
+    tradeStop,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -625,6 +657,11 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               rsi14: indicatorSet.rsi14,
             });
             const signalRequest = {
+              pair,
+              entryTimeframe:
+                trendSignal.entryTimeframe === "H4" ? "H4" as const : "H1" as const,
+              dailyCandles: completedDaily.slice(-10),
+              entryCandles: entryCandles.slice(-10),
               direction,
               dailyTrend,
               pullbackDetected,
@@ -859,6 +896,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       setTradeEntry(parsedOrder.entry);
       setTradeStop(parsedOrder.stop);
       setTradeTarget(parsedOrder.target);
+      setAutoSizePaperTrade(true);
       notify(`${parsedOrder.pair} signal levels loaded into the paper order.`);
     } catch (error) {
       console.error("Unable to restore the pending paper order.", error);
@@ -1353,7 +1391,12 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               pair={tradePair}
               setPair={setTradePair}
               size={tradeSize}
-              setSize={setTradeSize}
+              setSize={(size) => {
+                setAutoSizePaperTrade(false);
+                setTradeSize(size);
+              }}
+              autoSize={autoSizePaperTrade}
+              onAutoSize={() => setAutoSizePaperTrade(true)}
               entry={tradeEntry}
               setEntry={setTradeEntry}
               stop={tradeStop}
@@ -1574,7 +1617,7 @@ function SignalModal({
       </p>
       <div className="ai-explanation">
         <div className="ai-explanation-title">
-          <BrainCircuit size={14} /> {signal.aiAnalysis?.source === "openai" ? "Artificial Intelligence REVIEW" : "RULE-BASED FALLBACK REVIEW"}
+          <BrainCircuit size={14} /> {signal.aiAnalysis?.source === "openai" ? "OPENAI INDEPENDENT REVIEW" : "RULE-BASED FALLBACK REVIEW"}
         </div>
         <p>{signal.aiAnalysis?.summary ?? "AI review is unavailable for this setup."}</p>
         <div className="score-row">

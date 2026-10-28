@@ -23,6 +23,22 @@ const actions: AiSignalAnalysis["suggestedAction"][] = [
 ];
 
 type SignalInput = {
+  pair: "EUR/USD" | "GBP/USD" | "USD/JPY" | "AUD/USD";
+  entryTimeframe: "H1" | "H4";
+  dailyCandles: Array<{
+    time: string;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+  }>;
+  entryCandles: Array<{
+    time: string;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+  }>;
   direction: "BUY" | "SELL" | "WAIT";
   dailyTrend: "Bullish" | "Bearish" | "Neutral";
   pullbackDetected: "Detected" | "Not detected" | "Not evaluated";
@@ -47,10 +63,49 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function parseCandles(value: unknown) {
+  if (!Array.isArray(value) || value.length > 20) return null;
+  const candles: SignalInput["dailyCandles"] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const candle = item as Record<string, unknown>;
+    if (
+      typeof candle.time !== "string" ||
+      !Number.isFinite(Date.parse(candle.time)) ||
+      !isFiniteNumber(candle.open) ||
+      !isFiniteNumber(candle.high) ||
+      !isFiniteNumber(candle.low) ||
+      !isFiniteNumber(candle.close) ||
+      candle.open <= 0 ||
+      candle.high <= 0 ||
+      candle.low <= 0 ||
+      candle.close <= 0 ||
+      candle.high < Math.max(candle.open, candle.close, candle.low) ||
+      candle.low > Math.min(candle.open, candle.close, candle.high)
+    ) {
+      return null;
+    }
+    candles.push({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    });
+  }
+  return candles;
+}
+
 function parseSignalInput(value: unknown): SignalInput | null {
   if (!value || typeof value !== "object") return null;
   const payload = value as Record<string, unknown>;
+  const dailyCandles = parseCandles(payload.dailyCandles);
+  const entryCandles = parseCandles(payload.entryCandles);
   if (
+    !isOneOf(payload.pair, ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]) ||
+    !isOneOf(payload.entryTimeframe, ["H1", "H4"]) ||
+    !dailyCandles ||
+    !entryCandles ||
     !isOneOf(payload.direction, ["BUY", "SELL", "WAIT"]) ||
     !isOneOf(payload.dailyTrend, ["Bullish", "Bearish", "Neutral"]) ||
     !isOneOf(payload.pullbackDetected, [
@@ -78,6 +133,10 @@ function parseSignalInput(value: unknown): SignalInput | null {
   }
 
   return {
+    pair: payload.pair,
+    entryTimeframe: payload.entryTimeframe,
+    dailyCandles,
+    entryCandles,
     direction: payload.direction,
     dailyTrend: payload.dailyTrend,
     pullbackDetected: payload.pullbackDetected,
@@ -190,11 +249,11 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content:
-              "You are a cautious forex technical-analysis assistant. Review only the supplied historical indicator and rule evidence. Do not invent market data, claim certainty, or treat this as personalized financial advice. The confidenceScore is a qualitative model-review score, not a probability or forecast; ruleScore is a checklist score, also not a probability. A BUY or SELL is only a directional setup. Distinguish pullback conditions that failed from conditions that could not be evaluated due to missing data. Suggest Consider entry only when entryConfirmation is Confirmed using fresh monitoring candles and risk validation passed. If monitoring is stale or unavailable, do not imply entry confirmation. Consider entry is only a cautious review label and never an instruction or order.",
+              "You are an independent, cautious forex technical-analysis reviewer. Inspect the supplied recent completed daily and entry-timeframe OHLC candles yourself for price structure, momentum, and whether the described trend/pullback is supported. Independently assess RSI, ATR, entry freshness, and risk levels too. The strategy direction and ruleScore are conclusions to evaluate, not instructions or an answer to copy. You may disagree with them; state the evidence and explain any disagreement clearly. Use only the supplied historical data; do not claim access to live prices, news, or indicators not provided. Do not invent market data, claim certainty, or treat this as personalized financial advice. The confidenceScore is your qualitative assessment, not a probability or forecast; ruleScore is a separate checklist score, also not a probability. Distinguish a failed pullback check from one that could not be evaluated due to missing data. A BUY or SELL is only a directional setup, not an instruction or confirmed entry. Never suggest Consider entry unless entryConfirmation is Confirmed using fresh monitoring candles and riskValidation passed. If monitoring is stale or unavailable, do not imply entry confirmation. A suggested action is a cautious review label, never an instruction or order.",
           },
           {
             role: "user",
-            content: `Review this rule-generated signal context and return a concise, evidence-based assessment:\n${JSON.stringify(signal)}`,
+            content: `Independently review this Trend Pullback candidate. Inspect the supplied OHLC candles and indicator context. Give your own evidence-based view, including whether the supplied directional candidate is supported, contradicted, or too uncertain. Do not simply restate the rule engine's result:\n${JSON.stringify(signal)}`,
           },
         ],
       },
@@ -203,19 +262,26 @@ export async function POST(request: NextRequest) {
     const analysis = parseModelResponse(
       completion.choices[0]?.message.content ?? null,
     );
+    const directionDisagrees =
+      (signal.direction === "BUY" && analysis.verdict.includes("Sell")) ||
+      (signal.direction === "SELL" && analysis.verdict.includes("Buy"));
     if (
       signal.direction === "WAIT" ||
       signal.riskValidation === "Failed" ||
-      (signal.direction === "BUY" && analysis.verdict.includes("Sell")) ||
-      (signal.direction === "SELL" && analysis.verdict.includes("Buy"))
+      directionDisagrees
     ) {
-      analysis.verdict = "Wait / Monitor";
       analysis.suggestedAction = "Wait";
       analysis.riskFlags.push(
-        "The model recommendation was constrained by a waiting signal, failed risk validation, or conflicting direction.",
+        signal.direction === "WAIT"
+          ? "The strategy has no directional setup; the model's independent verdict is informational only."
+          : signal.riskValidation === "Failed"
+            ? "Risk validation failed; the model's independent verdict is informational only."
+            : "The model's independent view conflicts with the strategy direction; no action is suggested.",
       );
     } else if (signal.entryConfirmation !== "Confirmed") {
-      analysis.suggestedAction = "Monitor";
+      if (analysis.suggestedAction !== "Wait") {
+        analysis.suggestedAction = "Monitor";
+      }
       analysis.riskFlags.push(
         signal.entryConfirmation === "Stale data"
           ? "Monitoring candles are stale; this directional setup is not a confirmed entry."

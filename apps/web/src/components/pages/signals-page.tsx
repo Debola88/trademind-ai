@@ -167,10 +167,15 @@ export function SignalsPage({
               </div>
               <div className="ai-explanation" style={{ margin: "12px 0" }}>
                 <div className="ai-explanation-title">
-                  <ShieldCheck size={14} /> {s.aiAnalysis?.source === "openai" ? "Artificial Intelligence REVIEW" : "RULE-BASED REVIEW"}
+                  <ShieldCheck size={14} /> {s.aiAnalysis?.source === "openai" ? "OPENAI INDEPENDENT REVIEW" : "RULE-BASED FALLBACK"}
                 </div>
                 <p>{s.aiAnalysis?.summary ?? "No AI verdict is available yet."}</p>
                 <small className="muted tiny">{s.aiAnalysis?.verdict ?? "Monitor"} · {s.aiAnalysis?.suggestedAction ?? "Monitor"}</small>
+                {s.aiAnalysis?.source === "openai" && (
+                  <small className="muted tiny">
+                    Model assessment {s.aiAnalysis.confidenceScore}/100 · qualitative, not a probability
+                  </small>
+                )}
               </div>
               <div className="signal-card-facts">
                 <span>{s.regime}</span>

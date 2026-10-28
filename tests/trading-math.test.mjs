@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  calculateRiskBasedLotSize,
   calculatePaperTradePnl,
   calculatePaperTradeRiskUsd,
 } from "../packages/shared/src/paper-trade-math.mjs";
@@ -355,6 +356,67 @@ test("FX P&L handles quote-currency and JPY pairs in both directions", () => {
         sizeLots: -1,
         entry: 1.1,
         price: 1.101,
+      }),
+    /Invalid inputs/,
+  );
+});
+
+test("risk-based paper lot sizing changes with stop distance and stays within the risk cap", () => {
+  const narrowStop = calculateRiskBasedLotSize({
+    symbol: "EUR/USD",
+    entry: 1.1,
+    stop: 1.099,
+    maxRiskUsd: 100,
+  });
+  const wideStop = calculateRiskBasedLotSize({
+    symbol: "EUR/USD",
+    entry: 1.1,
+    stop: 1.095,
+    maxRiskUsd: 100,
+  });
+
+  assert.equal(narrowStop, 0.99);
+  assert.equal(wideStop, 0.19);
+  assert.notEqual(narrowStop, wideStop);
+  assert.ok(
+    calculatePaperTradeRiskUsd({
+      symbol: "EUR/USD",
+      sizeLots: wideStop,
+      entry: 1.1,
+      stop: 1.095,
+    }) <= 100,
+  );
+  const jpySize = calculateRiskBasedLotSize({
+    symbol: "USD/JPY",
+    entry: 150,
+    stop: 149.9,
+    maxRiskUsd: 100,
+  });
+  assert.equal(jpySize, 1.5);
+  assert.ok(
+    calculatePaperTradeRiskUsd({
+      symbol: "USD/JPY",
+      sizeLots: jpySize,
+      entry: 150,
+      stop: 149.9,
+    }) <= 100,
+  );
+  assert.equal(
+    calculateRiskBasedLotSize({
+      symbol: "USD/JPY",
+      entry: 150,
+      stop: 149.9,
+      maxRiskUsd: 0.5,
+    }),
+    0,
+  );
+  assert.throws(
+    () =>
+      calculateRiskBasedLotSize({
+        symbol: "EUR/USD",
+        entry: 1.1,
+        stop: 1.1,
+        maxRiskUsd: 100,
       }),
     /Invalid inputs/,
   );

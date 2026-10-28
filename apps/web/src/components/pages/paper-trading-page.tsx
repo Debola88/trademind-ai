@@ -15,6 +15,8 @@ export function PaperTrading({
   setPair,
   size,
   setSize,
+  autoSize,
+  onAutoSize,
   entry,
   setEntry,
   stop,
@@ -33,6 +35,8 @@ export function PaperTrading({
   setPair: (v: string) => void;
   size: string;
   setSize: (v: string) => void;
+  autoSize: boolean;
+  onAutoSize: () => void;
   entry: string;
   setEntry: (v: string) => void;
   stop: string;
@@ -131,15 +135,26 @@ export function PaperTrading({
           </Select>
           <div className="two-field-grid">
             <div>
-              <label className="field-label">POSITION SIZE (LOTS)</label>
+              <label className="field-label">
+                POSITION SIZE (LOTS) {autoSize ? "· RISK-BASED" : "· MANUAL"}
+              </label>
               <Input
                 className="input-control"
                 type="number"
-                min="0.01"
+                min="0"
                 step="0.01"
                 value={size}
                 onChange={(e) => setSize(e.target.value)}
               />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-1 h-auto px-0 py-1 text-[10px] text-cyan-300"
+                onClick={onAutoSize}
+              >
+                Calculate from risk limit and stop
+              </Button>
             </div>
             <div>
               <label className="field-label">ENTRY PRICE</label>
@@ -174,8 +189,9 @@ export function PaperTrading({
           </div>
           <p className="micro-disclaimer">
             Levels are blank by default. Selecting an actionable candle-based
-            signal fills its historical entry, stop, and target; manual entries
-            are your responsibility.
+            signal fills its entry, stop, and target and calculates a lot size
+            from your configured risk limit. Manual lot-size edits disable
+            automatic sizing until you select the calculate button again.
           </p>
           <div className="order-estimates">
             <div>
@@ -201,6 +217,12 @@ export function PaperTrading({
                 : 1
               </strong>
             </div>
+            {autoSize && sizeValue === 0 && (
+              <p role="status" className="micro-disclaimer red">
+                The configured risk limit is too small for the minimum 0.01 lot
+                at this stop distance. Tighten the stop or review the risk policy.
+              </p>
+            )}
           </div>
           <p className="micro-disclaimer">
             *Estimated stop loss uses the server risk calculation. The API
