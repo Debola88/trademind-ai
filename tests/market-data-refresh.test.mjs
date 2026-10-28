@@ -53,7 +53,10 @@ test("schedule refreshes all app timeframes within Tiingo hourly and daily limit
   assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
   assert.deepEqual(getTimeframesForSchedule("12 */4 * * *"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
-  assert.deepEqual(getTimeframesForSchedule("manual-budgeted"), []);
+  assert.deepEqual(getTimeframesForSchedule("manual-15min"), ["15min"]);
+  assert.deepEqual(getTimeframesForSchedule("manual-1h"), ["1h"]);
+  assert.deepEqual(getTimeframesForSchedule("manual-4h"), ["4h"]);
+  assert.deepEqual(getTimeframesForSchedule("manual-1day"), ["1day"]);
   assert.equal(getScheduledHourlyApiCallUpperBound(), 28);
   assert.equal(getScheduledDailyApiCallUpperBound(), 508);
   assert.deepEqual(getTimeframesForSchedule(""), []);
@@ -102,11 +105,30 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
 });
 
 
-test("manual workflow dispatch is maintenance-only and skips ingestion", async () => {
+test("manual workflow dispatch refreshes the selected timeframe", async () => {
   const originalFetch = globalThis.fetch;
+  const ingestionCalls = [];
+  const freshnessChecks = [];
 
-  globalThis.fetch = async (input) => {
-    throw new Error(`Manual budgeted run must not make provider requests: ${String(input)}`);
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      ingestionCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ candlesStored: 10 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/market") {
+      freshnessChecks.push(url.searchParams.get("timeframe"));
+      return new Response(
+        JSON.stringify({
+          latestCandleAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    throw new Error(`Unexpected manual workflow request: ${url.toString()}`);
   };
 
   try {
@@ -115,10 +137,12 @@ test("manual workflow dispatch is maintenance-only and skips ingestion", async (
       secret: "test-secret",
       requestDelayMs: 0,
       symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
-      schedule: "manual-budgeted",
-      forceRefresh: true,
+      schedule: "manual-1h",
       now: new Date("2026-10-22T14:15:00.000Z"),
     });
+    assert.equal(ingestionCalls.length, 4);
+    assert.ok(ingestionCalls.every((call) => call.timeframe === "1h"));
+    assert.deepEqual(freshnessChecks, Array(4).fill("1h"));
   } finally {
     globalThis.fetch = originalFetch;
   }

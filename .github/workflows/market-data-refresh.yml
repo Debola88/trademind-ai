@@ -12,6 +12,17 @@ on:
     # Refresh daily trend candles.
     - cron: "27 0 * * *"
   workflow_dispatch:
+    inputs:
+      timeframe:
+        description: Candle interval to refresh
+        type: choice
+        required: true
+        default: 1h
+        options:
+          - 15min
+          - 1h
+          - 4h
+          - 1day
 
 permissions:
   contents: read
@@ -27,7 +38,7 @@ jobs:
     env:
       MARKET_DATA_API_URL: ${{ vars.MARKET_DATA_API_URL }}
       MARKET_DATA_INGEST_SECRET: ${{ secrets.MARKET_DATA_INGEST_SECRET }}
-      MARKET_DATA_SCHEDULE: ${{ github.event.schedule || 'manual-budgeted' }}
+      MARKET_DATA_SCHEDULE: ${{ github.event.schedule || format('manual-{0}', inputs.timeframe) }}
       MARKET_DATA_FORCE_REFRESH: "false"
       TIINGO_HOURLY_API_CALL_BUDGET: "50"
       MARKET_DATA_DAILY_API_CALL_BUDGET: "800"

@@ -63,8 +63,23 @@ const timeframeBySchedule = {
   "7 * * * *": { timeframes: ["1h"], runsPerDay: 24, runsInPeakHour: 1 },
   "12 */4 * * *": { timeframes: ["4h"], runsPerDay: 6, runsInPeakHour: 1 },
   "27 0 * * *": { timeframes: ["1day"], runsPerDay: 1, runsInPeakHour: 1 },
-  "manual-budgeted": {
-    timeframes: [],
+  "manual-15min": {
+    timeframes: ["15min"],
+    runsPerDay: 0,
+    runsInPeakHour: 0,
+  },
+  "manual-1h": {
+    timeframes: ["1h"],
+    runsPerDay: 0,
+    runsInPeakHour: 0,
+  },
+  "manual-4h": {
+    timeframes: ["4h"],
+    runsPerDay: 0,
+    runsInPeakHour: 0,
+  },
+  "manual-1day": {
+    timeframes: ["1day"],
     runsPerDay: 0,
     runsInPeakHour: 0,
   },
