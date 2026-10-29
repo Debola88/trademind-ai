@@ -33,3 +33,17 @@ export function evaluateTradePlanWindow(options: {
   latestObservedAt: string | null;
   status: TradePlanWindowStatus;
 };
+
+export function validateActualEntryPrice(options: {
+  direction: "BUY" | "SELL";
+  actualEntry: number;
+  entryMin: number;
+  entryMax: number;
+  stopLoss: number;
+  takeProfit: number;
+  minimumRewardRisk?: number;
+}): {
+  valid: boolean;
+  rewardRisk: number | null;
+  reason: string;
+};

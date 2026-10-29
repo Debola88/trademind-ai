@@ -123,3 +123,56 @@ export function evaluateTradePlanWindow({
   }
   return { ...base, status: "MONITORING" };
 }
+
+export function validateActualEntryPrice({
+  direction,
+  actualEntry,
+  entryMin,
+  entryMax,
+  stopLoss,
+  takeProfit,
+  minimumRewardRisk = 1.5,
+}) {
+  if (
+    !["BUY", "SELL"].includes(direction) ||
+    ![actualEntry, entryMin, entryMax, stopLoss, takeProfit, minimumRewardRisk]
+      .every(Number.isFinite) ||
+    ![actualEntry, entryMin, entryMax, stopLoss, takeProfit].every(
+      (price) => price > 0,
+    ) ||
+    entryMin > entryMax ||
+    minimumRewardRisk <= 0
+  ) {
+    return { valid: false, rewardRisk: null, reason: "Enter valid positive order prices." };
+  }
+  if (actualEntry < entryMin || actualEntry > entryMax) {
+    return {
+      valid: false,
+      rewardRisk: null,
+      reason: "The MetaTrader entry price is outside the planned entry zone. Do not chase the setup.",
+    };
+  }
+
+  const validLevels = direction === "BUY"
+    ? stopLoss < actualEntry && takeProfit > actualEntry
+    : stopLoss > actualEntry && takeProfit < actualEntry;
+  if (!validLevels) {
+    return {
+      valid: false,
+      rewardRisk: null,
+      reason: "At this entry price, the stop and target are no longer on the correct sides of the trade.",
+    };
+  }
+
+  const risk = Math.abs(actualEntry - stopLoss);
+  const rewardRisk = Math.abs(takeProfit - actualEntry) / risk;
+  if (!Number.isFinite(rewardRisk) || rewardRisk < minimumRewardRisk) {
+    return {
+      valid: false,
+      rewardRisk: Number.isFinite(rewardRisk) ? rewardRisk : null,
+      reason: `At this entry price, reward-to-risk is below the ${minimumRewardRisk}R minimum. Wait for a better entry or a new setup.`,
+    };
+  }
+
+  return { valid: true, rewardRisk, reason: "Entry price is inside the plan and meets its minimum reward-to-risk." };
+}

@@ -1,4 +1,7 @@
-import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
+import {
+  buildTrendPullbackSignal,
+  defaultMaxStopAtrByTimeframe,
+} from "@trademind/shared/strategy/trend-pullback";
 import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-trading";
 
 type Candle = {
@@ -28,6 +31,7 @@ export type TrendBacktestTrade = {
 
 export type TrendBacktestSummary = {
   symbol: string;
+  entryTimeframe: "H1" | "H4";
   totalTrades: number;
   closedTrades: number;
   winRatePct: number;
@@ -64,6 +68,35 @@ function pipValueUsdPerLot(symbol: string, price: number, pip: number) {
   return symbol.endsWith("JPY") ? (100_000 * pip) / price : 100_000 * pip;
 }
 
+function atr(candles: Candle[], period = 14) {
+  const window = candles.slice(-period);
+  if (window.length === 0) return 0;
+  return window.reduce((total, candle, index) => {
+    const previousClose = index === 0 ? candle.close : window[index - 1].close;
+    return total + Math.max(
+      candle.high - candle.low,
+      Math.abs(candle.high - previousClose),
+      Math.abs(candle.low - previousClose),
+    );
+  }, 0) / window.length;
+}
+
+function trendTradingAtr(candles: Candle[]) {
+  const window = candles.slice(-15);
+  const trueRanges = window.slice(1).map((candle, index) => {
+    const previousClose = window[index].close;
+    return Math.max(
+      candle.high - candle.low,
+      Math.abs(candle.high - previousClose),
+      Math.abs(candle.low - previousClose),
+    );
+  });
+  return trueRanges.length === 0
+    ? 0
+    : trueRanges.reduce((total, range) => total + range, 0) /
+        trueRanges.length;
+}
+
 function isValidCandle(candle: Candle) {
   return (
     Boolean(candle.time) &&
@@ -78,14 +111,16 @@ function isValidCandle(candle: Candle) {
 
 function emptySummary(
   symbol: string,
+  entryTimeframe: "H1" | "H4",
   startingBalance: number,
-  hourlyCandles: Candle[],
+  entryCandles: Candle[],
   inSampleCandleCount: number,
   testStartIndex: number,
 ): TrendBacktestSummary {
-  const selectedCandles = hourlyCandles.slice(testStartIndex);
+  const selectedCandles = entryCandles.slice(testStartIndex);
   return {
     symbol,
+    entryTimeframe,
     totalTrades: 0,
     closedTrades: 0,
     winRatePct: 0,
@@ -114,22 +149,28 @@ export function runTrendPullbackBacktest({
   symbol,
   dailyCandles,
   hourlyCandles,
+  entryTimeframe = "H1",
   strategy = "trend-pullback",
   requestedDays,
   startingBalance,
   spreadPips,
   slippagePips,
   commissionPerLotPerSideUsd,
+  maxStopAtrByTimeframe = defaultMaxStopAtrByTimeframe,
+  allowTwoRTargetFallback = false,
 }: {
   symbol: string;
   dailyCandles: Candle[];
   hourlyCandles: Candle[];
+  entryTimeframe?: "H1" | "H4";
   strategy?: "trend-pullback" | "trend-trading";
   requestedDays: number;
   startingBalance: number;
   spreadPips: number;
   slippagePips: number;
   commissionPerLotPerSideUsd: number;
+  maxStopAtrByTimeframe?: { H1: number; H4: number } | null;
+  allowTwoRTargetFallback?: boolean;
 }): TrendBacktestSummary {
   if (
     !Number.isFinite(requestedDays) ||
@@ -154,22 +195,32 @@ export function runTrendPullbackBacktest({
   const daily = [...dailyCandles].sort(
     (a, b) => toTimestamp(a.time) - toTimestamp(b.time),
   );
-  const hourly = [...hourlyCandles].sort(
+  const entryCandles = [...hourlyCandles].sort(
     (a, b) => toTimestamp(a.time) - toTimestamp(b.time),
   );
-  const latestHourly = hourly.at(-1);
-  if (!latestHourly || daily.length < 200 || hourly.length < 21) {
-    return emptySummary(symbol, startingBalance, hourly, 0, 0);
+  const entryDurationMs = entryTimeframe === "H1"
+    ? 60 * 60 * 1000
+    : 4 * 60 * 60 * 1000;
+  const latestEntryCandle = entryCandles.at(-1);
+  if (!latestEntryCandle || daily.length < 200 || entryCandles.length < 21) {
+    return emptySummary(
+      symbol,
+      entryTimeframe,
+      startingBalance,
+      entryCandles,
+      0,
+      0,
+    );
   }
 
   const periodStart =
-    toTimestamp(latestHourly.time) +
-    60 * 60 * 1000 -
+    toTimestamp(latestEntryCandle.time) +
+    entryDurationMs -
     requestedDays * 24 * 60 * 60 * 1000;
   const testStartIndex = Math.max(
     0,
-    hourly.findIndex(
-      (candle) => toTimestamp(candle.time) + 60 * 60 * 1000 > periodStart,
+    entryCandles.findIndex(
+      (candle) => toTimestamp(candle.time) + entryDurationMs > periodStart,
     ),
   );
   const pip = pipSize(symbol);
@@ -188,8 +239,8 @@ export function runTrendPullbackBacktest({
       }
     | undefined;
 
-  for (let index = testStartIndex; index < hourly.length; index += 1) {
-    const candle = hourly[index];
+  for (let index = testStartIndex; index < entryCandles.length; index += 1) {
+    const candle = entryCandles[index];
     let markToMarketEquity = balance;
 
     if (activeTrade) {
@@ -207,7 +258,7 @@ export function runTrendPullbackBacktest({
       const targetTouched =
         targetGapped ||
         (isLong ? candle.high >= trade.takeProfit : candle.low <= trade.takeProfit);
-      const candleCloseTime = toTimestamp(candle.time) + 60 * 60 * 1000;
+      const candleCloseTime = toTimestamp(candle.time) + entryDurationMs;
       const availableDaily = daily.filter(
         (dailyCandle) =>
           toTimestamp(dailyCandle.time) + 24 * 60 * 60 * 1000 <=
@@ -218,8 +269,11 @@ export function runTrendPullbackBacktest({
           ? buildTrendTradingSignal({
               symbol,
               dailyCandles: availableDaily,
-              h1Candles: hourly.slice(Math.max(0, index - 49), index + 1),
+              ...(entryTimeframe === "H1"
+                ? { h1Candles: entryCandles.slice(Math.max(0, index - 49), index + 1) }
+                : { h4Candles: entryCandles.slice(Math.max(0, index - 49), index + 1) }),
               generatedAt: new Date(candleCloseTime).toISOString(),
+              maxStopAtrByTimeframe,
             })
           : null;
       const trendReversed =
@@ -268,8 +322,9 @@ export function runTrendPullbackBacktest({
       }
     } else if (index > testStartIndex) {
       const signalIndex = index - 1;
-      const signalCandle = hourly[signalIndex];
-      const signalCloseTime = toTimestamp(signalCandle.time) + 60 * 60 * 1000;
+      const signalCandle = entryCandles[signalIndex];
+      const signalCloseTime =
+        toTimestamp(signalCandle.time) + entryDurationMs;
       const availableDaily = daily.filter(
         (dailyCandle) =>
           toTimestamp(dailyCandle.time) + 24 * 60 * 60 * 1000 <=
@@ -280,14 +335,21 @@ export function runTrendPullbackBacktest({
           ? buildTrendTradingSignal({
               symbol,
               dailyCandles: availableDaily,
-              h1Candles: hourly.slice(Math.max(0, signalIndex - 49), signalIndex + 1),
+              ...(entryTimeframe === "H1"
+                ? { h1Candles: entryCandles.slice(Math.max(0, signalIndex - 49), signalIndex + 1) }
+                : { h4Candles: entryCandles.slice(Math.max(0, signalIndex - 49), signalIndex + 1) }),
               generatedAt: new Date(signalCloseTime).toISOString(),
+              maxStopAtrByTimeframe,
             })
           : buildTrendPullbackSignal({
               symbol,
               dailyCandles: availableDaily,
-              h1Candles: hourly.slice(Math.max(0, signalIndex - 19), signalIndex + 1),
+              ...(entryTimeframe === "H1"
+                ? { h1Candles: entryCandles.slice(Math.max(0, signalIndex - 19), signalIndex + 1) }
+                : { h4Candles: entryCandles.slice(Math.max(0, signalIndex - 19), signalIndex + 1) }),
               generatedAt: new Date(signalCloseTime).toISOString(),
+              maxStopAtrByTimeframe,
+              allowTwoRTargetFallback,
             });
 
       if (
@@ -297,10 +359,22 @@ export function runTrendPullbackBacktest({
       ) {
         const isLong = signal.direction === "BUY";
         const entry = candle.open;
+        const signalCandles = entryCandles.slice(
+          Math.max(0, signalIndex - 19),
+          signalIndex + 1,
+        );
+        const atrValue = strategy === "trend-trading"
+          ? trendTradingAtr(signalCandles)
+          : atr(signalCandles.slice(-14));
         const validLevels = isLong
           ? signal.stopLoss < entry && signal.takeProfit > entry
           : signal.stopLoss > entry && signal.takeProfit < entry;
-        if (validLevels) {
+        const stopWithinAtrLimit =
+          maxStopAtrByTimeframe === null ||
+          (atrValue > 0 &&
+            Math.abs(entry - signal.stopLoss) <=
+              atrValue * maxStopAtrByTimeframe[entryTimeframe]);
+        if (validLevels && stopWithinAtrLimit) {
           const riskDistance = Math.abs(entry - signal.stopLoss);
           const riskPips = riskDistance / pip;
           const pipValue = pipValueUsdPerLot(symbol, entry, pip);
@@ -395,10 +469,11 @@ export function runTrendPullbackBacktest({
     trades
       .filter((trade) => trade.result === "Open")
       .reduce((sum, trade) => sum + trade.unrealizedPnl, 0);
-  const selectedCandles = hourly.slice(testStartIndex);
+  const selectedCandles = entryCandles.slice(testStartIndex);
 
   return {
     symbol,
+    entryTimeframe,
     totalTrades: trades.length,
     closedTrades: closedTrades.length,
     winRatePct:

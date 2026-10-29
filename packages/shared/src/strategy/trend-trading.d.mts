@@ -38,4 +38,5 @@ export function buildTrendTradingSignal(options: {
   h4Candles?: TrendTradingCandle[];
   h1Candles?: TrendTradingCandle[];
   generatedAt?: string;
+  maxStopAtrByTimeframe?: { H1?: number; H4?: number } | null;
 }): TrendTradingSignal;

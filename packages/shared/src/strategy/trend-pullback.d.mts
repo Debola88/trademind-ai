@@ -29,6 +29,16 @@ export type TrendPullbackSignal = {
   riskPercent: number;
 };
 
+export const defaultMaxStopAtrByTimeframe: {
+  H1: number;
+  H4: number;
+};
+
+export function resolveMaxStopAtrByTimeframe(config?: {
+  H1?: number;
+  H4?: number;
+} | null): { H1: number; H4: number } | null;
+
 export function buildTrendPullbackSignal(options: {
   symbol: string;
   dailyCandles: TrendPullbackCandle[];
@@ -36,6 +46,8 @@ export function buildTrendPullbackSignal(options: {
   h1Candles?: TrendPullbackCandle[];
   generatedAt?: string;
   accountRiskPercent?: number;
+  maxStopAtrByTimeframe?: { H1?: number; H4?: number } | null;
+  allowTwoRTargetFallback?: boolean;
 }): TrendPullbackSignal;
 
 export function buildTrendPullbackSignals(options: {
@@ -45,4 +57,6 @@ export function buildTrendPullbackSignals(options: {
   h1Candles?: TrendPullbackCandle[];
   generatedAt?: string;
   accountRiskPercent?: number;
+  maxStopAtrByTimeframe?: { H1?: number; H4?: number } | null;
+  allowTwoRTargetFallback?: boolean;
 }): TrendPullbackSignal[];

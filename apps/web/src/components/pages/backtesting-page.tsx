@@ -29,14 +29,22 @@ import { MetricCard, PanelTitle, money, cx } from "./shared";
 import { useState } from "react";
 import {
   getBacktestHistoryDays,
+  runLondonMomentumPullback,
   type BacktestCandle,
   type BacktestResult,
   type BacktestTrade,
+  type RuleComparisonMetrics,
 } from "@/lib/backtest-engine";
 import {
   runTrendPullbackBacktest,
   type TrendBacktestSummary,
 } from "@/lib/backtesting/trend-pullback-backtest";
+import {
+  chooseStrategyComparisonWinner,
+  summarizeStrategyComparison,
+  type ComparisonTrade,
+  type StrategyComparisonMetrics,
+} from "@/lib/backtesting/strategy-comparison";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -49,6 +57,7 @@ export function Backtesting({
   strategyPair,
   strategy,
   setStrategy,
+  maxStopAtrByTimeframe,
 }: {
   run: BacktestResult | null;
   setRun: (result: BacktestResult | null) => void;
@@ -57,14 +66,28 @@ export function Backtesting({
   strategyPair: string;
   strategy: "trend-pullback" | "trend-trading";
   setStrategy: (v: "trend-pullback" | "trend-trading") => void;
+  maxStopAtrByTimeframe: { H1: number; H4: number };
 }) {
   const [symbol, setSymbol] = useState(strategyPair);
+  const [entryTimeframe, setEntryTimeframe] = useState<"H1" | "H4">("H1");
   const [balance, setBalance] = useState("10000");
   const [spread, setSpread] = useState("0.4");
   const [slippage, setSlippage] = useState("0.2");
   const [commission, setCommission] = useState("3.5");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<{
+    symbol: string;
+    requestedDays: number;
+    spreadPips: number;
+    slippagePips: number;
+    commissionPerLotPerSideUsd: number;
+    trendPullback: StrategyComparisonMetrics;
+    londonMomentum: StrategyComparisonMetrics;
+    winner: "Trend Pullback" | "London Momentum" | null;
+    decision: string;
+  } | null>(null);
+  const [comparisonError, setComparisonError] = useState<string | null>(null);
 
   const toUtcTimestamp = (time: string) => {
     const isoTime = time.replace(" ", "T");
@@ -101,11 +124,15 @@ export function Backtesting({
     );
   };
 
-  async function fetchPairMarketData(pairSymbol: string, historyDays: number) {
+  async function fetchPairMarketData(
+    pairSymbol: string,
+    historyDays: number,
+    timeframe: "H1" | "H4",
+  ) {
     const dailyHistoryDays = Math.max(historyDays, 220);
-    const [hourlyResponse, dailyResponse] = await Promise.all([
+    const [entryResponse, dailyResponse] = await Promise.all([
       fetch(
-        `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe: "1H", days: String(historyDays) })}`,
+        `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe, days: String(historyDays) })}`,
         { cache: "no-store" },
       ),
       fetch(
@@ -114,27 +141,27 @@ export function Backtesting({
       ),
     ]);
 
-    const [hourlyPayload, dailyPayload] = await Promise.all([
-      hourlyResponse.json() as Promise<unknown>,
+    const [entryPayload, dailyPayload] = await Promise.all([
+      entryResponse.json() as Promise<unknown>,
       dailyResponse.json() as Promise<unknown>,
     ]);
 
-    if (!hourlyResponse.ok || !dailyResponse.ok) {
+    if (!entryResponse.ok || !dailyResponse.ok) {
       const message =
-        (hourlyPayload && typeof hourlyPayload === "object" && "error" in hourlyPayload && typeof hourlyPayload.error === "string"
-          ? hourlyPayload.error
+        (entryPayload && typeof entryPayload === "object" && "error" in entryPayload && typeof entryPayload.error === "string"
+          ? entryPayload.error
           : "") ||
         (dailyPayload && typeof dailyPayload === "object" && "error" in dailyPayload && typeof dailyPayload.error === "string"
           ? dailyPayload.error
-          : `Unable to load ${pairSymbol} trend-pullback market data.`);
-      throw new Error(message || `Unable to load ${pairSymbol} trend-pullback market data.`);
+          : `Unable to load ${pairSymbol} ${timeframe} market data.`);
+      throw new Error(message || `Unable to load ${pairSymbol} ${timeframe} market data.`);
     }
 
     if (
-      !hourlyPayload ||
-      typeof hourlyPayload !== "object" ||
-      !("candles" in hourlyPayload) ||
-      !Array.isArray(hourlyPayload.candles) ||
+      !entryPayload ||
+      typeof entryPayload !== "object" ||
+      !("candles" in entryPayload) ||
+      !Array.isArray(entryPayload.candles) ||
       !dailyPayload ||
       typeof dailyPayload !== "object" ||
       !("candles" in dailyPayload) ||
@@ -144,9 +171,12 @@ export function Backtesting({
     }
 
     return {
-      hourlyCandles: processCandles(hourlyPayload.candles),
+      entryCandles: processCandles(
+        entryPayload.candles,
+        timeframe === "H1" ? 60 * 60 * 1000 : 4 * 60 * 60 * 1000,
+      ),
       dailyCandles: processCandles(dailyPayload.candles, 24 * 60 * 60 * 1000),
-      source: (hourlyPayload as { source?: string }).source ?? "PostgreSQL",
+      source: (entryPayload as { source?: string }).source ?? "PostgreSQL",
     };
   }
 
@@ -241,7 +271,7 @@ export function Backtesting({
       strategyName: results[0]?.strategyName ?? "Trend Pullback",
       enabledRules: [true, true, true, true, true],
       symbol: "ALL",
-      interval: "D1 + H1",
+      interval: results[0]?.interval ?? "D1 + H1",
       requestedDays,
       startTime,
       endTime,
@@ -307,7 +337,7 @@ export function Backtesting({
           maxDrawdownPct,
         },
         holdoutRetentionPct: null,
-        verdict: "Chronological D1 + H1 portfolio simulation",
+        verdict: `Chronological D1 + ${results[0]?.interval.replace("D1 + ", "") ?? "H1"} portfolio simulation`,
         warning: sampleSizeWarning
           ? "This test has too few closed trades for a statistically reliable conclusion."
           : undefined,
@@ -335,8 +365,55 @@ export function Backtesting({
     };
   }
 
+  function getSummaryComparisonMetrics(
+    summary: TrendBacktestSummary,
+  ): RuleComparisonMetrics {
+    const closedTrades = summary.trades.filter(
+      (trade) => trade.result !== "Open",
+    );
+    const targetsReached = closedTrades.filter(
+      (trade) => trade.result === "Target",
+    ).length;
+    return {
+      totalTrades: summary.totalTrades,
+      closedTrades: closedTrades.length,
+      winRatePct: summary.winRatePct,
+      avgR: summary.avgR,
+      maxDrawdownPct: summary.maxDrawdownPct,
+      targetsReached,
+      targetReachPct:
+        closedTrades.length === 0
+          ? 0
+          : (targetsReached / closedTrades.length) * 100,
+    };
+  }
+
+  function getResultComparisonMetrics(
+    result: BacktestResult,
+  ): RuleComparisonMetrics {
+    const closedTrades = result.trades.filter(
+      (trade) => trade.result !== "Open",
+    );
+    const targetsReached = closedTrades.filter(
+      (trade) => trade.result === "Target",
+    ).length;
+    return {
+      totalTrades: result.totalTrades,
+      closedTrades: result.closedTrades,
+      winRatePct: result.winRatePct,
+      avgR: result.avgR,
+      maxDrawdownPct: result.maxDrawdownPct,
+      targetsReached,
+      targetReachPct:
+        closedTrades.length === 0
+          ? 0
+          : (targetsReached / closedTrades.length) * 100,
+    };
+  }
+
   function convertTrendPullbackSummaryToResult(
     summary: TrendBacktestSummary,
+    baselineSummary: TrendBacktestSummary,
     requestedDays: number,
     startingBalance: number,
     spreadPips: number,
@@ -367,7 +444,7 @@ export function Backtesting({
       strategyName,
       enabledRules: [true, true, true, true, true],
       symbol: summary.symbol,
-      interval: "D1 + H1",
+      interval: `D1 + ${summary.entryTimeframe}`,
       requestedDays,
       startTime: summary.startTime,
       endTime: summary.endTime,
@@ -418,7 +495,7 @@ export function Backtesting({
           maxDrawdownPct: summary.maxDrawdownPct,
         },
         holdoutRetentionPct: null,
-        verdict: "Chronological D1 + H1 simulation; no separate training window",
+        verdict: `Chronological D1 + ${summary.entryTimeframe} simulation; no separate training window`,
         warning: summary.closedTrades < 30 ? "This test has too few closed trades for a statistically reliable conclusion." : undefined,
       },
       ruleAblation: [],
@@ -431,12 +508,19 @@ export function Backtesting({
         edgeOverRandomR: 0,
         verdict: "Not Evaluated",
       },
+      ruleComparison: {
+        baseline: getSummaryComparisonMetrics(baselineSummary),
+        revised: getSummaryComparisonMetrics(summary),
+        maxStopAtrByTimeframe,
+      },
     };
   }
 
   async function runBacktest() {
     setRun(null);
     setError(null);
+    setComparison(null);
+    setComparisonError(null);
     const startingBalance = Number(balance);
     const spreadPips = Number(spread);
     const slippagePips = Number(slippage);
@@ -460,6 +544,11 @@ export function Backtesting({
 
     try {
       const days = Number(period.replace("D", ""));
+      if (entryTimeframe === "H4" && days > 180) {
+        throw new Error(
+          "The retained H4 history supports backtests up to 180 days. Choose a shorter window or run the H1 backtest.",
+        );
+      }
       const historyDays = getBacktestHistoryDays(days);
       const pairs =
         symbol === "ALL"
@@ -468,62 +557,294 @@ export function Backtesting({
       const pairData = await Promise.all(
         pairs.map(async (pairSymbol) => ({
           pairSymbol,
-          ...(await fetchPairMarketData(pairSymbol, historyDays)),
+          ...(await fetchPairMarketData(pairSymbol, historyDays, entryTimeframe)),
         })),
       );
       const pairStartingBalance = startingBalance / pairData.length;
       const results = pairData.map(
-        ({ pairSymbol, hourlyCandles, dailyCandles, source }) => {
-          if (dailyCandles.length < 200 || hourlyCandles.length < 60) {
+        ({ pairSymbol, entryCandles, dailyCandles, source }) => {
+          if (dailyCandles.length < 200 || entryCandles.length < 60) {
             throw new Error(
-              `Trend Pullback requires at least 200 completed daily candles and 60 hourly candles for ${pairSymbol}. Backfill more historical data first.`,
+              `${strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback"} requires at least 200 completed daily candles and 60 completed ${entryTimeframe} candles for ${pairSymbol}. Backfill more historical data first.`,
             );
           }
           const coverageDays =
-            (toUtcTimestamp(hourlyCandles.at(-1)!.time) -
-              toUtcTimestamp(hourlyCandles[0].time) +
-              60 * 60 * 1000) /
+            (toUtcTimestamp(entryCandles.at(-1)!.time) -
+              toUtcTimestamp(entryCandles[0].time) +
+              (entryTimeframe === "H1" ? 60 * 60 * 1000 : 4 * 60 * 60 * 1000)) /
             (24 * 60 * 60 * 1000);
           if (coverageDays < days) {
             throw new Error(
-              `Stored market data for ${pairSymbol} covers only ${Math.max(0, coverageDays).toFixed(1)} days; ${days} days are required for this test.`,
+              `Stored ${entryTimeframe} market data for ${pairSymbol} covers only ${Math.max(0, coverageDays).toFixed(1)} days; ${days} days are required for this test.`,
             );
           }
 
-          const summary = runTrendPullbackBacktest({
+          const backtestOptions = {
             symbol: pairSymbol,
             dailyCandles,
-            hourlyCandles,
+            hourlyCandles: entryCandles,
+            entryTimeframe,
             strategy,
             requestedDays: days,
             startingBalance: pairStartingBalance,
             spreadPips,
             slippagePips,
             commissionPerLotPerSideUsd,
+            maxStopAtrByTimeframe,
+          };
+          const revisedSummary = runTrendPullbackBacktest(backtestOptions);
+          const baselineSummary = runTrendPullbackBacktest({
+            ...backtestOptions,
+            maxStopAtrByTimeframe: null,
+            allowTwoRTargetFallback: strategy === "trend-pullback",
           });
-          return convertTrendPullbackSummaryToResult(
-            summary,
-            days,
-            pairStartingBalance,
-            spreadPips,
-            slippagePips,
-            commissionPerLotPerSideUsd,
-            source,
-            strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback",
-          );
+          const strategyName =
+            strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback";
+          return {
+            revised: convertTrendPullbackSummaryToResult(
+              revisedSummary,
+              baselineSummary,
+              days,
+              pairStartingBalance,
+              spreadPips,
+              slippagePips,
+              commissionPerLotPerSideUsd,
+              source,
+              strategyName,
+            ),
+            baseline: convertTrendPullbackSummaryToResult(
+              baselineSummary,
+              revisedSummary,
+              days,
+              pairStartingBalance,
+              spreadPips,
+              slippagePips,
+              commissionPerLotPerSideUsd,
+              source,
+              `${strategyName} · baseline`,
+            ),
+          };
         },
       );
 
-      setRun(
-        results.length === 1
-          ? { ...results[0], startingBalance }
-          : aggregateTrendPullbackResults(results, days, startingBalance),
-      );
+      if (results.length === 1) {
+        setRun({ ...results[0].revised, startingBalance });
+      } else {
+        const revised = aggregateTrendPullbackResults(
+          results.map((item) => item.revised),
+          days,
+          startingBalance,
+        );
+        const baseline = aggregateTrendPullbackResults(
+          results.map((item) => item.baseline),
+          days,
+          startingBalance,
+        );
+        setRun({
+          ...revised,
+          ruleComparison: {
+            baseline: getResultComparisonMetrics(baseline),
+            revised: getResultComparisonMetrics(revised),
+            maxStopAtrByTimeframe,
+          },
+        });
+      }
     } catch (caught) {
       setError(
         caught instanceof Error
           ? caught.message
           : "An unexpected backtest error occurred.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runStrategyComparison() {
+    setComparison(null);
+    setComparisonError(null);
+    setError(null);
+    const startingBalance = Number(balance);
+    const spreadPips = Number(spread);
+    const slippagePips = Number(slippage);
+    const commissionPerLotPerSideUsd = Number(commission);
+    if (
+      !Number.isFinite(startingBalance) ||
+      startingBalance <= 0 ||
+      !Number.isFinite(spreadPips) ||
+      spreadPips < 0 ||
+      !Number.isFinite(slippagePips) ||
+      slippagePips < 0 ||
+      !Number.isFinite(commissionPerLotPerSideUsd) ||
+      commissionPerLotPerSideUsd < 0
+    ) {
+      setComparisonError(
+        "Enter a positive starting balance and valid non-negative trading costs.",
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const days = Number(period.replace("D", ""));
+      const historyDays = getBacktestHistoryDays(days);
+      const pairs =
+        symbol === "ALL"
+          ? ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]
+          : [symbol];
+      const fetchedPairData = await Promise.all(
+        pairs.map(async (pairSymbol) => ({
+          pairSymbol,
+          ...(await fetchPairMarketData(pairSymbol, historyDays, "H1")),
+        })),
+      );
+      if (
+        fetchedPairData.some(
+          ({ entryCandles, dailyCandles }) =>
+            entryCandles.length < 200 || dailyCandles.length < 200,
+        )
+      ) {
+        throw new Error(
+          "The head-to-head comparison requires at least 200 completed H1 and D1 candles for every selected pair. Backfill more market data first.",
+        );
+      }
+
+      const commonEndTimestamp = Math.min(
+        ...fetchedPairData.map(
+          ({ entryCandles }) =>
+            toUtcTimestamp(entryCandles.at(-1)!.time) + 60 * 60 * 1000,
+        ),
+      );
+      const pairStartingBalance = startingBalance / fetchedPairData.length;
+      const trendPullbackTrades: ComparisonTrade[] = [];
+      const londonMomentumTrades: ComparisonTrade[] = [];
+      const trendPullbackEquityCurves: Array<{
+        symbol: string;
+        points: Array<{ time: string; value: number }>;
+      }> = [];
+      const londonMomentumEquityCurves: Array<{
+        symbol: string;
+        points: Array<{ time: string; value: number }>;
+      }> = [];
+
+      for (const pairData of fetchedPairData) {
+        const entryCandles = pairData.entryCandles.filter(
+          (candle) =>
+            toUtcTimestamp(candle.time) + 60 * 60 * 1000 <=
+            commonEndTimestamp,
+        );
+        const dailyCandles = pairData.dailyCandles.filter(
+          (candle) =>
+            toUtcTimestamp(candle.time) + 24 * 60 * 60 * 1000 <=
+            commonEndTimestamp,
+        );
+        const latestEntry = entryCandles.at(-1);
+        const earliestEntry = entryCandles[0];
+        if (
+          !latestEntry ||
+          !earliestEntry ||
+          dailyCandles.length < 200 ||
+          entryCandles.length < 200
+        ) {
+          throw new Error(
+            `Insufficient shared H1/D1 history for ${pairData.pairSymbol}.`,
+          );
+        }
+        const coverageDays =
+          (toUtcTimestamp(latestEntry.time) -
+            toUtcTimestamp(earliestEntry.time) +
+            60 * 60 * 1000) /
+          (24 * 60 * 60 * 1000);
+        if (coverageDays < days) {
+          throw new Error(
+            `${pairData.pairSymbol} H1 history covers only ${coverageDays.toFixed(1)} days; ${days} days are required for comparison.`,
+          );
+        }
+
+        const trendPullbackSummary = runTrendPullbackBacktest({
+          symbol: pairData.pairSymbol,
+          dailyCandles,
+          hourlyCandles: entryCandles,
+          entryTimeframe: "H1",
+          strategy: "trend-pullback",
+          requestedDays: days,
+          startingBalance: pairStartingBalance,
+          spreadPips,
+          slippagePips,
+          commissionPerLotPerSideUsd,
+          maxStopAtrByTimeframe,
+        });
+        const londonMomentumSummary = runLondonMomentumPullback({
+          strategyName: "London Momentum",
+          symbol: pairData.pairSymbol,
+          source: pairData.source,
+          candles: entryCandles,
+          requestedDays: days,
+          startingBalance: pairStartingBalance,
+          spreadPips,
+          slippagePips,
+          commissionPerLotPerSideUsd,
+          enabledRules: [true, true, true, true, true],
+        });
+
+        trendPullbackTrades.push(
+          ...trendPullbackSummary.trades.map((trade) => ({
+            result: trade.result,
+            pnl: trade.pnl,
+            netR: trade.netR,
+            time: trade.entryTime,
+            exitTime: trade.exitTime,
+          })),
+        );
+        londonMomentumTrades.push(...londonMomentumSummary.trades);
+        trendPullbackEquityCurves.push({
+          symbol: pairData.pairSymbol,
+          points: trendPullbackSummary.equityCurve,
+        });
+        londonMomentumEquityCurves.push({
+          symbol: pairData.pairSymbol,
+          points: londonMomentumSummary.equityCurve,
+        });
+      }
+
+      const comparisonEndTime = new Date(commonEndTimestamp).toISOString();
+      const comparisonStartTime = new Date(
+        commonEndTimestamp - days * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const trendPullback = summarizeStrategyComparison(
+        trendPullbackTrades,
+        trendPullbackEquityCurves,
+        startingBalance,
+        comparisonStartTime,
+        comparisonEndTime,
+      );
+      const londonMomentum = summarizeStrategyComparison(
+        londonMomentumTrades,
+        londonMomentumEquityCurves,
+        startingBalance,
+        comparisonStartTime,
+        comparisonEndTime,
+      );
+      const selection = chooseStrategyComparisonWinner(
+        trendPullback,
+        londonMomentum,
+      );
+      setComparison({
+        symbol,
+        requestedDays: days,
+        spreadPips,
+        slippagePips,
+        commissionPerLotPerSideUsd,
+        trendPullback,
+        londonMomentum,
+        winner: selection.winner,
+        decision: selection.reason,
+      });
+    } catch (caught) {
+      setComparisonError(
+        caught instanceof Error
+          ? caught.message
+          : "An unexpected strategy comparison error occurred.",
       );
     } finally {
       setLoading(false);
@@ -546,7 +867,7 @@ export function Backtesting({
       <section className="panel">
         <PanelTitle
           title="Backtest configuration"
-          subtitle={`${strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback"} · Multi-window tests · Single-pair or four-pair portfolio`}
+          subtitle={`${strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback"} · D1 + ${entryTimeframe} · Single-pair or four-pair portfolio`}
         />
         <div className="backtest-fields">
           <div>
@@ -556,6 +877,25 @@ export function Backtesting({
               <SelectContent>
                 <SelectItem value="trend-pullback">Trend Pullback</SelectItem>
                 <SelectItem value="trend-trading">Trend Trading</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="field-label">ENTRY TIMEFRAME</label>
+            <Select
+              value={entryTimeframe}
+              onValueChange={(value) => {
+                const timeframe = value === "H4" ? "H4" : "H1";
+                setEntryTimeframe(timeframe);
+                if (timeframe === "H4" && Number.parseInt(period, 10) > 180) {
+                  setPeriod("180D");
+                }
+              }}
+            >
+              <SelectTrigger className="input-control"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="H1">H1</SelectItem>
+                <SelectItem value="H4">H4</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -652,8 +992,104 @@ export function Backtesting({
           >
             <Play size={14} /> {loading ? "Running backtest..." : "Run backtest"}
           </Button>
+          <Button
+            variant="outline"
+            className="h-auto px-3 py-2.25 text-[11px]"
+            disabled={loading}
+            onClick={() => void runStrategyComparison()}
+          >
+            <Scale size={14} />{" "}
+            {loading ? "Comparing..." : "Compare Trend Pullback vs London Momentum"}
+          </Button>
         </div>
       </section>
+
+      {comparisonError && (
+        <div role="alert" className="notice-box">
+          <AlertTriangle size={17} />
+          <p>{comparisonError}</p>
+        </div>
+      )}
+
+      {comparison && (
+        <section className="panel">
+          <PanelTitle
+            title="Primary strategy vs London Momentum"
+            subtitle={`Same completed H1 data, ${comparison.requestedDays}-day window, and starting balance for ${comparison.symbol === "ALL" ? "the four-pair portfolio" : comparison.symbol}.`}
+            action={
+              <span
+                className={cx(
+                  "status-chip",
+                  comparison.winner ? "green" : "amber",
+                )}
+              >
+                {comparison.winner
+                  ? `${comparison.winner} leads`
+                  : "No winner selected"}
+              </span>
+            }
+          />
+          <p className="micro-disclaimer">
+            Both runs include the same spread ({comparison.spreadPips} pips),
+            two-sided slippage ({comparison.slippagePips} pips per side), and
+            two-sided commission ($
+            {comparison.commissionPerLotPerSideUsd} per lot per side). Net
+            expectancy is average after-cost P&amp;L per closed trade; consistency
+            is the share of active months that ended profitable. Signal count is
+            shown only as sample context, not as a performance criterion.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Strategy</th>
+                  <th>Net expectancy / trade</th>
+                  <th>Max drawdown</th>
+                  <th>Profitable months</th>
+                  <th>Closed sample</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(
+                  [
+                    ["Trend Pullback · Primary", comparison.trendPullback],
+                    ["London Momentum", comparison.londonMomentum],
+                  ] as const
+                ).map(([name, metrics]) => (
+                  <tr key={name}>
+                    <td>{name}</td>
+                    <td className="mono">
+                      {metrics.expectancyUsd >= 0 ? "+" : "−"}$
+                      {Math.abs(metrics.expectancyUsd).toFixed(2)} ·{" "}
+                      {metrics.expectancyR >= 0 ? "+" : ""}
+                      {metrics.expectancyR.toFixed(2)}R
+                    </td>
+                    <td className="mono">−{metrics.maxDrawdownPct.toFixed(2)}%</td>
+                    <td className="mono">
+                      {metrics.profitableMonthsPct.toFixed(1)}% ·{" "}
+                      {metrics.profitableMonths}/{metrics.activeMonths} active
+                    </td>
+                    <td className="mono">{metrics.closedTrades} trades</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div
+            className="notice-box"
+            style={{ marginTop: 12, marginBottom: 0 }}
+          >
+            <Scale size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+            <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
+              {comparison.decision} This comparison always uses H1 so London
+              Momentum and Trend Pullback are tested on the same entry candles.
+              A winner is only named when both strategies have at least 30
+              closed trades and the winner has positive expectancy, with no
+              worse drawdown or profitable-month consistency.
+            </p>
+          </div>
+        </section>
+      )}
 
       {error && (
         <div role="alert" className="notice-box">
@@ -750,6 +1186,25 @@ export function Backtesting({
           tone={run && run.closedTrades < 30 ? "amber" : "blue"}
         />
         <MetricCard
+          label="Targets reached"
+          value={
+            run && run.closedTrades > 0
+              ? `${(
+                  (run.trades.filter((trade) => trade.result === "Target").length /
+                    run.closedTrades) *
+                  100
+                ).toFixed(1)}%`
+              : "—"
+          }
+          icon={Target}
+          foot={
+            run
+              ? `${run.trades.filter((trade) => trade.result === "Target").length} of ${closedTradeCount} closed trades`
+              : "No run yet"
+          }
+          tone="cyan"
+        />
+        <MetricCard
           label="Max drawdown"
           value={run ? `−${run.maxDrawdownPct.toFixed(2)}%` : "—"}
           icon={TrendingDown}
@@ -757,6 +1212,49 @@ export function Backtesting({
           tone="red"
         />
       </div>
+
+      {run?.ruleComparison && (
+        <section className="panel">
+          <PanelTitle
+            title="Before vs revised rules"
+            subtitle={`Same ${run.interval} candles, date range, and costs. Revised limit: ${run.ruleComparison.maxStopAtrByTimeframe[run.interval.endsWith("H4") ? "H4" : "H1"]} ATR.`}
+          />
+          <p className="micro-disclaimer">
+            Baseline disables the ATR stop cap and allows the old 2R fallback when Trend Pullback has no confirmed daily swing. Revised rules return WAIT in either case. Choose H1 or H4 above to evaluate that timeframe's ATR limit.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rules</th>
+                  <th>Closed trades</th>
+                  <th>Win rate</th>
+                  <th>Average R</th>
+                  <th>Max drawdown</th>
+                  <th>Targets reached</th>
+                </tr>
+              </thead>
+              <tbody>
+                {([
+                  ["Baseline", run.ruleComparison.baseline],
+                  ["Revised", run.ruleComparison.revised],
+                ] as const).map(([label, metrics]) => (
+                  <tr key={label}>
+                    <td>{label}</td>
+                    <td className="mono">{metrics.closedTrades}</td>
+                    <td className="mono">{metrics.winRatePct.toFixed(1)}%</td>
+                    <td className="mono">{metrics.avgR >= 0 ? "+" : ""}{metrics.avgR.toFixed(2)}R</td>
+                    <td className="mono">−{metrics.maxDrawdownPct.toFixed(2)}%</td>
+                    <td className="mono">
+                      {metrics.targetsReached}/{metrics.closedTrades} · {metrics.targetReachPct.toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Multi-Pair Breakdown Panel (When Portfolio Mode is Selected) */}
       {run && run.isPortfolio && run.pairBreakdown && run.pairBreakdown.length > 0 && (
@@ -900,12 +1398,12 @@ export function Backtesting({
         <section className="panel">
           <PanelTitle
             title={
-              run.interval === "D1 + H1"
+              run.interval.startsWith("D1 + H")
                 ? "Selected-window evaluation"
                 : "True holdout validation"
             }
             subtitle={
-              run.interval === "D1 + H1"
+              run.interval.startsWith("D1 + H")
                 ? "Chronological simulation over the selected period; this is not a separate untouched holdout."
                 : "Formulate rules on older in-sample history, then judge on an untouched holdout window"
             }
@@ -923,11 +1421,11 @@ export function Backtesting({
               </span>
             }
           />
-          {run.interval === "D1 + H1" ? (
+          {run.interval.startsWith("D1 + H") ? (
             <div className="notice-box" style={{ marginBottom: 14 }}>
               <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
               <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
-                Earlier candles provide indicator context only. The D1 + H1 engine
+                Earlier candles provide indicator context only. The D1 + entry-timeframe engine
                 does not report an in-sample training result or claim that the selected
                 evaluation window is an independently untouched holdout.
               </p>
@@ -1087,7 +1585,7 @@ export function Backtesting({
           >
             <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
             <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
-              {run.interval === "D1 + H1" ? (
+              {run.interval.startsWith("D1 + H") ? (
                 <>
                   <strong>Interpretation:</strong> A fixed historical window is useful
                   for measuring past behavior, but inspecting its results and then changing
@@ -1219,7 +1717,7 @@ export function Backtesting({
             title="Random-entry benchmark (Edge vs. Luck)"
             subtitle={
               run.randomBenchmark.verdict === "Not Evaluated"
-                ? "A random-entry comparison has not been run for the D1 + H1 engine."
+                ? `A random-entry comparison has not been run for the ${run.interval} engine.`
                 : "Compares pseudo-random entries under the same execution friction."
             }
             action={
@@ -1345,7 +1843,7 @@ export function Backtesting({
               <strong>Why compare against random entries?</strong> A matched random-entry
               baseline can help assess whether a strategy adds value beyond its execution
               assumptions. It must use comparable entry timing, risk, exits, and costs; this
-              D1 + H1 run does not currently calculate that baseline.
+              {run.interval} run does not currently calculate that baseline.
             </p>
           </div>
         </section>

@@ -82,6 +82,22 @@ export type PairPerformance = {
   maxDrawdownPct: number;
 };
 
+export type RuleComparisonMetrics = {
+  totalTrades: number;
+  closedTrades: number;
+  winRatePct: number;
+  avgR: number;
+  maxDrawdownPct: number;
+  targetsReached: number;
+  targetReachPct: number;
+};
+
+export type RuleComparison = {
+  baseline: RuleComparisonMetrics;
+  revised: RuleComparisonMetrics;
+  maxStopAtrByTimeframe: { H1: number; H4: number };
+};
+
 export type BacktestResult = {
   source: string;
   strategyName: string;
@@ -117,6 +133,7 @@ export type BacktestResult = {
   randomBenchmark: RandomBenchmarkResult;
   isPortfolio?: boolean;
   pairBreakdown?: PairPerformance[];
+  ruleComparison?: RuleComparison;
 };
 
 export type BacktestOptions = {

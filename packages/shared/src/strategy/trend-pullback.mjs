@@ -50,6 +50,27 @@ export function atr(candles, period = 14) {
   return total / window.length;
 }
 
+export const defaultMaxStopAtrByTimeframe = {
+  H1: 2,
+  H4: 2.5,
+};
+
+export function resolveMaxStopAtrByTimeframe(config = {}) {
+  if (config === null) return null;
+  const limits = {
+    H1: config.H1 ?? defaultMaxStopAtrByTimeframe.H1,
+    H4: config.H4 ?? defaultMaxStopAtrByTimeframe.H4,
+  };
+  if (
+    ![limits.H1, limits.H4].every(
+      (limit) => Number.isFinite(limit) && limit > 0 && limit <= 10,
+    )
+  ) {
+    throw new Error("H1 and H4 maximum stop distances must be between 0 and 10 ATR.");
+  }
+  return limits;
+}
+
 export function identifyDailyTrend(dailyCandles) {
   if (!Array.isArray(dailyCandles) || dailyCandles.length < 200) {
     return {
@@ -125,6 +146,7 @@ export function chooseTakeProfit({
   riskDistance,
   dailyCandles,
   symbol,
+  allowTwoRTargetFallback = false,
 }) {
   const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
   const dailyAtr = atr(dailyCandles, 14);
@@ -151,6 +173,13 @@ export function chooseTakeProfit({
   }
 
   if (swingLevels.length === 0) {
+    if (!allowTwoRTargetFallback) {
+      return {
+        takeProfit: null,
+        basis: null,
+        reason: "No confirmed daily swing target is available. Wait for a structurally supported target.",
+      };
+    }
     return {
       takeProfit: direction === "BUY"
         ? entry + riskDistance * 2
@@ -197,6 +226,8 @@ export function chooseTakeProfit({
  *   h1Candles?: Array<{ time: string, open: number, high: number, low: number, close: number }>,
  *   generatedAt?: string,
  *   accountRiskPercent?: number,
+ *   maxStopAtrByTimeframe?: { H1?: number, H4?: number },
+ *   allowTwoRTargetFallback?: boolean,
  * }} options
  */
 export function buildTrendPullbackSignal({
@@ -206,9 +237,12 @@ export function buildTrendPullbackSignal({
   h1Candles = [],
   generatedAt = new Date().toISOString(),
   accountRiskPercent = 1,
+  maxStopAtrByTimeframe,
+  allowTwoRTargetFallback = false,
 }) {
   const trend = identifyDailyTrend(dailyCandles);
   const validationCandles = resolveEntryTimeframe(h4Candles, h1Candles);
+  const maxStopAtr = resolveMaxStopAtrByTimeframe(maxStopAtrByTimeframe);
 
   if (trend.direction === "WAIT") {
     return {
@@ -328,12 +362,41 @@ export function buildTrendPullbackSignal({
     const stopLoss = Math.min(recentLow, ema20) - atrValue * 0.25;
     const entry = (entryMin + entryMax) / 2;
     const riskDistance = Math.max(Math.abs(entry - stopLoss), 0.0000001);
+    if (
+      maxStopAtr &&
+      riskDistance > atrValue * maxStopAtr[validationCandles]
+    ) {
+      return {
+        symbol,
+        direction: "WAIT",
+        trendDirection: trend.direction,
+        pullbackConfirmed: true,
+        pullbackEvaluated: true,
+        trendTimeframe: "D1",
+        entryTimeframe: validationCandles,
+        entryMin: null,
+        entryMax: null,
+        stopLoss: null,
+        takeProfit: null,
+        riskReward: null,
+        status: "Waiting",
+        reason: `The required stop is ${(
+          riskDistance / atrValue
+        ).toFixed(2)} ATR, above the configured ${maxStopAtr[validationCandles]} ATR ${validationCandles} limit. Wait for a tighter setup.`,
+        generatedAt,
+        expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+        signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+        candleTime: lastCandle.time,
+        riskPercent: accountRiskPercent,
+      };
+    }
     const targetPlan = chooseTakeProfit({
       direction: "BUY",
       entry,
       riskDistance,
       dailyCandles,
       symbol,
+      allowTwoRTargetFallback,
     });
     if (targetPlan.takeProfit == null) {
       return {
@@ -419,12 +482,41 @@ export function buildTrendPullbackSignal({
   const stopLoss = Math.max(recentHigh, ema20) + atrValue * 0.25;
   const entry = (entryMin + entryMax) / 2;
   const riskDistance = Math.max(Math.abs(stopLoss - entry), 0.0000001);
+  if (
+    maxStopAtr &&
+    riskDistance > atrValue * maxStopAtr[validationCandles]
+  ) {
+    return {
+      symbol,
+      direction: "WAIT",
+      trendDirection: trend.direction,
+      pullbackConfirmed: true,
+      pullbackEvaluated: true,
+      trendTimeframe: "D1",
+      entryTimeframe: validationCandles,
+      entryMin: null,
+      entryMax: null,
+      stopLoss: null,
+      takeProfit: null,
+      riskReward: null,
+      status: "Waiting",
+      reason: `The required stop is ${(riskDistance / atrValue).toFixed(
+        2,
+      )} ATR, above the configured ${maxStopAtr[validationCandles]} ATR ${validationCandles} limit. Wait for a tighter setup.`,
+      generatedAt,
+      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
+      candleTime: lastCandle.time,
+      riskPercent: accountRiskPercent,
+    };
+  }
   const targetPlan = chooseTakeProfit({
     direction: "SELL",
     entry,
     riskDistance,
     dailyCandles,
     symbol,
+    allowTwoRTargetFallback,
   });
   if (targetPlan.takeProfit == null) {
     return {

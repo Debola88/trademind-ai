@@ -1,4 +1,7 @@
-import { identifyDailyTrend } from "./trend-pullback.mjs";
+import {
+  identifyDailyTrend,
+  resolveMaxStopAtrByTimeframe,
+} from "./trend-pullback.mjs";
 
 function ema(values, period) {
   const seed = values.slice(0, period);
@@ -84,8 +87,10 @@ export function buildTrendTradingSignal({
   h4Candles = [],
   h1Candles = [],
   generatedAt = new Date().toISOString(),
+  maxStopAtrByTimeframe,
 }) {
   const trend = identifyDailyTrend(dailyCandles);
+  const maxStopAtr = resolveMaxStopAtrByTimeframe(maxStopAtrByTimeframe);
   const entryTimeframe = h1Candles.length >= 50
     ? "H1"
     : h4Candles.length >= 50
@@ -185,6 +190,21 @@ export function buildTrendTradingSignal({
       candleTime: lastCandle.time,
       rsi14Value: rsi,
       stochasticValue,
+    });
+  }
+  if (maxStopAtr && riskDistance > atr * maxStopAtr[entryTimeframe]) {
+    return waitingSignal({
+      symbol,
+      trendDirection: trend.direction,
+      entryTimeframe,
+      reason: `The required stop is ${(riskDistance / atr).toFixed(
+        2,
+      )} ATR, above the configured ${maxStopAtr[entryTimeframe]} ATR ${entryTimeframe} limit. Wait for a tighter setup.`,
+      generatedAt,
+      candleTime: lastCandle.time,
+      rsi14Value: rsi,
+      stochasticValue,
+      setupEvaluated: true,
     });
   }
 

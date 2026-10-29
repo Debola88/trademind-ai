@@ -18,6 +18,7 @@ import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
 import { cx, formatPrice } from "@/components/pages/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { calculateTechnicalIndicators, evaluateSignalRuleScore } from "@/lib/technical-signals";
 import { calculateRiskBasedLotSize } from "@trademind/shared/paper-trade-math";
@@ -25,11 +26,15 @@ import type {
   AiSignalAnalysis,
   AiSignalRequest,
 } from "@trademind/shared/ai-signal-analysis";
-import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
+import {
+  buildTrendPullbackSignal,
+  defaultMaxStopAtrByTimeframe,
+} from "@trademind/shared/strategy/trend-pullback";
 import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-trading";
 import {
   evaluateTradePlanWindow,
   filterClosedCandles,
+  validateActualEntryPrice,
   type TradePlanWindowStatus,
 } from "@trademind/shared/trade-plan-window";
 import type { MarketCandle, MarketDataResponse, PageId, PaperRiskPolicy, Position, Signal } from "@trademind/shared/trademind-types";
@@ -38,6 +43,8 @@ import type { MarketCandle, MarketDataResponse, PageId, PaperRiskPolicy, Positio
 type SavedStrategy = {
   pair: string;
   strategy?: "trend-pullback" | "trend-trading";
+  maxStopAtrH1?: number;
+  maxStopAtrH4?: number;
 };
 
 type PendingPaperOrder = {
@@ -85,7 +92,17 @@ function isSavedStrategy(value: unknown): value is SavedStrategy {
     ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"].includes(strategy.pair) &&
     (strategy.strategy === undefined ||
       strategy.strategy === "trend-pullback" ||
-      strategy.strategy === "trend-trading")
+      strategy.strategy === "trend-trading") &&
+    (strategy.maxStopAtrH1 === undefined ||
+      (typeof strategy.maxStopAtrH1 === "number" &&
+        Number.isFinite(strategy.maxStopAtrH1) &&
+        strategy.maxStopAtrH1 >= 0.1 &&
+        strategy.maxStopAtrH1 <= 10)) &&
+    (strategy.maxStopAtrH4 === undefined ||
+      (typeof strategy.maxStopAtrH4 === "number" &&
+        Number.isFinite(strategy.maxStopAtrH4) &&
+        strategy.maxStopAtrH4 >= 0.1 &&
+        strategy.maxStopAtrH4 <= 10))
   );
 }
 
@@ -220,6 +237,56 @@ function isMarketDataResponse(value: unknown): value is MarketDataResponse {
   );
 }
 
+function isRuleComparisonMetrics(value: unknown) {
+  if (!value || typeof value !== "object") return false;
+  const metrics = value as Record<string, unknown>;
+  const nonNegativeFields = [
+    "totalTrades",
+    "closedTrades",
+    "winRatePct",
+    "maxDrawdownPct",
+    "targetsReached",
+    "targetReachPct",
+  ];
+  return (
+    nonNegativeFields.every(
+    (key) =>
+      typeof metrics[key] === "number" &&
+      Number.isFinite(metrics[key]) &&
+      metrics[key] >= 0,
+    ) &&
+    typeof metrics.avgR === "number" &&
+    Number.isFinite(metrics.avgR) &&
+    typeof metrics.totalTrades === "number" &&
+    typeof metrics.closedTrades === "number" &&
+    typeof metrics.targetsReached === "number" &&
+    typeof metrics.targetReachPct === "number" &&
+    metrics.closedTrades <= metrics.totalTrades &&
+    metrics.targetsReached <= metrics.closedTrades &&
+    metrics.targetReachPct <= 100
+  );
+}
+
+function isRuleComparison(value: unknown) {
+  if (!value || typeof value !== "object") return false;
+  const comparison = value as Record<string, unknown>;
+  const limits = comparison.maxStopAtrByTimeframe;
+  return (
+    isRuleComparisonMetrics(comparison.baseline) &&
+    isRuleComparisonMetrics(comparison.revised) &&
+    !!limits &&
+    typeof limits === "object" &&
+    "H1" in limits &&
+    typeof limits.H1 === "number" &&
+    Number.isFinite(limits.H1) &&
+    limits.H1 > 0 &&
+    "H4" in limits &&
+    typeof limits.H4 === "number" &&
+    Number.isFinite(limits.H4) &&
+    limits.H4 > 0
+  );
+}
+
 function isBacktestResult(value: unknown): value is BacktestResult {
   if (!value || typeof value !== "object") {
     return false;
@@ -299,7 +366,9 @@ function isBacktestResult(value: unknown): value is BacktestResult {
         typeof point.time === "string" &&
         typeof point.value === "number" &&
         Number.isFinite(point.value),
-    )
+    ) &&
+    (result.ruleComparison === undefined ||
+      isRuleComparison(result.ruleComparison))
   );
 }
 
@@ -410,6 +479,10 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
   const [accountEmail, setAccountEmail] = useState("");
   const persistenceError = strategyStorageError ?? backtestStorageError;
   const strategyMode = savedStrategy.strategy ?? "trend-pullback";
+  const maxStopAtrH1 =
+    savedStrategy.maxStopAtrH1 ?? defaultMaxStopAtrByTimeframe.H1;
+  const maxStopAtrH4 =
+    savedStrategy.maxStopAtrH4 ?? defaultMaxStopAtrByTimeframe.H4;
 
   useEffect(() => {
     if (!autoSizePaperTrade || !paperRiskPolicy) {
@@ -617,6 +690,12 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               h4Candles: completedFourHour,
               h1Candles: hourly,
               generatedAt: new Date(nowMs).toISOString(),
+              maxStopAtrByTimeframe: {
+                H1: savedStrategy.maxStopAtrH1 ??
+                  defaultMaxStopAtrByTimeframe.H1,
+                H4: savedStrategy.maxStopAtrH4 ??
+                  defaultMaxStopAtrByTimeframe.H4,
+              },
             };
             const strategyName: Signal["strategyName"] = strategyMode === "trend-trading"
               ? "Trend Trading"
@@ -916,7 +995,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       active = false;
       window.clearInterval(interval);
     };
-  }, [strategyMode]);
+  }, [strategyMode, maxStopAtrH1, maxStopAtrH4]);
 
   useEffect(() => {
     let active = true;
@@ -1098,11 +1177,23 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     setNotice(message);
     window.setTimeout(() => setNotice(""), 3500);
   }
-  function acceptSignal(signal: Signal) {
+  function acceptSignal(signal: Signal, actualEntry: number) {
     if (signal.direction === "WAIT") {
       notify(
         "This setup is waiting for confirmation and cannot be accepted yet.",
       );
+      return;
+    }
+    const entryValidation = validateActualEntryPrice({
+      direction: signal.direction,
+      actualEntry,
+      entryMin: signal.entryMin ?? Number.NaN,
+      entryMax: signal.entryMax ?? Number.NaN,
+      stopLoss: signal.stop,
+      takeProfit: signal.target,
+    });
+    if (!entryValidation.valid) {
+      notify(entryValidation.reason);
       return;
     }
     const now = Date.now();
@@ -1147,7 +1238,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
         JSON.stringify({
           pair: signal.pair,
           side: signal.direction,
-          entry: formatPrice(signal.pair, signal.monitorPrice),
+          entry: formatPrice(signal.pair, actualEntry),
           stop: formatPrice(signal.pair, signal.stop),
           target: formatPrice(signal.pair, signal.target),
           createdAt: Date.now(),
@@ -1544,6 +1635,16 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 setSavedStrategy((current) => ({ ...current, pair }))
               }
               strategy={strategyMode}
+              maxStopAtrH1={maxStopAtrH1}
+              maxStopAtrH4={maxStopAtrH4}
+              setMaxStopAtrH1={(maxStopAtrH1) => {
+                setBacktestRun(null);
+                setSavedStrategy((current) => ({ ...current, maxStopAtrH1 }));
+              }}
+              setMaxStopAtrH4={(maxStopAtrH4) => {
+                setBacktestRun(null);
+                setSavedStrategy((current) => ({ ...current, maxStopAtrH4 }));
+              }}
               setStrategy={(strategy) => {
                 setBacktestRun(null);
                 setSignals([]);
@@ -1563,6 +1664,10 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               setPeriod={setPeriod}
               strategyPair={savedStrategy.pair}
               strategy={strategyMode}
+              maxStopAtrByTimeframe={{
+                H1: maxStopAtrH1,
+                H4: maxStopAtrH4,
+              }}
               setStrategy={(strategy) => {
                 setBacktestRun(null);
                 setSignals([]);
@@ -1622,7 +1727,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             <SignalModal
               signal={selectedSignal}
               onClose={() => setSelectedSignal(null)}
-              onAccept={() => acceptSignal(selectedSignal)}
+              onAccept={(actualEntry) => acceptSignal(selectedSignal, actualEntry)}
               onReject={() => {
                 setSignals((s) => s.filter((item) => item !== selectedSignal));
                 setSelectedSignal(null);
@@ -1660,9 +1765,22 @@ function SignalModal({
 }: {
   signal: Signal;
   onClose: () => void;
-  onAccept: () => void;
+  onAccept: (actualEntry: number) => void;
   onReject: () => void;
 }) {
+  const [actualEntryInput, setActualEntryInput] = useState("");
+  const actualEntry = Number(actualEntryInput);
+  const entryValidation = signal.direction === "WAIT"
+    ? null
+    : validateActualEntryPrice({
+        direction: signal.direction,
+        actualEntry,
+        entryMin: signal.entryMin ?? Number.NaN,
+        entryMax: signal.entryMax ?? Number.NaN,
+        stopLoss: signal.stop,
+        takeProfit: signal.target,
+      });
+
   return (
     <div className="space-y-4">
       <div className="modal-header">
@@ -1820,6 +1938,35 @@ function SignalModal({
           </strong>
         </div>
       </div>
+      {signal.direction !== "WAIT" && (
+        <div className="space-y-2 rounded-md border border-slate-700 bg-slate-900/70 p-3">
+          <label className="field-label" htmlFor="actual-mt5-entry">
+            CURRENT METATRADER ENTRY PRICE
+          </label>
+          <Input
+            id="actual-mt5-entry"
+            type="number"
+            min="0"
+            step={signal.pair.endsWith("JPY") ? "0.001" : "0.00001"}
+            placeholder={formatPrice(signal.pair, signal.monitorPrice ?? signal.entry)}
+            value={actualEntryInput}
+            onChange={(event) => setActualEntryInput(event.target.value)}
+            aria-describedby="actual-entry-help actual-entry-validation"
+          />
+          <p id="actual-entry-help" className="micro-disclaimer">
+            Check the current quote in MetaTrader immediately before placing your manual order. TradeMind validates the price against the planned zone, stop, target, and 1.5R minimum; it does not place a broker order.
+          </p>
+          {actualEntryInput && (
+            <p
+              id="actual-entry-validation"
+              className={`micro-disclaimer ${entryValidation?.valid ? "green" : "red"}`}
+              role="status"
+            >
+              {entryValidation?.reason}
+            </p>
+          )}
+        </div>
+      )}
       <p className="micro-disclaimer">
         {signal.dataFreshness?.status === "STALE"
           ? "Stored market data is stale. No entry, stop, or target is actionable; refresh after the next successful database sync."
@@ -1900,13 +2047,17 @@ function SignalModal({
         <Button
           variant="default"
           className="w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200 sm:w-auto"
-          disabled={signal.direction === "WAIT" || signal.entryStatus !== "READY"}
-          onClick={onAccept}
+          disabled={
+            signal.direction === "WAIT" ||
+            signal.entryStatus !== "READY" ||
+            !entryValidation?.valid
+          }
+          onClick={() => onAccept(actualEntry)}
         >
           {signal.direction === "WAIT"
             ? "Await setup"
             : signal.entryStatus === "READY"
-              ? "Load paper order"
+              ? "Validate MT5 entry & load paper order"
               : signal.entryStatus === "EXPIRED"
                 ? "Plan expired"
                 : signal.entryStatus === "STALE"
