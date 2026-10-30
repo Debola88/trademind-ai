@@ -65,6 +65,64 @@ export function parseTiingoCandle(value) {
 }
 
 /**
+ * @param {unknown} value
+ * @returns {{ bid: number, ask: number, quoteTimestamp: string }}
+ */
+export function parseTiingoFxQuote(value) {
+  const row = Array.isArray(value) ? value[0] : value;
+  if (!row || typeof row !== "object") {
+    throw new Error("Tiingo returned an invalid FX quote.");
+  }
+
+  const quote = /** @type {Record<string, unknown>} */ (row);
+  const bid = Number(quote.bidPrice);
+  const ask = Number(quote.askPrice);
+  const timestamp = quote.quoteTimestamp;
+  if (
+    !Number.isFinite(bid) ||
+    bid <= 0 ||
+    !Number.isFinite(ask) ||
+    ask < bid ||
+    typeof timestamp !== "string" ||
+    !Number.isFinite(Date.parse(timestamp))
+  ) {
+    throw new Error("Tiingo returned an incomplete or invalid FX quote.");
+  }
+
+  return {
+    bid,
+    ask,
+    quoteTimestamp: new Date(timestamp).toISOString(),
+  };
+}
+
+/**
+ * @param {{ apiKey: string, symbol: string }} options
+ * @returns {Promise<{ bid: number, ask: number, quoteTimestamp: string }>}
+ */
+export async function fetchTiingoFxQuote({ apiKey, symbol }) {
+  if (!apiKey) {
+    throw new Error("TIINGO_API_KEY is not configured on the server.");
+  }
+
+  const url = new URL(
+    `https://api.tiingo.com/tiingo/fx/${toTiingoTicker(symbol)}/top`,
+  );
+  const response = await fetch(url, {
+    headers: { authorization: `Token ${apiKey}` },
+    signal: AbortSignal.timeout(10_000),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Tiingo could not fetch the current ${symbol} FX quote (HTTP ${response.status}). Verify FX quote access and account limits.`,
+    );
+  }
+
+  return parseTiingoFxQuote(await response.json());
+}
+
+/**
  * @param {{
  *   apiKey: string,
  *   symbol: string,

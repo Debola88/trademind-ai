@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   fetchTiingoCandles,
+  fetchTiingoFxQuote,
   parseTiingoCandle,
+  parseTiingoFxQuote,
   toTiingoTicker,
   tiingoResampleFrequency,
 } from "../apps/api/src/lib/tiingo-market-data.mjs";
@@ -49,6 +51,55 @@ test("Tiingo candles are normalized, validated, and invalid OHLC rows are skippe
     null,
   );
   assert.throws(() => parseTiingoCandle({ open: 1, close: 1 }), /without a date/);
+});
+
+test("Tiingo FX quotes validate bid, ask, and timestamp", () => {
+  assert.deepEqual(
+    parseTiingoFxQuote([{
+      bidPrice: "1.101",
+      askPrice: "1.102",
+      quoteTimestamp: "2026-10-24T10:00:00+01:00",
+    }]),
+    {
+      bid: 1.101,
+      ask: 1.102,
+      quoteTimestamp: "2026-10-24T09:00:00.000Z",
+    },
+  );
+  assert.throws(
+    () => parseTiingoFxQuote({ bidPrice: 1.2, askPrice: 1.1, quoteTimestamp: "2026-10-24T10:00:00Z" }),
+    /incomplete or invalid/,
+  );
+  assert.throws(() => parseTiingoFxQuote([]), /invalid FX quote/);
+});
+
+test("Tiingo FX quote request uses the authenticated top-of-book endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  globalThis.fetch = async (input, init) => {
+    requested.push({ url: new URL(input), init });
+    return new Response(
+      JSON.stringify([{
+        bidPrice: 1.101,
+        askPrice: 1.102,
+        quoteTimestamp: "2026-10-24T10:00:00Z",
+      }]),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  try {
+    const quote = await fetchTiingoFxQuote({
+      apiKey: "test-tiingo-key",
+      symbol: "EUR/USD",
+    });
+    assert.equal(quote.bid, 1.101);
+    assert.equal(quote.ask, 1.102);
+    assert.equal(requested[0].url.pathname, "/tiingo/fx/EURUSD/top");
+    assert.equal(requested[0].init.headers.authorization, "Token test-tiingo-key");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("Tiingo request uses token auth, normalized FX symbol, resampling, and requested tail", async () => {

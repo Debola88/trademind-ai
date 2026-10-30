@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { getPool } from "./market-data-store";
 import { calculatePaperTradePnl } from "@trademind/shared/paper-trade-math";
+import { getSignalPlanExpiresAt } from "@trademind/shared/trade-plan-window";
 import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
 import {
   recordSignalLog,
@@ -596,9 +597,7 @@ export async function syncForwardTestTrades(options?: {
           strategyName: "Trend Pullback",
           entryTimeframe: signalTimeframe,
           signalTime: lastCandle.time,
-          expiresAt: new Date(
-            Date.parse(lastCandle.time) + entryDurationMs + 12 * 60 * 60 * 1000,
-          ).toISOString(),
+          expiresAt: getSignalPlanExpiresAt(lastCandle.time, signalTimeframe),
           entry: signalEntry,
           stop,
           target,

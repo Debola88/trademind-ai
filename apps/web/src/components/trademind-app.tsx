@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -34,6 +34,7 @@ import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-tradin
 import {
   evaluateTradePlanWindow,
   filterClosedCandles,
+  isCurrentQuoteFresh,
   validateActualEntryPrice,
   type TradePlanWindowStatus,
 } from "@trademind/shared/trade-plan-window";
@@ -53,10 +54,34 @@ type PendingPaperOrder = {
   entry: string;
   stop: string;
   target: string;
+  quoteTimestamp: string;
   createdAt: number;
 };
 
+type CurrentTiingoQuote = {
+  bid: number;
+  ask: number;
+  quoteTimestamp: string;
+  fresh: boolean;
+};
+
 const pendingPaperOrderStorageKey = "trademind.pending-paper-order";
+
+function isCurrentTiingoQuote(value: unknown): value is CurrentTiingoQuote {
+  if (!value || typeof value !== "object") return false;
+  const quote = value as Record<string, unknown>;
+  return (
+    typeof quote.bid === "number" &&
+    Number.isFinite(quote.bid) &&
+    quote.bid > 0 &&
+    typeof quote.ask === "number" &&
+    Number.isFinite(quote.ask) &&
+    quote.ask >= quote.bid &&
+    typeof quote.quoteTimestamp === "string" &&
+    Number.isFinite(Date.parse(quote.quoteTimestamp)) &&
+    typeof quote.fresh === "boolean"
+  );
+}
 
 function isPendingPaperOrder(value: unknown): value is PendingPaperOrder {
   if (!value || typeof value !== "object") {
@@ -76,6 +101,8 @@ function isPendingPaperOrder(value: unknown): value is PendingPaperOrder {
     typeof order.target === "string" &&
     Number.isFinite(Number(order.target)) &&
     Number(order.target) > 0 &&
+    typeof order.quoteTimestamp === "string" &&
+    Number.isFinite(Date.parse(order.quoteTimestamp)) &&
     typeof order.createdAt === "number" &&
     Number.isFinite(order.createdAt) &&
     Date.now() - order.createdAt < 5 * 60 * 1000
@@ -726,25 +753,21 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const monitorCloseAgeMs = monitorCloseAt == null
               ? null
               : nowMs - monitorCloseAt;
-            const requiredFeedsFresh =
+            const strategyFeedsFresh =
               dailyFeed?.freshness.status === "FRESH" &&
-              entryFeed?.freshness.status === "FRESH" &&
+              entryFeed?.freshness.status === "FRESH";
+            const monitoringFeedFresh =
               monitoringFeed?.freshness.status === "FRESH" &&
               monitorCloseAgeMs !== null &&
               monitorCloseAgeMs >= 0 &&
               monitorCloseAgeMs <= 20 * 60 * 1000;
             const freshnessReason = !dailyFeed || dailyFeed.freshness.status !== "FRESH"
-              ? "Daily trend candles are stale or their last successful database sync is unavailable."
+              ? "Daily trend candles are stale or their database sync is unavailable."
               : !entryFeed || entryFeed.freshness.status !== "FRESH"
-                ? `${entryDataTimeframe.toUpperCase()} setup candles are stale or their last successful database sync is unavailable.`
-                : !monitoringFeed || monitoringFeed.freshness.status !== "FRESH" ||
-                    monitorCloseAgeMs === null ||
-                    monitorCloseAgeMs < 0 ||
-                    monitorCloseAgeMs > 20 * 60 * 1000
-                  ? "Fresh 15-minute candles or a recent stored price are unavailable."
-                  : "Daily, setup, and 15-minute candles are fresh.";
+                ? `${entryDataTimeframe.toUpperCase()} setup candles are stale or their database sync is unavailable.`
+                : "Daily trend and entry timeframe data are fresh.";
             const dataFreshness: NonNullable<Signal["dataFreshness"]> = {
-              status: requiredFeedsFresh ? "FRESH" : "STALE",
+              status: strategyFeedsFresh ? "FRESH" : "STALE",
               reason: freshnessReason,
               dailyFetchedAt: dailyFeed?.fetchedAt ?? null,
               entryFetchedAt: entryFeed?.fetchedAt ?? null,
@@ -760,7 +783,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 ? null
                 : new Date(monitorCloseAt).toISOString(),
             };
-            const direction: Signal["direction"] = requiredFeedsFresh
+            const direction: Signal["direction"] = strategyFeedsFresh
               ? trendSignal.direction
               : "WAIT";
             const indicatorSet = entryCandles.length >= 60
@@ -852,7 +875,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                   ? "Detected"
                   : "Not detected";
             const entryConfirmation: Signal["entryConfirmation"] =
-              !requiredFeedsFresh
+              !strategyFeedsFresh || !monitoringFeedFresh
                 ? "Stale data"
                 : windowEvaluation?.status === "READY"
                 ? "Confirmed"
@@ -912,7 +935,8 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               monitoringCandles: completedMonitoringCandles.slice(-20),
               entryMin: trendSignal.entryMin,
               entryMax: trendSignal.entryMax,
-              entryStatus: !requiredFeedsFresh && trendSignal.direction !== "WAIT"
+              entryStatus: (!strategyFeedsFresh || !monitoringFeedFresh) &&
+                  trendSignal.direction !== "WAIT"
                 ? "STALE"
                 : windowEvaluation?.status ?? null,
               stochasticK,
@@ -942,9 +966,11 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               total: 3,
               rr: currentRewardRisk != null ? `1:${currentRewardRisk.toFixed(1)}` : "—",
               regime: trendSignal.direction === "WAIT" ? "Neutral" : "Trending",
-              note: requiredFeedsFresh
-                ? trendSignal.reason
-                : `DATA STALE — NO NEW TRADE. ${freshnessReason}`,
+              note: !strategyFeedsFresh
+                ? `STRATEGY DATA STALE — ${freshnessReason}`
+                : !monitoringFeedFresh
+                  ? `SETUP AVAILABLE — 15-minute entry monitoring is stale. Refresh monitoring data before confirming an entry. ${trendSignal.reason}`
+                  : trendSignal.reason,
               time: lastCompletedEntryCandle
                 ? new Date(Date.parse(lastCompletedEntryCandle.time) + entryDurationMs).toISOString()
                 : daily.at(-1)?.time ?? new Date().toISOString(),
@@ -966,11 +992,17 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               entryMax: trendSignal.entryMax ?? undefined,
               validFrom,
               validUntil,
-        entryStatus: !requiredFeedsFresh
-    ? "STALE"
-    : trendSignal.direction === "WAIT"
-      ? undefined
-      : (windowEvaluation?.status as TradePlanWindowStatus | undefined) ?? "STALE",
+              entryStatus: !strategyFeedsFresh && trendSignal.direction !== "WAIT"
+                ? "STALE"
+                : trendSignal.direction === "WAIT"
+                  ? undefined
+                  : windowEvaluation?.status === "MISSED" ||
+                      windowEvaluation?.status === "INVALIDATED" ||
+                      windowEvaluation?.status === "EXPIRED"
+                    ? windowEvaluation.status
+                    : !monitoringFeedFresh
+                      ? "STALE"
+                      : (windowEvaluation?.status as TradePlanWindowStatus | undefined) ?? "STALE",
               monitorPrice: windowEvaluation?.latestPrice ?? undefined,
               monitorTime: windowEvaluation?.latestObservedAt ?? undefined,
               dailyTrend,
@@ -1244,11 +1276,23 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     setNotice(message);
     window.setTimeout(() => setNotice(""), 3500);
   }
-  function acceptSignal(signal: Signal, actualEntry: number) {
+  function acceptSignal(
+    signal: Signal,
+    actualEntry: number,
+    quoteTimestamp: string,
+  ) {
     if (signal.direction === "WAIT") {
       notify(
         "This setup is waiting for confirmation and cannot be accepted yet.",
       );
+      return;
+    }
+    if (signal.dataFreshness?.status !== "FRESH") {
+      notify("Daily or entry-timeframe strategy data is stale. Refresh before accepting this setup.");
+      return;
+    }
+    if (!isCurrentQuoteFresh(quoteTimestamp)) {
+      notify("The Tiingo quote is unavailable or older than 60 seconds. Refresh the quote before continuing.");
       return;
     }
     const entryValidation = validateActualEntryPrice({
@@ -1266,22 +1310,14 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     const now = Date.now();
     const validFrom = signal.validFrom ? Date.parse(signal.validFrom) : NaN;
     const validUntil = signal.validUntil ? Date.parse(signal.validUntil) : NaN;
-    const observedAt = signal.monitorTime ? Date.parse(signal.monitorTime) : NaN;
     if (
-      signal.entryStatus !== "READY" ||
       !Number.isFinite(validFrom) ||
       !Number.isFinite(validUntil) ||
-      !Number.isFinite(observedAt) ||
       now < validFrom ||
       now >= validUntil ||
-      now - observedAt > 20 * 60 * 1000 ||
-      signal.monitorPrice == null ||
-      signal.entryMin == null ||
-      signal.entryMax == null ||
-      signal.monitorPrice < signal.entryMin ||
-      signal.monitorPrice > signal.entryMax
+      ["MISSED", "INVALIDATED", "EXPIRED"].includes(signal.entryStatus ?? "")
     ) {
-      notify("This plan is not currently actionable. Wait until price is in the entry zone during its valid hour.");
+      notify("This setup is outside its valid entry window or has already been invalidated. Wait for a new setup.");
       return;
     }
 
@@ -1308,6 +1344,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
           entry: formatPrice(signal.pair, actualEntry),
           stop: formatPrice(signal.pair, signal.stop),
           target: formatPrice(signal.pair, signal.target),
+          quoteTimestamp,
           createdAt: Date.now(),
         } satisfies PendingPaperOrder),
       );
@@ -1794,7 +1831,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             <SignalModal
               signal={selectedSignal}
               onClose={() => setSelectedSignal(null)}
-              onAccept={(actualEntry) => acceptSignal(selectedSignal, actualEntry)}
+              onAccept={(actualEntry, quoteTimestamp) =>
+                acceptSignal(selectedSignal, actualEntry, quoteTimestamp)
+              }
               onReject={() => {
                 setSignals((s) => s.filter((item) => item !== selectedSignal));
                 setSelectedSignal(null);
@@ -1832,11 +1871,81 @@ function SignalModal({
 }: {
   signal: Signal;
   onClose: () => void;
-  onAccept: (actualEntry: number) => void;
+  onAccept: (actualEntry: number, quoteTimestamp: string) => void;
   onReject: () => void;
 }) {
   const [actualEntryInput, setActualEntryInput] = useState("");
+  const [quote, setQuote] = useState<CurrentTiingoQuote | null>(null);
+  const [quoteError, setQuoteError] = useState("");
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const refreshQuote = useCallback(async (abortSignal?: AbortSignal) => {
+    setQuoteLoading(true);
+    setQuoteError("");
+    try {
+      const response = await fetch(
+        `/api/market/quote?${new URLSearchParams({ symbol: signal.pair })}`,
+        { cache: "no-store", signal: abortSignal },
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        const message =
+          payload &&
+          typeof payload === "object" &&
+          "error" in payload &&
+          typeof payload.error === "string"
+            ? payload.error
+            : "Unable to fetch the current Tiingo quote.";
+        throw new Error(message);
+      }
+      if (!isCurrentTiingoQuote(payload)) {
+        throw new Error("Tiingo returned an invalid current quote.");
+      }
+      if (abortSignal?.aborted) return;
+      setQuote(payload);
+      setActualEntryInput(
+        formatPrice(
+          signal.pair,
+          signal.direction === "BUY" ? payload.ask : payload.bid,
+        ),
+      );
+    } catch (error) {
+      if (!abortSignal?.aborted) {
+        setQuote(null);
+        setQuoteError(
+          error instanceof Error
+            ? error.message
+            : "The current Tiingo quote is unavailable.",
+        );
+      }
+    } finally {
+      if (!abortSignal?.aborted) setQuoteLoading(false);
+    }
+  }, [signal.direction, signal.pair]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setQuote(null);
+    setActualEntryInput("");
+    void refreshQuote(controller.signal);
+    return () => controller.abort();
+  }, [refreshQuote, signal.signalKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const actualEntry = Number(actualEntryInput);
+  const quoteIsFresh = quote?.fresh === true &&
+    isCurrentQuoteFresh(quote.quoteTimestamp, nowMs);
+  const entryWindowValid = signal.validFrom != null &&
+    signal.validUntil != null &&
+    nowMs >= Date.parse(signal.validFrom) &&
+    nowMs < Date.parse(signal.validUntil);
+  const planInvalidated = ["MISSED", "INVALIDATED", "EXPIRED"].includes(
+    signal.entryStatus ?? "",
+  );
   const entryValidation = signal.direction === "WAIT"
     ? null
     : validateActualEntryPrice({
@@ -1847,6 +1956,13 @@ function SignalModal({
         stopLoss: signal.stop,
         takeProfit: signal.target,
       });
+  const canLoadPaperOrder =
+    signal.direction !== "WAIT" &&
+    signal.dataFreshness?.status === "FRESH" &&
+    quoteIsFresh &&
+    entryWindowValid &&
+    !planInvalidated &&
+    entryValidation?.valid === true;
 
   return (
     <div className="space-y-4">
@@ -1955,7 +2071,7 @@ function SignalModal({
       <div className="modal-facts">
         {signal.dataFreshness?.status === "STALE" && (
           <div className="modal-fact-warning">
-            <span>DATA STALE — NO NEW TRADE</span>
+            <span>STRATEGY DATA STALE — NO NEW TRADE</span>
           </div>
         )}
         <div>
@@ -1998,21 +2114,53 @@ function SignalModal({
       </div>
       {signal.direction !== "WAIT" && (
         <div className="space-y-2 rounded-md border border-slate-700 bg-slate-900/70 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <span className="field-label">CURRENT TIINGO FX QUOTE</span>
+              {quote ? (
+                <p className="micro-disclaimer" role="status">
+                  {quoteIsFresh ? "Fresh" : "Unavailable or stale"} · Bid{" "}
+                  {formatPrice(signal.pair, quote.bid)} / Ask{" "}
+                  {formatPrice(signal.pair, quote.ask)} ·{" "}
+                  {new Date(quote.quoteTimestamp).toLocaleTimeString()}
+                </p>
+              ) : (
+                <p className="micro-disclaimer" role="status">
+                  {quoteLoading ? "Fetching current quote…" : quoteError || "No current quote available."}
+                </p>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={quoteLoading}
+              onClick={() => void refreshQuote()}
+            >
+              {quoteLoading ? "Refreshing…" : "Refresh quote"}
+            </Button>
+          </div>
+          {quoteError && (
+            <p className="micro-disclaimer red" role="alert">{quoteError}</p>
+          )}
           <label className="field-label" htmlFor="actual-mt5-entry">
-            CURRENT METATRADER ENTRY PRICE
+            MANUAL ENTRY PRICE (METATRADER)
           </label>
           <Input
             id="actual-mt5-entry"
             type="number"
             min="0"
             step={signal.pair.endsWith("JPY") ? "0.001" : "0.00001"}
-            placeholder={formatPrice(signal.pair, signal.monitorPrice ?? signal.entry)}
+            placeholder={
+              quote
+                ? formatPrice(signal.pair, signal.direction === "BUY" ? quote.ask : quote.bid)
+                : formatPrice(signal.pair, signal.entry)
+            }
             value={actualEntryInput}
             onChange={(event) => setActualEntryInput(event.target.value)}
             aria-describedby="actual-entry-help actual-entry-validation"
           />
           <p id="actual-entry-help" className="micro-disclaimer">
-            Check the current quote in MetaTrader immediately before placing your manual order. TradeMind validates the price against the planned zone, stop, target, and 1.5R minimum; it does not place a broker order.
+            The field starts at Tiingo&apos;s ask for BUY or bid for SELL. Verify the live price in MetaTrader and edit it if it differs. TradeMind checks that price against the setup zone, stop, target, and 1.5R minimum; it does not place a broker order.
           </p>
           {actualEntryInput && (
             <p
@@ -2021,14 +2169,17 @@ function SignalModal({
               role="status"
             >
               {entryValidation?.reason}
+              {entryValidation?.valid && entryValidation.rewardRisk != null
+                ? ` Current reward-to-risk: 1:${entryValidation.rewardRisk.toFixed(2)}.`
+                : ""}
             </p>
           )}
         </div>
       )}
       <p className="micro-disclaimer">
         {signal.dataFreshness?.status === "STALE"
-          ? "Stored market data is stale. No entry, stop, or target is actionable; refresh after the next successful database sync."
-          : `A BUY or SELL shows directional setup evidence, not a confirmed entry. The plan is built from a completed ${signal.timeframe} candle and is valid for the next ${signal.timeframe === "H4" ? "four hours" : "hour"} (WAT). It becomes actionable only when a fresh 15-minute close confirms price inside the planned entry zone. Stale monitoring data cannot confirm entry. If price skips the zone, hits the stop first, or the plan expires, do not chase it. Daily candles provide trend and TP structure; there is no London-session filter.`}
+          ? "Daily or entry-timeframe strategy data is stale. Refresh it before validating the setup."
+          : `A BUY or SELL shows a directional setup from Daily and ${signal.timeframe} data, not an automatic entry. The plan is valid for the next ${signal.timeframe === "H4" ? "four hours" : "hour"} (WAT). Fresh 15-minute data can monitor the entry zone; if that feed is stale, monitoring is unavailable, but the plan remains visible. Loading a paper order still requires a current Tiingo quote, an entry price inside the planned zone, and at least 1.5R at that price. Verify the quote in MetaTrader. If the plan expires or has been invalidated, do not use it.`}
       </p>
       <div className="ai-explanation">
         <div className="ai-explanation-title">
@@ -2099,26 +2250,26 @@ function SignalModal({
         <Button
           variant="default"
           className="w-full bg-cyan-300 text-slate-950 hover:bg-cyan-200 sm:w-auto"
-          disabled={
-            signal.direction === "WAIT" ||
-            signal.entryStatus !== "READY" ||
-            !entryValidation?.valid
-          }
-          onClick={() => onAccept(actualEntry)}
+          disabled={!canLoadPaperOrder}
+          onClick={() => {
+            if (quote) onAccept(actualEntry, quote.quoteTimestamp);
+          }}
         >
           {signal.direction === "WAIT"
             ? "Await setup"
-            : signal.entryStatus === "READY"
-              ? "Validate MT5 entry & load paper order"
-              : signal.entryStatus === "EXPIRED"
-                ? "Plan expired"
-                : signal.entryStatus === "STALE"
-                  ? "Monitoring data stale"
-                : signal.entryStatus === "MISSED"
-                  ? "Entry missed"
-                  : signal.entryStatus === "INVALIDATED"
-                    ? "Setup invalidated"
-                    : "Wait for entry zone"}{" "}
+            : signal.dataFreshness?.status !== "FRESH"
+              ? "Strategy data stale"
+              : !entryWindowValid || signal.entryStatus === "EXPIRED"
+                ? "Plan not in active window"
+                : signal.entryStatus === "MISSED" || signal.entryStatus === "INVALIDATED"
+                  ? "Setup invalidated"
+                  : quoteLoading
+                    ? "Loading Tiingo quote"
+                    : !quoteIsFresh
+                      ? "Refresh current quote"
+                      : !entryValidation?.valid
+                        ? "Review entry price"
+                        : "Validate quote & load paper order"}{" "}
           <ChevronRight size={15} />
         </Button>
       </div>

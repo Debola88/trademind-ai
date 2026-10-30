@@ -1,3 +1,27 @@
+export const currentQuoteMaxAgeMs = 60 * 1000;
+
+export function isCurrentQuoteFresh(quoteTimestamp, nowMs = Date.now()) {
+  if (typeof quoteTimestamp !== "string" || !Number.isFinite(nowMs)) {
+    return false;
+  }
+  const timestamp = Date.parse(quoteTimestamp);
+  const ageMs = nowMs - timestamp;
+  return Number.isFinite(timestamp) && ageMs >= 0 && ageMs <= currentQuoteMaxAgeMs;
+}
+
+export function getSignalPlanExpiresAt(signalTime, entryTimeframe) {
+  const timestamp = Date.parse(signalTime);
+  const durationMs = entryTimeframe === "H4"
+    ? 4 * 60 * 60 * 1000
+    : entryTimeframe === "H1"
+      ? 60 * 60 * 1000
+      : Number.NaN;
+  if (!Number.isFinite(timestamp) || !Number.isFinite(durationMs)) {
+    throw new Error("Signal time and entry timeframe must be valid.");
+  }
+  return new Date(timestamp + 2 * durationMs).toISOString();
+}
+
 export function filterClosedCandles(candles, durationMs, nowMs = Date.now()) {
   if (!Array.isArray(candles) || !Number.isFinite(durationMs) || durationMs <= 0) {
     throw new Error("Candles and a positive candle duration are required.");

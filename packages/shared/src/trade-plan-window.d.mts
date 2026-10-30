@@ -7,6 +7,18 @@ export type TradePlanWindowStatus =
   | "INVALIDATED"
   | "EXPIRED";
 
+export const currentQuoteMaxAgeMs: number;
+
+export function isCurrentQuoteFresh(
+  quoteTimestamp: string,
+  nowMs?: number,
+): boolean;
+
+export function getSignalPlanExpiresAt(
+  signalTime: string,
+  entryTimeframe: "H1" | "H4",
+): string;
+
 export function filterClosedCandles<T extends { time: string }>(
   candles: T[],
   durationMs: number,

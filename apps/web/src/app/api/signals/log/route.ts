@@ -3,6 +3,7 @@ import {
   recordSignalLog,
   type SignalLogRecord,
 } from "@trademind/api/lib/signal-log-store";
+import { getSignalPlanExpiresAt } from "@trademind/shared/trade-plan-window";
 import { requireUser, readJson } from "../../../../lib/server/http";
 
 export const runtime = "nodejs";
@@ -80,7 +81,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const durationMs = entryTimeframe === "H4" ? 4 * 60 * 60 * 1000 : 60 * 60 * 1000;
   const record: SignalLogRecord = {
     signalKey,
     symbol: symbol as SignalLogRecord["symbol"],
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
     strategyName,
     entryTimeframe,
     signalTime,
-    expiresAt: new Date(signalTimestamp + durationMs + 12 * 60 * 60 * 1000).toISOString(),
+    expiresAt: getSignalPlanExpiresAt(signalTime, entryTimeframe),
     entry,
     stop,
     target,

@@ -61,6 +61,7 @@ For an existing database/volume, apply migrations explicitly. Apply each unappli
 
 ```bash
 docker compose exec -T postgres psql -U trademind -d trademind -f /docker-entrypoint-initdb.d/004_signal_log.sql
+docker compose exec -T postgres psql -U trademind -d trademind -f /docker-entrypoint-initdb.d/005_signal_log_expiry.sql
 ```
 
 Login is invite-only; there is no public registration or password-reset flow. After applying migrations, create or reset an account using `npm run auth:create-user` in an interactive terminal. The script prompts for the email and accepts the password without echoing it; it reads `DATABASE_URL` from the root environment files.
@@ -70,6 +71,8 @@ Login is invite-only; there is no public registration or password-reset flow. Af
 Tiingo is used by the protected ingestion endpoint and all chart, signal, backtest, and paper-trade reads are now restricted to Tiingo candles. Existing Twelve Data rows remain in PostgreSQL but are excluded from strategy and outcome calculations; backfill all history from Tiingo before relying on long historical tests.
 
 Directional signals with valid stops and targets are logged with their setup, rule score/grade, and any requested AI verdict. The hourly forward-test sync resolves each signal from subsequent stored Tiingo candles as target hit, stop hit, or expired and records net R after modeled forward-test costs. The Signals page reports target-hit rates with 95% Wilson ranges and average net R. AI verdict groups are descriptive comparisons only; AI does not set directions or prices. Do not treat the strategy as validated until at least 100 forward signals resolve and average net R is positive.
+
+Signal generation requires fresh Daily and selected H1/H4 strategy data; the 15-minute feed is only for entry-zone monitoring and cannot veto the directional setup. The manual paper-order flow additionally fetches a Tiingo top-of-book quote, rejects quotes older than 60 seconds, and recalculates reward-to-risk using the editable entry price. Verify the quote against MetaTrader; the app does not place broker orders.
 
 The backfill command refreshes historical candles sequentially:
 
@@ -88,7 +91,7 @@ GitHub Actions refreshes all four Tiingo-supported app intervals for EUR/USD, GB
 | 4-hour | At minute 12 every four hours | 24 |
 | Daily | At 00:27 | 4 |
 
-That is at most 700 scheduled requests per full day and 36 in any clock hour, below the Tiingo plan limits of 1,000/day and 50/hour. The workflow caps its planned schedule at 800/day and 50/hour, leaving 100 requests/day and 14/hour of schedule headroom. These are schedule estimates, not a live Tiingo usage counter; any separate scripts, manual runs, backfills, or clients using the same Tiingo token also consume quota. Requests are not automatically retried. Manual GitHub Actions runs let you choose one candle interval to refresh (1-hour by default) for all four pairs; they do not run the paper forward-test sync. The hourly scheduled job also synchronizes paper forward testing from stored candles without additional Tiingo calls. The market-closed check skips unnecessary refreshes, and freshness checks fail the workflow when an expected interval remains stale.
+That is at most 700 scheduled requests per full day and 36 in any clock hour, below the Tiingo plan limits of 1,000/day and 50/hour. The workflow caps its planned schedule at 800/day and 50/hour, leaving 100 requests/day and 14/hour of schedule headroom. These are schedule estimates, not a live Tiingo usage counter; any separate scripts, manual runs, backfills, or clients using the same Tiingo token also consume quota. Requests are not automatically retried. Manual GitHub Actions runs let you choose one candle interval to refresh (1-hour by default) for all four pairs; they do not run the paper forward-test sync. The hourly scheduled job also synchronizes paper forward testing from stored candles without additional Tiingo calls. The market-closed check skips unnecessary refreshes, and freshness checks fail the workflow when an expected interval remains stale. The schedule in this table does not prove that runs are succeeding; review the latest workflow run and job logs in GitHub Actions.
 
 To enable GitHub Actions refreshes, configure the repository variable `MARKET_DATA_API_URL` with the HTTPS base URL of your Vercel deployment (no `/api` suffix) and the repository secret `MARKET_DATA_INGEST_SECRET` with the same value configured in Vercel. Scheduled workflows may be delayed and are not a real-time monitoring guarantee.
 

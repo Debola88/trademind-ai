@@ -20,6 +20,8 @@ const { analyzeSignalWithAi } = await import(
   "../packages/shared/src/ai-signal-analysis.ts"
 );
 const {
+  getSignalPlanExpiresAt,
+  isCurrentQuoteFresh,
   evaluateTradePlanWindow,
   filterClosedCandles,
 } = await import("../packages/shared/src/trade-plan-window.mjs");
@@ -48,6 +50,36 @@ test("market data freshness accepts a recently closed candle and recent database
     freshness.latestClosedCandleCloseAt,
     new Date(nowMs - 5 * 60 * 1000).toISOString(),
   );
+});
+
+test("manual order quote must be current and cannot be future-dated", () => {
+  const nowMs = Date.UTC(2026, 9, 30, 12, 0);
+  assert.equal(
+    isCurrentQuoteFresh(new Date(nowMs - 60_000).toISOString(), nowMs),
+    true,
+  );
+  assert.equal(
+    isCurrentQuoteFresh(new Date(nowMs - 60_001).toISOString(), nowMs),
+    false,
+  );
+  assert.equal(
+    isCurrentQuoteFresh(new Date(nowMs + 1).toISOString(), nowMs),
+    false,
+  );
+  assert.equal(isCurrentQuoteFresh("invalid", nowMs), false);
+});
+
+test("signal outcome expiry matches the H1 or H4 entry window", () => {
+  const signalTime = "2026-10-30T00:00:00.000Z";
+  assert.equal(
+    getSignalPlanExpiresAt(signalTime, "H1"),
+    "2026-10-30T02:00:00.000Z",
+  );
+  assert.equal(
+    getSignalPlanExpiresAt(signalTime, "H4"),
+    "2026-10-30T08:00:00.000Z",
+  );
+  assert.throws(() => getSignalPlanExpiresAt("invalid", "H1"), /must be valid/);
 });
 
 test("market data freshness rejects old or not-yet-completed candles", () => {
