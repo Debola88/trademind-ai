@@ -10,16 +10,25 @@ async function parseEnvFile(url, targetEnv = process.env) {
     if (error.code === "ENOENT") return;
     throw error;
   }
-  for (const line of contents.split(/\r?\n/)) {
-    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || match[1].startsWith("#")) continue;
+  for (const line of contents.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!match) continue;
+
     let value = match[2];
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
+    if (value.startsWith('"') || value.startsWith("'")) {
+      const quote = value[0];
+      const closingQuote = value.indexOf(quote, 1);
+      if (closingQuote < 0 || value.slice(closingQuote + 1).trim().replace(/^#.*$/, "") !== "") {
+        throw new Error(`Invalid value for ${match[1]} in ${url.pathname}.`);
+      }
+      value = value.slice(1, closingQuote);
+      if (quote === '"') {
+        value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r").replace(/\\"/g, '"');
+      }
+    } else {
+      value = value.replace(/\s+#.*$/, "").trim();
     }
+
     targetEnv[match[1]] ??= value;
   }
 }
@@ -192,8 +201,9 @@ export async function refreshMarketData({
     throw new Error("The refresh timestamp is invalid.");
   }
   const marketOpen = isForexMarketOpen(checkedAt);
+  const isManualRefresh = schedule.startsWith("manual-");
   const shouldIngest =
-    selectedTimeframes.length > 0 && (marketOpen || forceRefresh);
+    selectedTimeframes.length > 0 && (marketOpen || forceRefresh || isManualRefresh);
 
   console.log(
     `Market refresh schedule: ${schedule || "manual maintenance"}. ` +
@@ -261,7 +271,10 @@ export async function refreshMarketData({
           if (!Number.isFinite(latestTime)) {
             throw new Error("Latest stored candle timestamp is invalid.");
           }
-          const ageHours = (Date.now() - latestTime) / 3_600_000;
+          if (latestTime > checkedAt.getTime()) {
+            throw new Error("Latest stored candle timestamp is in the future.");
+          }
+          const ageHours = (checkedAt.getTime() - latestTime) / 3_600_000;
           if (marketOpen && ageHours > timeframeMaxAgeHours) {
             throw new Error(
               `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
@@ -287,7 +300,7 @@ export async function refreshMarketData({
   // in an optional chart timeframe should not skip the hourly paper-trade sync.
   let autoSyncError = null;
   const shouldSyncForwardTest = schedule === "7 * * * *";
-  if (shouldSyncForwardTest && (marketOpen || forceRefresh)) {
+  if (shouldSyncForwardTest) {
     try {
       const autoResponse = await fetch(`${apiBaseUrl}/api/paper-trades/auto`, {
         method: "POST",
@@ -317,8 +330,6 @@ export async function refreshMarketData({
       autoSyncError = error instanceof Error ? error.message : String(error);
       console.error(autoSyncError);
     }
-  } else if (shouldSyncForwardTest) {
-    console.log("Forex market is closed; skipping forward-test sync.");
   }
 
   if (failures.length > 0 || autoSyncError) {

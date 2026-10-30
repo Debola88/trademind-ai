@@ -1,16 +1,16 @@
+
 name: Refresh market data
 
 on:
   schedule:
-    # Check for new 15-minute candles every 10 minutes:
-    # 24 Tiingo requests per hour across all four symbols.
     - cron: "3,13,23,33,43,53 * * * *"
-    # Refresh the strategy's hourly entry timeframe.
+
     - cron: "7 * * * *"
-    # Keep 4-hour chart and fallback-strategy data current.
+
     - cron: "12 */4 * * *"
-    # Refresh daily trend candles.
+
     - cron: "27 0 * * *"
+
   workflow_dispatch:
     inputs:
       timeframe:
@@ -35,29 +35,42 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
     env:
       MARKET_DATA_API_URL: ${{ vars.MARKET_DATA_API_URL }}
       MARKET_DATA_INGEST_SECRET: ${{ secrets.MARKET_DATA_INGEST_SECRET }}
       MARKET_DATA_SCHEDULE: ${{ github.event.schedule || format('manual-{0}', inputs.timeframe) }}
+      MARKET_DATA_TIMEFRAME: ${{ inputs.timeframe || '' }}
       MARKET_DATA_FORCE_REFRESH: "false"
       TIINGO_HOURLY_API_CALL_BUDGET: "50"
       MARKET_DATA_DAILY_API_CALL_BUDGET: "800"
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 20
+
       - name: Validate cloud endpoint and secret
         shell: bash
         run: |
           if [[ -z "$MARKET_DATA_API_URL" || -z "$MARKET_DATA_INGEST_SECRET" ]]; then
-            echo "Configure the MARKET_DATA_API_URL repository variable and MARKET_DATA_INGEST_SECRET repository secret."
+            echo "::error::Configure MARKET_DATA_API_URL and MARKET_DATA_INGEST_SECRET."
             exit 1
           fi
 
           if [[ "$MARKET_DATA_API_URL" != https://* ]]; then
-            echo "MARKET_DATA_API_URL must be a publicly reachable HTTPS URL."
+            echo "::error::MARKET_DATA_API_URL must use HTTPS."
             exit 1
           fi
-      - name: Refresh scheduled candle timeframe and verify freshness
+
+      - name: Show refresh configuration
+        run: |
+          echo "Schedule: $MARKET_DATA_SCHEDULE"
+          echo "Manual timeframe: ${MARKET_DATA_TIMEFRAME:-scheduled}"
+
+      - name: Refresh candles and verify freshness
         run: node apps/api/scripts/refresh-market-data.mjs

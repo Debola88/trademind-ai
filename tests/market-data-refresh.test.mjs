@@ -73,10 +73,13 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
     await writeFile(
       path.join(tmpDir, ".env"),
       [
-        "EXISTING_VAR=from_env",
+        "\uFEFFexport EXISTING_VAR=from_env",
         "ENV_ONLY_VAR=from_env",
         "SHARED_VAR=from_env",
         'QUOTED_VAR="hello world"',
+        "INLINE_COMMENT=value # ignored",
+        'QUOTED_HASH="value # preserved"',
+        'ESCAPED_VALUE="first\\nsecond"',
         "# COMMENT_VAR=ignored",
       ].join("\n"),
     );
@@ -98,6 +101,9 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
     assert.equal(targetEnv.LOCAL_ONLY_VAR, "from_local"); // .env.local loaded
     assert.equal(targetEnv.ENV_ONLY_VAR, "from_env"); // .env loaded
     assert.equal(targetEnv.QUOTED_VAR, "hello world"); // quotes stripped
+    assert.equal(targetEnv.INLINE_COMMENT, "value");
+    assert.equal(targetEnv.QUOTED_HASH, "value # preserved");
+    assert.equal(targetEnv.ESCAPED_VALUE, "first\nsecond");
     assert.equal(targetEnv.COMMENT_VAR, undefined); // comments ignored
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
@@ -105,10 +111,11 @@ test("loadProjectEnv loads .env.local with precedence over .env and preserves ex
 });
 
 
-test("manual workflow dispatch refreshes the selected timeframe", async () => {
+test("manual dispatch refreshes only the selected timeframe, including outside market hours", async () => {
   const originalFetch = globalThis.fetch;
   const ingestionCalls = [];
   const freshnessChecks = [];
+  const checkedAt = new Date("2026-10-24T16:00:00.000Z");
 
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
@@ -123,7 +130,7 @@ test("manual workflow dispatch refreshes the selected timeframe", async () => {
       freshnessChecks.push(url.searchParams.get("timeframe"));
       return new Response(
         JSON.stringify({
-          latestCandleAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+          latestCandleAt: checkedAt.toISOString(),
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -132,17 +139,102 @@ test("manual workflow dispatch refreshes the selected timeframe", async () => {
   };
 
   try {
-    await refreshMarketData({
-      apiUrl: "https://trademind-test.example",
-      secret: "test-secret",
-      requestDelayMs: 0,
-      symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
-      schedule: "manual-1h",
-      now: new Date("2026-10-22T14:15:00.000Z"),
-    });
-    assert.equal(ingestionCalls.length, 4);
-    assert.ok(ingestionCalls.every((call) => call.timeframe === "1h"));
-    assert.deepEqual(freshnessChecks, Array(4).fill("1h"));
+    for (const timeframe of ["15min", "1h"]) {
+      ingestionCalls.length = 0;
+      freshnessChecks.length = 0;
+      await refreshMarketData({
+        apiUrl: "https://trademind-test.example",
+        secret: "test-secret",
+        requestDelayMs: 0,
+        symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+        schedule: `manual-${timeframe}`,
+        now: checkedAt,
+      });
+      assert.equal(ingestionCalls.length, 4);
+      assert.ok(ingestionCalls.every((call) => call.timeframe === timeframe));
+      assert.deepEqual(freshnessChecks, Array(4).fill(timeframe));
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("refresh fails when the API reports a stale stored candle during market hours", async () => {
+  const originalFetch = globalThis.fetch;
+  const checkedAt = new Date("2026-10-22T14:05:00.000Z");
+  let freshnessChecks = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      return new Response(JSON.stringify({ candlesStored: 10 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/market") {
+      freshnessChecks += 1;
+      return new Response(
+        JSON.stringify({
+          latestCandleAt: new Date(checkedAt.getTime() - 2 * 3_600_000).toISOString(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    throw new Error(`Unexpected refresh request: ${url.toString()}`);
+  };
+
+  try {
+    await assert.rejects(
+      refreshMarketData({
+        apiUrl: "https://trademind-test.example",
+        secret: "test-secret",
+        requestDelayMs: 0,
+        symbols: ["EUR/USD"],
+        schedule: "3,13,23,33,43,53 * * * *",
+        now: checkedAt,
+      }),
+      /Latest stored candle is 2\.0 hours old \(maximum 1\)/,
+    );
+    assert.equal(freshnessChecks, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("refresh rejects an API candle timestamp ahead of the checked clock", async () => {
+  const originalFetch = globalThis.fetch;
+  const checkedAt = new Date("2026-10-22T14:05:00.000Z");
+  globalThis.fetch = async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      return new Response(JSON.stringify({ candlesStored: 10 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/api/market") {
+      return new Response(
+        JSON.stringify({
+          latestCandleAt: new Date(checkedAt.getTime() + 60_000).toISOString(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    throw new Error(`Unexpected refresh request: ${url.toString()}`);
+  };
+
+  try {
+    await assert.rejects(
+      refreshMarketData({
+        apiUrl: "https://trademind-test.example",
+        secret: "test-secret",
+        requestDelayMs: 0,
+        symbols: ["EUR/USD"],
+        schedule: "manual-1h",
+        now: checkedAt,
+      }),
+      /Latest stored candle timestamp is in the future/,
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -178,8 +270,9 @@ test("refresh rejects a schedule that exceeds the configured hourly request budg
   );
 });
 
-test("hourly refresh uses four calls for four pairs and synchronizes the forward test", async () => {
+test("hourly refresh syncs forward testing even when the forex market is closed", async () => {
   const originalFetch = globalThis.fetch;
+  const checkedAt = new Date("2026-10-24T16:00:00.000Z");
   const ingestionCalls = [];
   const requestedMarketTimeframes = [];
   let autoSyncCalled = false;
@@ -230,14 +323,11 @@ test("hourly refresh uses four calls for four pairs and synchronizes the forward
       requestDelayMs: 0,
       symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
       schedule: "7 * * * *",
-      now: new Date("2026-10-22T14:05:00.000Z"),
+      now: checkedAt,
     });
 
-    assert.equal(ingestionCalls.length, 4);
-    assert.ok(ingestionCalls.every((call) => call.timeframe === "1h"));
-    assert.equal(requestedMarketTimeframes.length, 4);
-    assert.ok(requestedMarketTimeframes.every((timeframe) => timeframe === "1h"));
-    assert.ok(ingestionCalls.every((call) => call.mode === "refresh" && call.count === 10));
+    assert.equal(ingestionCalls.length, 0);
+    assert.equal(requestedMarketTimeframes.length, 0);
     assert.equal(autoSyncCalled, true);
   } finally {
     globalThis.fetch = originalFetch;
@@ -246,6 +336,7 @@ test("hourly refresh uses four calls for four pairs and synchronizes the forward
 
 test("daily refresh uses one provider call per pair", async () => {
   const originalFetch = globalThis.fetch;
+  const checkedAt = new Date("2026-10-22T00:30:00.000Z");
   const ingestionCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
@@ -258,7 +349,7 @@ test("daily refresh uses one provider call per pair", async () => {
     }
     if (url.pathname === "/api/market") {
       return new Response(JSON.stringify({
-        latestCandleAt: new Date(Date.now() - 12 * 3_600_000).toISOString(),
+        latestCandleAt: new Date(checkedAt.getTime() - 12 * 3_600_000).toISOString(),
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
     throw new Error(`Unexpected test request: ${url.toString()}`);
@@ -271,7 +362,7 @@ test("daily refresh uses one provider call per pair", async () => {
       requestDelayMs: 0,
       symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
       schedule: "27 0 * * *",
-      now: new Date("2026-10-22T00:30:00.000Z"),
+      now: checkedAt,
     });
     assert.equal(ingestionCalls.length, 4);
     assert.ok(ingestionCalls.every((call) => call.timeframe === "1day"));
@@ -282,6 +373,7 @@ test("daily refresh uses one provider call per pair", async () => {
 
 test("15-minute and 4-hour schedules refresh every pair without invoking forward-test sync", async () => {
   const originalFetch = globalThis.fetch;
+  const checkedAt = new Date("2026-10-22T14:05:00.000Z");
   const ingestionCalls = [];
   const freshnessChecks = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -298,7 +390,7 @@ test("15-minute and 4-hour schedules refresh every pair without invoking forward
       freshnessChecks.push(timeframe);
       const ageHours = timeframe === "15min" ? 0.25 : 4;
       return new Response(JSON.stringify({
-        latestCandleAt: new Date(Date.now() - ageHours * 3_600_000).toISOString(),
+        latestCandleAt: new Date(checkedAt.getTime() - ageHours * 3_600_000).toISOString(),
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
     throw new Error(`Unexpected test request: ${url.toString()}`);
@@ -317,7 +409,7 @@ test("15-minute and 4-hour schedules refresh every pair without invoking forward
         requestDelayMs: 0,
         symbols: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
         schedule,
-        now: new Date("2026-10-22T14:05:00.000Z"),
+        now: checkedAt,
       });
       assert.equal(ingestionCalls.length, 4);
       assert.ok(ingestionCalls.every((call) => call.timeframe === timeframe));

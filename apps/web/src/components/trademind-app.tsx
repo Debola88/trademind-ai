@@ -1683,13 +1683,15 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               </Button>
             </div>
           )}
-          {persistenceError && (
+          {persistenceError &&
+            ["overview", "strategy-builder", "backtesting"].includes(page) && (
             <div role="alert" className="notice-box">
               <AlertTriangle size={17} />
               <p>{persistenceError}</p>
             </div>
           )}
-          {paperTradesError && (
+          {paperTradesError &&
+            ["overview", "paper-trading", "trade-history"].includes(page) && (
             <div role="alert" className="notice-box">
               <AlertTriangle size={17} />
               <p>{paperTradesError}</p>
