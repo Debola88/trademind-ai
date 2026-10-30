@@ -11,6 +11,8 @@ export type PageId =
 import type { AiSignalAnalysis } from "./ai-signal-analysis";
 
 export type Signal = {
+  signalKey: string;
+  signalTime: string;
   strategyName: "Trend Pullback" | "Trend Trading";
   stochasticK?: number;
   stochasticD?: number;

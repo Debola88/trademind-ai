@@ -304,7 +304,7 @@ export async function refreshMarketData({
         );
       }
       console.log(
-        `Forward test sync: ${autoResult.settledTrades ?? 0} trade(s) settled, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
+        `Forward test sync: ${autoResult.settledTrades ?? 0} paper trade(s) settled, ${autoResult.resolvedSignals ?? 0} signal outcome(s) resolved, ${autoResult.newTrades ?? 0} new trade(s) opened (${autoResult.openTradesCount ?? 0} currently open, ${autoResult.totalForwardTrades ?? 0} total forward trades recorded).`,
       );
       const notTraded = (autoResult.details ?? []).filter(
         (detail) =>

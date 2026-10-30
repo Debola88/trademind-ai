@@ -157,7 +157,6 @@ export function runTrendPullbackBacktest({
   slippagePips,
   commissionPerLotPerSideUsd,
   maxStopAtrByTimeframe = defaultMaxStopAtrByTimeframe,
-  allowTwoRTargetFallback = false,
 }: {
   symbol: string;
   dailyCandles: Candle[];
@@ -170,7 +169,6 @@ export function runTrendPullbackBacktest({
   slippagePips: number;
   commissionPerLotPerSideUsd: number;
   maxStopAtrByTimeframe?: { H1: number; H4: number } | null;
-  allowTwoRTargetFallback?: boolean;
 }): TrendBacktestSummary {
   if (
     !Number.isFinite(requestedDays) ||
@@ -202,7 +200,7 @@ export function runTrendPullbackBacktest({
     ? 60 * 60 * 1000
     : 4 * 60 * 60 * 1000;
   const latestEntryCandle = entryCandles.at(-1);
-  if (!latestEntryCandle || daily.length < 200 || entryCandles.length < 21) {
+  if (!latestEntryCandle || daily.length < 200 || entryCandles.length < 60) {
     return emptySummary(
       symbol,
       entryTimeframe,
@@ -270,8 +268,8 @@ export function runTrendPullbackBacktest({
               symbol,
               dailyCandles: availableDaily,
               ...(entryTimeframe === "H1"
-                ? { h1Candles: entryCandles.slice(Math.max(0, index - 49), index + 1) }
-                : { h4Candles: entryCandles.slice(Math.max(0, index - 49), index + 1) }),
+                ? { h1Candles: entryCandles.slice(Math.max(0, index - 59), index + 1) }
+                : { h4Candles: entryCandles.slice(Math.max(0, index - 59), index + 1) }),
               generatedAt: new Date(candleCloseTime).toISOString(),
               maxStopAtrByTimeframe,
             })
@@ -336,8 +334,8 @@ export function runTrendPullbackBacktest({
               symbol,
               dailyCandles: availableDaily,
               ...(entryTimeframe === "H1"
-                ? { h1Candles: entryCandles.slice(Math.max(0, signalIndex - 49), signalIndex + 1) }
-                : { h4Candles: entryCandles.slice(Math.max(0, signalIndex - 49), signalIndex + 1) }),
+                ? { h1Candles: entryCandles.slice(Math.max(0, signalIndex - 59), signalIndex + 1) }
+                : { h4Candles: entryCandles.slice(Math.max(0, signalIndex - 59), signalIndex + 1) }),
               generatedAt: new Date(signalCloseTime).toISOString(),
               maxStopAtrByTimeframe,
             })
@@ -345,11 +343,10 @@ export function runTrendPullbackBacktest({
               symbol,
               dailyCandles: availableDaily,
               ...(entryTimeframe === "H1"
-                ? { h1Candles: entryCandles.slice(Math.max(0, signalIndex - 19), signalIndex + 1) }
-                : { h4Candles: entryCandles.slice(Math.max(0, signalIndex - 19), signalIndex + 1) }),
-              generatedAt: new Date(signalCloseTime).toISOString(),
-              maxStopAtrByTimeframe,
-              allowTwoRTargetFallback,
+                ? { h1Candles: entryCandles.slice(Math.max(0, signalIndex - 59), signalIndex + 1) }
+                : { h4Candles: entryCandles.slice(Math.max(0, signalIndex - 59), signalIndex + 1) }),
+                generatedAt: new Date(signalCloseTime).toISOString(),
+                maxStopAtrByTimeframe,
             });
 
       if (
@@ -360,7 +357,7 @@ export function runTrendPullbackBacktest({
         const isLong = signal.direction === "BUY";
         const entry = candle.open;
         const signalCandles = entryCandles.slice(
-          Math.max(0, signalIndex - 19),
+          Math.max(0, signalIndex - 59),
           signalIndex + 1,
         );
         const atrValue = strategy === "trend-trading"

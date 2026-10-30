@@ -1,10 +1,22 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Activity, BrainCircuit, ChevronRight, Clock3, Database, Filter, LoaderCircle, Search, ShieldCheck, TrendingDown } from "lucide-react";
 import { MetricCard, PanelTitle, cx } from "./shared";
 import type { Signal } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+type SignalEvidence = {
+  type: "RULE" | "AI" | "AI_BASELINE";
+  group: string;
+  trades: number;
+  targetHits: number;
+  targetRatePct: number | null;
+  intervalLowerPct: number | null;
+  intervalUpperPct: number | null;
+  averageR: number | null;
+};
 
 export function SignalsPage({
   signals,
@@ -31,6 +43,42 @@ export function SignalsPage({
   loading: boolean;
   error: string | null;
 }) {
+  const [evidence, setEvidence] = useState<SignalEvidence[]>([]);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/signals/evidence", { cache: "no-store" })
+      .then(async (response) => {
+        const payload: unknown = await response.json();
+        if (!response.ok || !payload || typeof payload !== "object" || !("groups" in payload) || !Array.isArray(payload.groups)) {
+          throw new Error(
+            payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+              ? payload.error
+              : "Measured forward outcomes are unavailable.",
+          );
+        }
+        if (active) setEvidence(payload.groups as SignalEvidence[]);
+      })
+      .catch((cause) => {
+        if (active) {
+          setEvidenceError(
+            cause instanceof Error ? cause.message : "Measured forward outcomes are unavailable.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allSignals = evidence.find(
+    (item) => item.type === "RULE" && item.group === "All signals",
+  );
+  const allAiReviewed = evidence.find(
+    (item) => item.type === "AI" && item.group === "All AI-reviewed",
+  );
+
   const formatWat = (timestamp: string | null | undefined) => {
     if (!timestamp || !Number.isFinite(Date.parse(timestamp))) return "Unavailable";
     return `${new Intl.DateTimeFormat("en-NG", {
@@ -102,6 +150,79 @@ export function SignalsPage({
       </div>
       <section className="panel">
         <PanelTitle
+          title="Measured forward evidence"
+          subtitle="Resolved signal-log outcomes, with 95% Wilson ranges and average R after modeled trading costs. These are historical observations, not predictions."
+        />
+        {evidenceError ? (
+          <p role="alert" className="micro-disclaimer red">{evidenceError}</p>
+        ) : (
+          <>
+            <div className="signal-card-facts">
+              <span>
+                All rule signals: {allSignals?.trades ?? 0} resolved trades
+                {allSignals?.targetRatePct == null
+                  ? ""
+                  : `, ${allSignals.targetRatePct}% reached target`}
+                {allSignals?.intervalLowerPct == null || allSignals.intervalUpperPct == null
+                  ? ""
+                  : ` (range ${allSignals.intervalLowerPct}–${allSignals.intervalUpperPct}%)`}
+                {allSignals?.averageR == null
+                  ? ""
+                  : `; average ${allSignals.averageR.toFixed(2)}R after costs`}
+                .
+              </span>
+              <strong>
+                {allSignals && allSignals.trades >= 100 && (allSignals.averageR ?? 0) > 0
+                  ? "100-trade sample and positive average R reached; still not a guarantee."
+                  : "Evidence threshold not met: require 100+ resolved forward trades and positive average R after costs."}
+              </strong>
+            </div>
+            <div className="signal-card-facts">
+              {evidence.filter((item) => item.type === "RULE" && item.group !== "All signals").length === 0 ? (
+                <span>No resolved forward trades yet; measured win rates will appear after signals hit a target, hit a stop, or expire.</span>
+              ) : evidence.filter((item) => item.type === "RULE" && item.group !== "All signals").map((item) => (
+                <span key={`rule-${item.group}`}>
+                  Grade {item.group}: {item.trades} trades{item.targetRatePct == null ? "" : `, ${item.targetRatePct}% reached target`}
+                  {item.intervalLowerPct != null && item.intervalUpperPct != null
+                    ? ` (range ${item.intervalLowerPct}–${item.intervalUpperPct}%)`
+                    : ""}
+                  {item.averageR == null ? "" : `; average ${item.averageR.toFixed(2)}R after costs`}
+                </span>
+              ))}
+            </div>
+            <div className="signal-card-facts mt-3">
+              <span className="font-semibold">AI verdicts (explanation-only; compare with same-cohort rule grades)</span>
+              <span>
+                AI-reviewed baseline: {allAiReviewed?.trades ?? 0} trades
+                {allAiReviewed?.targetRatePct == null ? "" : `, ${allAiReviewed.targetRatePct}% reached target`}
+                {allAiReviewed?.averageR == null ? "" : `; average ${allAiReviewed.averageR.toFixed(2)}R after costs`}.
+              </span>
+              {evidence.filter((item) => item.type === "AI_BASELINE").map((item) => (
+                <span key={`ai-baseline-${item.group}`}>
+                  AI-reviewed rule grade {item.group}: {item.trades} trades{item.targetRatePct == null ? "" : `, ${item.targetRatePct}% reached target`}
+                  {item.intervalLowerPct == null || item.intervalUpperPct == null
+                    ? ""
+                    : ` (range ${item.intervalLowerPct}–${item.intervalUpperPct}%)`}
+                  {item.averageR == null ? "" : `; average ${item.averageR.toFixed(2)}R after costs`}
+                </span>
+              ))}
+              {evidence.filter((item) => item.type === "AI" && item.group !== "All AI-reviewed").length === 0 ? (
+                <span>No resolved AI-reviewed signals yet.</span>
+              ) : evidence.filter((item) => item.type === "AI" && item.group !== "All AI-reviewed").map((item) => (
+                <span key={`ai-${item.group}`}>
+                  {item.group}: {item.trades} reviewed trades{item.targetRatePct == null ? "" : `, ${item.targetRatePct}% reached target`}
+                  {item.intervalLowerPct != null && item.intervalUpperPct != null
+                    ? ` (range ${item.intervalLowerPct}–${item.intervalUpperPct}%)`
+                    : ""}
+                  {item.averageR == null ? "" : `; average ${item.averageR.toFixed(2)}R after costs`}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+      <section className="panel">
+        <PanelTitle
           title="Signal candidates"
           subtitle="Directional setups, entry freshness, and measured rule evidence. Rule scores are checklist totals, not win probabilities."
         />
@@ -154,7 +275,7 @@ export function SignalsPage({
                   {s.direction === "WAIT" ? "WAIT" : `${s.direction} SETUP`}
                 </span>
                 <span className={`confidence-badge ${s.ruleGrade.toLowerCase()}`}>
-                  {s.ruleGrade} · {s.ruleScore}/100
+                  Grade {s.ruleGrade}
                 </span>
               </div>
               <div className="signal-card-pair">
@@ -201,15 +322,6 @@ export function SignalsPage({
                 <div><span>Entry</span><strong>{s.entryConfirmation}</strong></div>
                 <div><span>Risk</span><strong>{s.riskValidation}</strong></div>
               </div>
-              <div className="signal-prob-row">
-                <div>
-                  <strong>{s.ruleScore}/100</strong>
-                  <small>Rule score · not probability</small>
-                </div>
-                <div className="mini-progress">
-                  <span style={{ width: `${s.ruleScore}%` }} />
-                </div>
-              </div>
               {s.aiAnalysis && (
                 <div className="ai-explanation my-3">
                   <div className="ai-explanation-title">
@@ -217,14 +329,8 @@ export function SignalsPage({
                   </div>
                   <p>{s.aiAnalysis.summary}</p>
                   <small className="muted tiny">
-                    {s.aiAnalysis.verdict} · {s.aiAnalysis.confidenceScore}/100 qualitative · {s.aiAnalysis.suggestedAction}
+                    {s.aiAnalysis.verdict} · explanation only; it does not set direction or trade levels
                   </small>
-                  <div className="signal-stage-grid mt-3">
-                    <div><span>Entry timing</span><strong>{s.aiAnalysis.entryTiming ?? "—"}</strong></div>
-                    <div><span>Suggested entry</span><strong>{s.aiAnalysis.suggestedEntry == null ? "—" : s.aiAnalysis.suggestedEntry.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</strong></div>
-                    <div><span>Suggested stop</span><strong>{s.aiAnalysis.suggestedStopLoss == null ? "—" : s.aiAnalysis.suggestedStopLoss.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</strong></div>
-                    <div><span>Suggested target</span><strong>{s.aiAnalysis.suggestedTakeProfit == null ? "—" : s.aiAnalysis.suggestedTakeProfit.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</strong></div>
-                  </div>
                   {s.aiAnalysis.reasons.map((reason) => (
                     <small className="muted tiny block mt-2" key={reason}>{reason}</small>
                   ))}
@@ -289,7 +395,7 @@ export function SignalsPage({
           <div className="empty-state">
             <Search size={24} />
             <strong>No stored candles available</strong>
-            <span>Load at least 51 hourly candles per pair to calculate rule evidence.</span>
+            <span>Load at least 60 completed entry-timeframe candles per pair before evaluating the EMA20 pullback.</span>
           </div>
         )}
       </section>

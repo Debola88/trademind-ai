@@ -57,17 +57,19 @@ Copy `.env.example` to `.env` for local use and configure a PostgreSQL database.
 docker compose up -d postgres
 ```
 
-For an existing database/volume, apply migrations explicitly. To apply the authentication migration to the local Compose database:
+For an existing database/volume, apply migrations explicitly. Apply each unapplied migration in order. For example, to apply the signal outcome log to the local Compose database:
 
 ```bash
-docker compose exec -T postgres psql -U trademind -d trademind -f /docker-entrypoint-initdb.d/003_authentication.sql
+docker compose exec -T postgres psql -U trademind -d trademind -f /docker-entrypoint-initdb.d/004_signal_log.sql
 ```
 
 Login is invite-only; there is no public registration or password-reset flow. After applying migrations, create or reset an account using `npm run auth:create-user` in an interactive terminal. The script prompts for the email and accepts the password without echoing it; it reads `DATABASE_URL` from the root environment files.
 
 ## Market data
 
-Tiingo is used only by the protected ingestion endpoint. Chart, signal, backtest, and paper-trade reads use candles already stored in PostgreSQL. Existing Twelve Data candles remain until replaced by a Tiingo candle for the same pair, timeframe, and timestamp, so historical ranges may contain data from both sources.
+Tiingo is used by the protected ingestion endpoint and all chart, signal, backtest, and paper-trade reads are now restricted to Tiingo candles. Existing Twelve Data rows remain in PostgreSQL but are excluded from strategy and outcome calculations; backfill all history from Tiingo before relying on long historical tests.
+
+Directional signals with valid stops and targets are logged with their setup, rule score/grade, and any requested AI verdict. The hourly forward-test sync resolves each signal from subsequent stored Tiingo candles as target hit, stop hit, or expired and records net R after modeled forward-test costs. The Signals page reports target-hit rates with 95% Wilson ranges and average net R. AI verdict groups are descriptive comparisons only; AI does not set directions or prices. Do not treat the strategy as validated until at least 100 forward signals resolve and average net R is positive.
 
 The backfill command refreshes historical candles sequentially:
 

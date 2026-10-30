@@ -41,9 +41,12 @@ export type AiSignalAnalysis = {
 };
 
 export type AiSignalRequest = {
+  signalKey: string;
+  signalTime: string;
   strategyName: "Trend Pullback" | "Trend Trading";
   pair: "EUR/USD" | "GBP/USD" | "USD/JPY" | "AUD/USD";
   entryTimeframe: "H1" | "H4";
+  ruleGrade: "A" | "B" | "C" | "D";
   dailyCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
   entryCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;
   monitoringCandles: Array<{ time: string; open: number; high: number; low: number; close: number }>;

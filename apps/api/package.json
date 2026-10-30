@@ -7,7 +7,8 @@
     "./lib/auth": "./src/lib/auth.ts",
     "./lib/auth-password.mjs": "./src/lib/auth-password.mjs",
     "./lib/market-data-store": "./src/lib/market-data-store.ts",
-    "./lib/paper-trade-store": "./src/lib/paper-trade-store.ts"
+    "./lib/paper-trade-store": "./src/lib/paper-trade-store.ts",
+    "./lib/signal-log-store": "./src/lib/signal-log-store.ts"
   },
   "scripts": {
     "auth:create-user": "node scripts/create-auth-user.mjs",

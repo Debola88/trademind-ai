@@ -16,7 +16,7 @@ export function calculateTechnicalIndicators(candles: MarketCandle[]) {
 
   if (
     !Array.isArray(candles) ||
-    candles.length < 50 ||
+    candles.length < 60 ||
     candles.some(
       (candle) =>
         !Number.isFinite(candle.open) ||
@@ -29,7 +29,7 @@ export function calculateTechnicalIndicators(candles: MarketCandle[]) {
     )
   ) {
     throw new Error(
-      "At least 50 valid OHLC candles are required to calculate technical indicators.",
+      "At least 60 valid OHLC candles are required to calculate technical indicators.",
     );
   }
 

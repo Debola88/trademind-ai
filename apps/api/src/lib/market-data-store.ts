@@ -180,6 +180,7 @@ export async function getCandles(options: {
        ON sync.symbol = candle.symbol AND sync.timeframe = candle.timeframe
      WHERE candle.symbol = $1
        AND candle.timeframe = $2
+       AND candle.source = 'Tiingo'
        AND ($3::integer IS NULL OR candle.candle_time >= now() - ($3::integer * interval '1 day'))
      ORDER BY candle.candle_time DESC
      LIMIT $4`,

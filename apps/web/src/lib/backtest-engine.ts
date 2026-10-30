@@ -846,11 +846,11 @@ export function runLondonMomentumPullback(
 
   if (
     candles.length < 200 ||
-    testStartIndex < 50 ||
+    testStartIndex < 60 ||
     outOfSampleCandleCount < 60
   ) {
     throw new Error(
-      `Need at least 200 total hourly candles, including 50 prior candles and 60 completed candles in the ${requestedDays}-day out-of-sample window; received ${candles.length} total, ${Math.max(0, testStartIndex)} prior, and ${Math.max(0, outOfSampleCandleCount)} out-of-sample candles.`,
+      `Need at least 200 total hourly candles, including 60 prior candles and 60 completed candles in the ${requestedDays}-day out-of-sample window; received ${candles.length} total, ${Math.max(0, testStartIndex)} prior, and ${Math.max(0, outOfSampleCandleCount)} out-of-sample candles.`,
     );
   }
 

@@ -596,7 +596,6 @@ export function Backtesting({
           const baselineSummary = runTrendPullbackBacktest({
             ...backtestOptions,
             maxStopAtrByTimeframe: null,
-            allowTwoRTargetFallback: strategy === "trend-pullback",
           });
           const strategyName =
             strategy === "trend-trading" ? "Trend Trading" : "Trend Pullback";

@@ -2,6 +2,10 @@ import type { PoolClient } from "pg";
 import { getPool } from "./market-data-store";
 import { calculatePaperTradePnl } from "@trademind/shared/paper-trade-math";
 import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
+import {
+  recordSignalLog,
+  resolvePendingSignalLogs,
+} from "./signal-log-store";
 
 export const FORWARD_TEST_SESSION_ID = "00000000-0000-0000-0000-000000000001";
 
@@ -74,6 +78,7 @@ async function progressOpenTrades(
       `SELECT candle_time, open::text, high::text, low::text, close::text
        FROM market_candles
        WHERE symbol = $1 AND timeframe = '1h'
+         AND source = 'Tiingo'
          AND candle_time > COALESCE($2::timestamptz, $3::timestamptz)
          AND candle_time + interval '1 hour' <= now()
        ORDER BY candle_time ASC`,
@@ -198,11 +203,11 @@ export async function createPaperTrade(
        target_price, current_price, last_candle_time, journal)
      SELECT $1, $2, $3, $4, $5, $6, $7, $5,
             (SELECT MAX(candle_time) FROM market_candles
-             WHERE symbol = $2 AND timeframe = '1h'),
+             WHERE symbol = $2 AND timeframe = '1h' AND source = 'Tiingo'),
             $8
      WHERE EXISTS (
        SELECT 1 FROM market_candles
-       WHERE symbol = $2 AND timeframe = '1h'
+       WHERE symbol = $2 AND timeframe = '1h' AND source = 'Tiingo'
      )
      RETURNING id`,
     [
@@ -358,8 +363,48 @@ export function forwardTestCostPips(
 }
 
 const FORWARD_TEST_MIN_DAILY_CANDLES = 200;
-const FORWARD_TEST_MIN_ENTRY_CANDLES = 20;
+const FORWARD_TEST_MIN_ENTRY_CANDLES = 60;
 const FORWARD_TEST_CANDLE_WINDOW = 500;
+
+function calculateWilderRsi(candles: Array<{ close: number }>) {
+  const period = 14;
+  const changes = candles
+    .slice(1)
+    .map((candle, index) => candle.close - candles[index].close);
+  let averageGain =
+    changes.slice(0, period).reduce((sum, change) => sum + Math.max(change, 0), 0) /
+    period;
+  let averageLoss =
+    changes.slice(0, period).reduce((sum, change) => sum + Math.max(-change, 0), 0) /
+    period;
+
+  for (let index = period; index < changes.length; index += 1) {
+    averageGain =
+      (averageGain * (period - 1) + Math.max(changes[index], 0)) / period;
+    averageLoss =
+      (averageLoss * (period - 1) + Math.max(-changes[index], 0)) / period;
+  }
+  if (averageGain === 0 && averageLoss === 0) return 50;
+  if (averageLoss === 0) return 100;
+  if (averageGain === 0) return 0;
+  return 100 - 100 / (1 + averageGain / averageLoss);
+}
+
+function scoreForwardSetup(
+  direction: "BUY" | "SELL",
+  candles: Array<{ close: number }>,
+) {
+  const rsi14 = calculateWilderRsi(candles);
+  const momentumSupportsDirection =
+    (direction === "BUY" && rsi14 >= 50 && rsi14 <= 70) ||
+    (direction === "SELL" && rsi14 >= 30 && rsi14 <= 50);
+  const score = 95 + (momentumSupportsDirection ? 5 : 0);
+  return {
+    score,
+    grade: score >= 85 ? "A" as const : score >= 70 ? "B" as const : "C" as const,
+    rsi14,
+  };
+}
 
 export async function syncForwardTestTrades(options?: {
   accountBalanceUsd?: number;
@@ -378,6 +423,10 @@ export async function syncForwardTestTrades(options?: {
 
     // 1. Progress and settle all open paper trades across all sessions
     const settledCount = await progressOpenTrades(client);
+    const resolvedSignalCount = await resolvePendingSignalLogs(client, {
+      now: new Date(),
+      costPips: (symbol, entry) => forwardTestCostPips(symbol, entry, config),
+    });
 
     // 2. Scan pairs for active setups on completed D1 and entry candles
     const pairs = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"] as const;
@@ -396,20 +445,8 @@ export async function syncForwardTestTrades(options?: {
     }> = [];
 
     for (const symbol of pairs) {
-      // Check if an open trade already exists for this pair in forward test
-      const openCheck = await client.query(
-        `SELECT id FROM paper_trades
-         WHERE session_id = $1 AND symbol = $2 AND status = 'OPEN'`,
-        [FORWARD_TEST_SESSION_ID, symbol],
-      );
-
-      if ((openCheck.rowCount ?? 0) > 0) {
-        details.push({ symbol, action: "SKIPPED_ALREADY_OPEN" });
-        continue;
-      }
-
       async function loadCompletedCandles(
-        timeframe: "1d" | "4h" | "1h",
+        timeframe: "1day" | "4h" | "1h",
         duration: string,
       ) {
         const result = await client.query<{
@@ -422,6 +459,7 @@ export async function syncForwardTestTrades(options?: {
           `SELECT candle_time, open::text, high::text, low::text, close::text
            FROM market_candles
            WHERE symbol = $1 AND timeframe = $2
+             AND source = 'Tiingo'
              AND candle_time + $3::interval <= now()
            ORDER BY candle_time DESC
            LIMIT ${FORWARD_TEST_CANDLE_WINDOW}`,
@@ -437,7 +475,7 @@ export async function syncForwardTestTrades(options?: {
       }
 
       const [dailyCandles, h4Candles, h1Candles] = await Promise.all([
-        loadCompletedCandles("1d", "1 day"),
+        loadCompletedCandles("1day", "1 day"),
         loadCompletedCandles("4h", "4 hours"),
         loadCompletedCandles("1h", "1 hour"),
       ]);
@@ -476,6 +514,20 @@ export async function syncForwardTestTrades(options?: {
       const lastCandle = entryCandles.at(-1);
       if (!lastCandle) {
         details.push({ symbol, action: "INSUFFICIENT_DATA" });
+        continue;
+      }
+
+      const signalTimeframe: "H1" | "H4" =
+        trendSignal.entryTimeframe === "H4" ? "H4" : "H1";
+      const signalKey =
+        `${symbol}|${signalTimeframe}|${Date.parse(lastCandle.time)}`;
+      const openCheck = await client.query(
+        `SELECT id FROM paper_trades
+         WHERE session_id = $1 AND symbol = $2 AND status = 'OPEN'`,
+        [FORWARD_TEST_SESSION_ID, symbol],
+      );
+      if ((openCheck.rowCount ?? 0) > 0) {
+        details.push({ symbol, action: "SKIPPED_ALREADY_OPEN" });
         continue;
       }
 
@@ -534,6 +586,38 @@ export async function syncForwardTestTrades(options?: {
         details.push({ symbol, action: "NO_SIGNAL" });
         continue;
       }
+      const signalEntry = (trendSignal.entryMin + trendSignal.entryMax) / 2;
+      const setupScore = scoreForwardSetup(trendSignal.direction, entryCandles);
+      await recordSignalLog(
+        {
+          signalKey,
+          symbol,
+          direction: trendSignal.direction,
+          strategyName: "Trend Pullback",
+          entryTimeframe: signalTimeframe,
+          signalTime: lastCandle.time,
+          expiresAt: new Date(
+            Date.parse(lastCandle.time) + entryDurationMs + 12 * 60 * 60 * 1000,
+          ).toISOString(),
+          entry: signalEntry,
+          stop,
+          target,
+          ruleScore: setupScore.score,
+          ruleGrade: setupScore.grade,
+          setup: {
+            trend: trendSignal.trendDirection,
+            pullbackConfirmed: trendSignal.pullbackConfirmed,
+            entryConfirmation: "Confirmed",
+            riskValidation: "Passed",
+            rsi14: setupScore.rsi14,
+            targetBasis: trendSignal.targetBasis ?? null,
+            riskReward: trendSignal.riskReward,
+            reason: trendSignal.reason,
+            source: "hourly-forward-test",
+          },
+        },
+        client,
+      );
       const pipValueUsdPerLot = symbol.endsWith("JPY")
         ? (100_000 * pip) / marketPrice
         : 100_000 * pip;
@@ -588,6 +672,7 @@ export async function syncForwardTestTrades(options?: {
 
     return {
       settledTrades: settledCount,
+      resolvedSignals: resolvedSignalCount,
       newTrades: newTradesCount,
       openTradesCount: Number(openCountRes.rows[0]?.count ?? 0),
       totalForwardTrades: Number(totalCountRes.rows[0]?.count ?? 0),

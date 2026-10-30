@@ -200,7 +200,7 @@ export function Dashboard({
                 )}
               </div>
             </div>
-            <div className="probability-ring"><div><strong>{marketSignal?.ruleScore ?? "—"}</strong><small>rule score</small></div></div>
+            <div className="probability-ring"><div><strong>{marketSignal?.ruleGrade ?? "—"}</strong><small>setup grade</small></div></div>
           </div>
           <div className="signal-stage-grid">
             <div>
@@ -256,8 +256,8 @@ export function Dashboard({
               <strong>{marketSignal?.atr14.toFixed(5) ?? "—"} ATR</strong>
             </div>
             <div>
-              <span>Rule score</span>
-              <strong>{marketSignal ? `${marketSignal.ruleGrade} · ${marketSignal.ruleScore}/100` : "—"}</strong>
+              <span>Measured evidence</span>
+              <strong>See forward outcomes</strong>
             </div>
             <div>
               <span>Final decision</span>

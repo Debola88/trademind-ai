@@ -10,6 +10,7 @@ import {
   type MarketSymbol,
   type MarketTimeframe,
 } from "@trademind/api/lib/market-data-store";
+import { updateSignalAiVerdict } from "@trademind/api/lib/signal-log-store";
 import {
   assessMarketDataFreshness,
   type MarketTimeframe as FreshnessTimeframe,
@@ -86,14 +87,24 @@ function parseCandles(value: unknown, maximum: number) {
 function parseSignalInput(value: unknown): AiSignalRequest | null {
   if (!value || typeof value !== "object") return null;
   const payload = value as Record<string, unknown>;
+  const signalKey = payload.signalKey;
   const dailyCandles = parseCandles(payload.dailyCandles, 60);
   const entryCandles = parseCandles(payload.entryCandles, 100);
   const monitoringCandles = parseCandles(payload.monitoringCandles, 20);
   const entryStatus = payload.entryStatus;
+  const signalTime = payload.signalTime;
+  const signalTimestamp =
+    typeof signalTime === "string" ? Date.parse(signalTime) : Number.NaN;
   if (
+    typeof signalKey !== "string" ||
+    typeof signalTime !== "string" ||
+    !Number.isFinite(signalTimestamp) ||
     !isOneOf(payload.strategyName, ["Trend Pullback", "Trend Trading"]) ||
     !isOneOf(payload.pair, ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]) ||
     !isOneOf(payload.entryTimeframe, ["H1", "H4"]) ||
+    signalKey !==
+      `${payload.pair}|${payload.entryTimeframe}|${signalTimestamp}` ||
+    !isOneOf(payload.ruleGrade, ["A", "B", "C", "D"]) ||
     !dailyCandles ||
     !entryCandles ||
     !monitoringCandles ||
@@ -157,9 +168,12 @@ function parseSignalInput(value: unknown): AiSignalRequest | null {
   }
 
   return {
+    signalKey,
+    signalTime,
     strategyName: payload.strategyName,
     pair: payload.pair,
     entryTimeframe: payload.entryTimeframe,
+    ruleGrade: payload.ruleGrade,
     dailyCandles,
     entryCandles,
     monitoringCandles,
@@ -423,7 +437,7 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content:
-              "You are an independent, cautious forex technical-analysis reviewer. Inspect the supplied recent completed daily, selected entry-timeframe, and monitoring OHLC candles yourself. Assess price structure and momentum for the selected strategy and timeframe. For Trend Pullback, assess pullback conditions; for Trend Trading, assess continuation momentum including EMA structure, RSI, and stochastic K/D. Provide an advisory entry timing and prices only when a directional setup is valid. Keep suggested entry inside the supplied strategy entry range; put the stop beyond nearby candle structure in the direction that invalidates the setup; put the target in the profitable direction and ensure at least 1.5 reward/risk. Use the supplied strategy levels as a reference and never invent market data. If direction is WAIT, risk validation fails, setup is missed/invalidated/expired/stale, or candles do not support levels, return No trade and null prices. Only say Entry zone currently confirmed when entryStatus is READY and fresh monitoring candles confirm it; otherwise say Wait for entry-zone confirmation. These are review suggestions only, never orders or personalized financial advice. Do not claim access to live prices, news, or data not supplied. The confidenceScore is qualitative, not a probability; ruleScore is a separate checklist score.",
+              "You are an independent, cautious forex technical-analysis explainer. Inspect the supplied recent completed daily, selected entry-timeframe, and monitoring OHLC candles yourself. Explain the price structure and momentum for the selected strategy and timeframe, and provide a verdict with reasons and risk flags. AI is explanation-only: never recommend an action, propose entry/stop/target prices, or change the deterministic strategy direction or levels. Always return suggestedAction Wait, entryTiming No trade, and null suggested prices. Never invent market data or claim access to live prices, news, or data not supplied. These are explanations only, never orders or personalized financial advice. The confidenceScore is qualitative, not a probability; ruleScore is a separate checklist score.",
           },
           {
             role: "user",
@@ -542,6 +556,18 @@ export async function POST(request: NextRequest) {
     analysis.riskFlags = [
       ...new Set([...enforcedRiskFlags, ...analysis.riskFlags]),
     ].slice(0, 8);
+    analysis.suggestedAction = "Wait";
+    analysis.entryTiming = "No trade";
+    analysis.suggestedEntry = null;
+    analysis.suggestedStopLoss = null;
+    analysis.suggestedTakeProfit = null;
+    analysis.riskFlags = [
+      ...analysis.riskFlags.slice(0, 7),
+      "AI is explanation-only; the rule-based strategy owns all directions and levels.",
+    ];
+    if (signal.direction !== "WAIT") {
+      await updateSignalAiVerdict(signal.signalKey, analysis.verdict);
+    }
     return NextResponse.json({
       ...analysis,
       source: "openai" satisfies AiSignalAnalysis["source"],

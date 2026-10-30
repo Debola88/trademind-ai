@@ -347,7 +347,7 @@ test("signal rule score reports independently measured conditions", () => {
 });
 
 test("technical indicators calculate EMA, RSI, and ATR from candles", () => {
-  const candles = Array.from({ length: 60 }, (_, index) => {
+  const candles = Array.from({ length: 61 }, (_, index) => {
     const close = 1 + index * 0.001;
     return {
       time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
@@ -365,7 +365,7 @@ test("technical indicators calculate EMA, RSI, and ATR from candles", () => {
 });
 
 test("unfinished candles are excluded before signal indicators are calculated", () => {
-  const candles = Array.from({ length: 60 }, (_, index) => {
+  const candles = Array.from({ length: 61 }, (_, index) => {
     const close = 1.1 + index * 0.0001;
     return {
       time: new Date(Date.UTC(2024, 0, 1) + index * 3_600_000).toISOString(),
@@ -376,8 +376,8 @@ test("unfinished candles are excluded before signal indicators are calculated", 
     };
   });
   const changedUnfinished = [...candles];
-  changedUnfinished[59] = {
-    ...changedUnfinished[59],
+  changedUnfinished[60] = {
+    ...changedUnfinished[60],
     open: 9,
     high: 9,
     low: 9,

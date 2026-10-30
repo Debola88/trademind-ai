@@ -47,7 +47,6 @@ export function buildTrendPullbackSignal(options: {
   generatedAt?: string;
   accountRiskPercent?: number;
   maxStopAtrByTimeframe?: { H1?: number; H4?: number } | null;
-  allowTwoRTargetFallback?: boolean;
 }): TrendPullbackSignal;
 
 export function buildTrendPullbackSignals(options: {
@@ -58,5 +57,4 @@ export function buildTrendPullbackSignals(options: {
   generatedAt?: string;
   accountRiskPercent?: number;
   maxStopAtrByTimeframe?: { H1?: number; H4?: number } | null;
-  allowTwoRTargetFallback?: boolean;
 }): TrendPullbackSignal[];

@@ -12,7 +12,7 @@ export const londonMomentumRuleDefinitions = [
   {
     name: "EMA20 pullback",
     description:
-      "Longs must touch or cross below EMA20 and close above it; shorts must touch or cross above EMA20 and close below it.",
+      "Longs must touch or cross below EMA20 within the last five candles and close above it; shorts use the mirrored test.",
   },
   {
     name: "Liquidity sweep",
@@ -56,6 +56,7 @@ export function evaluateLondonMomentumRules({
   const candle = candles[signalIndex];
   const previous = candles[signalIndex - 1];
   const previousFive = candles.slice(signalIndex - 5, signalIndex);
+  const recentFive = candles.slice(signalIndex - 4, signalIndex + 1);
   if (!candle || !previous || previousFive.length !== 5) {
     throw new Error("Five preceding candles are required to evaluate the strategy.");
   }
@@ -64,7 +65,7 @@ export function evaluateLondonMomentumRules({
   const longChecks = [
     ema20 > ema50,
     londonSession,
-    candle.low <= ema20 && candle.close > ema20,
+    recentFive.some((item) => item.low <= ema20) && candle.close > ema20,
     candle.low < Math.min(...previousFive.map((item) => item.low)) &&
       candle.close > previous.close,
     candle.close > candle.open && candle.close > ema20,
@@ -72,7 +73,7 @@ export function evaluateLondonMomentumRules({
   const shortChecks = [
     ema20 < ema50,
     londonSession,
-    candle.high >= ema20 && candle.close < ema20,
+    recentFive.some((item) => item.high >= ema20) && candle.close < ema20,
     candle.high > Math.max(...previousFive.map((item) => item.high)) &&
       candle.close < previous.close,
     candle.close < candle.open && candle.close < ema20,

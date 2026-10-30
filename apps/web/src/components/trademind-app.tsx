@@ -763,7 +763,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             const direction: Signal["direction"] = requiredFeedsFresh
               ? trendSignal.direction
               : "WAIT";
-            const indicatorSet = entryCandles.length >= 50
+            const indicatorSet = entryCandles.length >= 60
               ? calculateTechnicalIndicators(entryCandles)
               : { ema20: 0, ema50: 0, rsi14: 50, atr14: 0 };
             const entryDurationMs = trendSignal.entryTimeframe === "H4"
@@ -892,11 +892,21 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               total: 3,
               rsi14: signalRsi14,
             });
+            const signalTime =
+              trendSignal.candleTime ??
+              lastCompletedEntryCandle?.time ??
+              new Date(nowMs).toISOString();
+            const entryTimeframe =
+              trendSignal.entryTimeframe === "H4" ? "H4" as const : "H1" as const;
+            const signalKey =
+              `${pair}|${entryTimeframe}|${Date.parse(signalTime)}`;
             const signalRequest = {
+              signalKey,
+              signalTime,
               strategyName,
               pair,
-              entryTimeframe:
-                trendSignal.entryTimeframe === "H4" ? "H4" as const : "H1" as const,
+              entryTimeframe,
+              ruleGrade: ruleScore.ruleGrade,
               dailyCandles: completedDaily.slice(-60),
               entryCandles: entryCandles.slice(-100),
               monitoringCandles: completedMonitoringCandles.slice(-20),
@@ -922,6 +932,8 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             analysisRequests[pair] = signalRequest;
 
             return [{
+              signalKey,
+              signalTime,
               strategyName,
               pair,
               direction,
@@ -976,6 +988,61 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
 
         const flattenedSignals = signalsFromStrategy.flat();
 
+        const signalLogFailures = await Promise.all(
+          flattenedSignals
+            .filter(
+              (signal) =>
+                signal.direction !== "WAIT" &&
+                signal.riskValidation === "Passed" &&
+                signal.dataFreshness?.status === "FRESH" &&
+                signal.entryMin != null &&
+                signal.entryMax != null,
+            )
+            .map(async (signal) => {
+              if (signal.entryMin == null || signal.entryMax == null) return null;
+              const entry = (signal.entryMin + signal.entryMax) / 2;
+              const response = await fetch("/api/signals/log", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  signalKey: signal.signalKey,
+                  signalTime: signal.signalTime,
+                  symbol: signal.pair,
+                  direction: signal.direction,
+                  strategyName: signal.strategyName,
+                  entryTimeframe: signal.timeframe,
+                  entry,
+                  stop: signal.stop,
+                  target: signal.target,
+                  ruleScore: signal.ruleScore,
+                  ruleGrade: signal.ruleGrade,
+                  setup: {
+                    trend: signal.dailyTrend,
+                    pullback: signal.pullbackDetected,
+                    entryConfirmation: signal.entryConfirmation,
+                    riskValidation: signal.riskValidation,
+                    riskReward: signal.rr,
+                    reason: signal.note,
+                    targetBasis: signal.targetBasis ?? null,
+                  },
+                }),
+                cache: "no-store",
+              });
+              if (!response.ok) {
+                const payload: unknown = await response.json().catch(() => ({}));
+                const detail =
+                  payload &&
+                  typeof payload === "object" &&
+                  "error" in payload &&
+                  typeof payload.error === "string"
+                    ? payload.error
+                    : `HTTP ${response.status}`;
+                return `${signal.pair} signal log failed: ${detail}`;
+              }
+              return null;
+            }),
+        );
+        errors.push(...signalLogFailures.filter((failure): failure is string => failure !== null));
         setSignals(flattenedSignals);
         setAiSignalRequests(analysisRequests);
         setAiAnalysisErrors({});
@@ -1802,20 +1869,11 @@ function SignalModal({
           <X size={18} />
         </Button>
       </div>
-      <div className="modal-prob">
-        <div>
-          <span>RULE SCORE · CHECKLIST ONLY · NOT A PROBABILITY</span>
-          <strong>{signal.ruleScore}/100</strong>
-        </div>
-        <div className="modal-progress">
-          <span style={{ width: `${signal.ruleScore}%` }} />
-        </div>
-        <div className="score-row">
-          <span className={`confidence-badge ${signal.ruleGrade.toLowerCase()}`}>
-            {signal.ruleGrade} grade
-          </span>
-          <span className="muted tiny">RSI {signal.rsi14.toFixed(1)}</span>
-        </div>
+      <div className="score-row">
+        <span className={`confidence-badge ${signal.ruleGrade.toLowerCase()}`}>
+          Setup grade {signal.ruleGrade} · not outcome-validated
+        </span>
+        <span className="muted tiny">RSI {signal.rsi14.toFixed(1)}</span>
       </div>
       <p className="modal-note">{signal.note}</p>
       <div className="modal-stage-grid">
@@ -1982,14 +2040,8 @@ function SignalModal({
             <div className="score-row">
               <span className="confidence-badge a">{signal.aiAnalysis.verdict}</span>
               <span className="muted tiny">
-                Qualitative confidence: {signal.aiAnalysis.confidenceScore}/100 · {signal.aiAnalysis.suggestedAction}
+                Explanation only · outcomes are logged to measure this verdict against rule results
               </span>
-            </div>
-            <div className="signal-stage-grid mt-3">
-              <div><span>Entry timing</span><strong>{signal.aiAnalysis.entryTiming ?? "—"}</strong></div>
-              <div><span>Suggested entry</span><strong>{signal.aiAnalysis.suggestedEntry == null ? "—" : formatPrice(signal.pair, signal.aiAnalysis.suggestedEntry)}</strong></div>
-              <div><span>Suggested stop loss</span><strong>{signal.aiAnalysis.suggestedStopLoss == null ? "—" : formatPrice(signal.pair, signal.aiAnalysis.suggestedStopLoss)}</strong></div>
-              <div><span>Suggested take profit</span><strong>{signal.aiAnalysis.suggestedTakeProfit == null ? "—" : formatPrice(signal.pair, signal.aiAnalysis.suggestedTakeProfit)}</strong></div>
             </div>
           </>
         )}

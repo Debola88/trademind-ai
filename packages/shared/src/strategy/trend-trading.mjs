@@ -108,12 +108,12 @@ export function buildTrendTradingSignal({
       candleTime: dailyCandles.at(-1)?.time ?? null,
     });
   }
-  if (entryTimeframe === "WAIT" || candles.length < 50 || !lastCandle) {
+  if (entryTimeframe === "WAIT" || candles.length < 60 || !lastCandle) {
     return waitingSignal({
       symbol,
       trendDirection: trend.direction,
       entryTimeframe,
-      reason: "At least 50 completed H1 or H4 candles are required for momentum confirmation.",
+      reason: "At least 60 completed H1 or H4 candles are required for momentum confirmation.",
       generatedAt,
       candleTime: dailyCandles.at(-1)?.time ?? null,
     });

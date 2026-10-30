@@ -129,10 +129,10 @@ export function identifyDailyTrend(dailyCandles) {
 }
 
 function resolveEntryTimeframe(h4Candles, h1Candles) {
-  if (Array.isArray(h1Candles) && h1Candles.length >= 20) {
+  if (Array.isArray(h1Candles) && h1Candles.length >= 60) {
     return "H1";
   }
-  if (Array.isArray(h4Candles) && h4Candles.length >= 20) {
+  if (Array.isArray(h4Candles) && h4Candles.length >= 60) {
     return "H4";
   }
   if (Array.isArray(h1Candles) && h1Candles.length > 0) return "H1";
@@ -146,8 +146,14 @@ export function chooseTakeProfit({
   riskDistance,
   dailyCandles,
   symbol,
-  allowTwoRTargetFallback = false,
 }) {
+  if (!Number.isFinite(riskDistance) || riskDistance <= 0) {
+    return {
+      takeProfit: null,
+      basis: null,
+      reason: "The stop distance is invalid. Wait for a setup with measurable risk.",
+    };
+  }
   const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
   const dailyAtr = atr(dailyCandles, 14);
   const targetBuffer = Math.max(dailyAtr * 0.1, pip * 0.5);
@@ -173,18 +179,10 @@ export function chooseTakeProfit({
   }
 
   if (swingLevels.length === 0) {
-    if (!allowTwoRTargetFallback) {
-      return {
-        takeProfit: null,
-        basis: null,
-        reason: "No confirmed daily swing target is available. Wait for a structurally supported target.",
-      };
-    }
     return {
-      takeProfit: direction === "BUY"
-        ? entry + riskDistance * 2
-        : entry - riskDistance * 2,
-      basis: "2R fallback · no confirmed daily swing",
+      takeProfit: null,
+      basis: null,
+      reason: "No confirmed daily swing target is available. Wait for a structurally supported target.",
     };
   }
 
@@ -194,12 +192,23 @@ export function chooseTakeProfit({
   const structuralTarget = direction === "BUY"
     ? nearestSwing - targetBuffer
     : nearestSwing + targetBuffer;
-  const threeRTarget = direction === "BUY"
-    ? entry + riskDistance * 3
-    : entry - riskDistance * 3;
+  const twoRTarget = direction === "BUY"
+    ? entry + riskDistance * 2
+    : entry - riskDistance * 2;
   const takeProfit = direction === "BUY"
-    ? Math.min(structuralTarget, threeRTarget)
-    : Math.max(structuralTarget, threeRTarget);
+    ? Math.min(structuralTarget, twoRTarget)
+    : Math.max(structuralTarget, twoRTarget);
+  if (
+    !Number.isFinite(takeProfit) ||
+    (direction === "BUY" && takeProfit <= entry) ||
+    (direction === "SELL" && takeProfit >= entry)
+  ) {
+    return {
+      takeProfit: null,
+      basis: null,
+      reason: "The buffered daily swing does not leave a valid target beyond entry. Wait for more room.",
+    };
+  }
   const rewardRisk = Math.abs(takeProfit - entry) / riskDistance;
 
   if (rewardRisk < 1.5) {
@@ -214,7 +223,7 @@ export function chooseTakeProfit({
     takeProfit,
     basis: structuralTarget === takeProfit
       ? "Nearest confirmed daily swing · buffered"
-      : "3R cap before daily swing",
+      : "2R cap before daily swing",
   };
 }
 
@@ -227,7 +236,6 @@ export function chooseTakeProfit({
  *   generatedAt?: string,
  *   accountRiskPercent?: number,
  *   maxStopAtrByTimeframe?: { H1?: number, H4?: number },
- *   allowTwoRTargetFallback?: boolean,
  * }} options
  */
 export function buildTrendPullbackSignal({
@@ -238,7 +246,6 @@ export function buildTrendPullbackSignal({
   generatedAt = new Date().toISOString(),
   accountRiskPercent = 1,
   maxStopAtrByTimeframe,
-  allowTwoRTargetFallback = false,
 }) {
   const trend = identifyDailyTrend(dailyCandles);
   const validationCandles = resolveEntryTimeframe(h4Candles, h1Candles);
@@ -269,7 +276,7 @@ export function buildTrendPullbackSignal({
   }
 
   const timeFrameCandles = validationCandles === "H1" ? h1Candles : h4Candles;
-  if (!Array.isArray(timeFrameCandles) || timeFrameCandles.length < 20) {
+  if (!Array.isArray(timeFrameCandles) || timeFrameCandles.length < 60) {
     return {
       symbol,
       direction: "WAIT",
@@ -284,7 +291,7 @@ export function buildTrendPullbackSignal({
       takeProfit: null,
       riskReward: null,
       status: "Waiting",
-      reason: `Not enough ${validationCandles} candles to validate a pullback entry.`,
+      reason: `At least 60 completed ${validationCandles} candles are required for a stable EMA20 pullback check.`,
       generatedAt,
       expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
@@ -293,7 +300,7 @@ export function buildTrendPullbackSignal({
     };
   }
 
-  const indicatorCandles = timeFrameCandles.slice(-20);
+  const indicatorCandles = timeFrameCandles;
   const swingCandles = timeFrameCandles.slice(-5);
   const lastCandle = indicatorCandles.at(-1);
   const previousCandle = indicatorCandles.at(-2) ?? lastCandle;
@@ -321,17 +328,29 @@ export function buildTrendPullbackSignal({
     };
   }
 
-  const ema20 = ema(indicatorCandles.map((candle) => candle.close), 20).at(-1) ?? lastCandle.close;
+  const ema20Series = ema(indicatorCandles.map((candle) => candle.close), 20);
+  const ema20 = ema20Series.at(-1) ?? lastCandle.close;
   const recentLow = Math.min(...swingCandles.map((candle) => candle.low));
   const recentHigh = Math.max(...swingCandles.map((candle) => candle.high));
-  const recentClose = indicatorCandles.at(-1)?.close ?? lastCandle.close;
   const atrValue = atr(indicatorCandles, 14);
+  const recentPullbackStart = Math.max(0, indicatorCandles.length - 5);
+  const recentEmaTouches = indicatorCandles.slice(recentPullbackStart).some(
+    (candle, index) => {
+      const candleEma = ema20Series[recentPullbackStart + index];
+      return Number.isFinite(candleEma) && (
+        trend.direction === "BUY"
+          ? candle.low <= candleEma
+          : candle.high >= candleEma
+      );
+    },
+  );
+  const maximumStopAtr = maxStopAtr?.[validationCandles] ?? null;
 
   if (trend.direction === "BUY") {
     const hasPullbackConfirmation =
+      recentEmaTouches &&
       lastCandle.close > ema20 &&
-      lastCandle.close > previousCandle.close &&
-      lastCandle.low <= recentClose + atrValue * 0.5;
+      lastCandle.close > previousCandle.close;
 
     if (!hasPullbackConfirmation) {
       return {
@@ -359,12 +378,15 @@ export function buildTrendPullbackSignal({
 
     const entryMin = Math.max(lastCandle.low, recentLow);
     const entryMax = lastCandle.close;
-    const stopLoss = Math.min(recentLow, ema20) - atrValue * 0.25;
+    const stopLoss = recentLow - atrValue * 0.25;
     const entry = (entryMin + entryMax) / 2;
-    const riskDistance = Math.max(Math.abs(entry - stopLoss), 0.0000001);
+    const riskDistance = Math.abs(entry - stopLoss);
     if (
-      maxStopAtr &&
-      riskDistance > atrValue * maxStopAtr[validationCandles]
+      !Number.isFinite(riskDistance) ||
+      riskDistance <= 0 ||
+      !Number.isFinite(atrValue) ||
+      atrValue <= 0 ||
+      (maximumStopAtr !== null && riskDistance > atrValue * maximumStopAtr)
     ) {
       return {
         symbol,
@@ -381,8 +403,8 @@ export function buildTrendPullbackSignal({
         riskReward: null,
         status: "Waiting",
         reason: `The required stop is ${(
-          riskDistance / atrValue
-        ).toFixed(2)} ATR, above the configured ${maxStopAtr[validationCandles]} ATR ${validationCandles} limit. Wait for a tighter setup.`,
+            riskDistance / Math.max(atrValue, Number.EPSILON)
+          ).toFixed(2)} ATR, above the configured ${maximumStopAtr ?? "valid"} ATR ${validationCandles} limit or has invalid risk. Wait for a tighter setup.`,
         generatedAt,
         expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
         signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
@@ -396,7 +418,6 @@ export function buildTrendPullbackSignal({
       riskDistance,
       dailyCandles,
       symbol,
-      allowTwoRTargetFallback,
     });
     if (targetPlan.takeProfit == null) {
       return {
@@ -449,9 +470,9 @@ export function buildTrendPullbackSignal({
   }
 
   const hasPullbackConfirmation =
+    recentEmaTouches &&
     lastCandle.close < ema20 &&
-    lastCandle.close < previousCandle.close &&
-    lastCandle.high >= recentClose - atrValue * 0.5;
+    lastCandle.close < previousCandle.close;
 
   if (!hasPullbackConfirmation) {
     return {
@@ -479,12 +500,15 @@ export function buildTrendPullbackSignal({
 
   const entryMin = lastCandle.close;
   const entryMax = Math.min(lastCandle.high, recentHigh);
-  const stopLoss = Math.max(recentHigh, ema20) + atrValue * 0.25;
+  const stopLoss = recentHigh + atrValue * 0.25;
   const entry = (entryMin + entryMax) / 2;
-  const riskDistance = Math.max(Math.abs(stopLoss - entry), 0.0000001);
+  const riskDistance = Math.abs(stopLoss - entry);
   if (
-    maxStopAtr &&
-    riskDistance > atrValue * maxStopAtr[validationCandles]
+    !Number.isFinite(riskDistance) ||
+    riskDistance <= 0 ||
+    !Number.isFinite(atrValue) ||
+    atrValue <= 0 ||
+    (maximumStopAtr !== null && riskDistance > atrValue * maximumStopAtr)
   ) {
     return {
       symbol,
@@ -500,9 +524,9 @@ export function buildTrendPullbackSignal({
       takeProfit: null,
       riskReward: null,
       status: "Waiting",
-      reason: `The required stop is ${(riskDistance / atrValue).toFixed(
+      reason: `The required stop is ${(riskDistance / Math.max(atrValue, Number.EPSILON)).toFixed(
         2,
-      )} ATR, above the configured ${maxStopAtr[validationCandles]} ATR ${validationCandles} limit. Wait for a tighter setup.`,
+      )} ATR, above the configured ${maximumStopAtr ?? "valid"} ATR ${validationCandles} limit or has invalid risk. Wait for a tighter setup.`,
       generatedAt,
       expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
@@ -516,7 +540,6 @@ export function buildTrendPullbackSignal({
     riskDistance,
     dailyCandles,
     symbol,
-    allowTwoRTargetFallback,
   });
   if (targetPlan.takeProfit == null) {
     return {
