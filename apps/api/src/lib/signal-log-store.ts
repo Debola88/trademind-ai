@@ -133,6 +133,11 @@ export function calculateSignalOutcomeR(options: {
   return Number((grossR - costR).toFixed(6));
 }
 
+// Safety cap so a filled trade that never reaches its stop or target cannot
+// stay pending forever. The backtest has no time exit, so keep this long
+// enough that it rarely triggers.
+export const MAX_SIGNAL_TRADE_HOLD_MS = 30 * 24 * 60 * 60 * 1000;
+
 type SignalResolution = {
   result: "TARGET_HIT" | "STOP_HIT" | "EXPIRED" | "NOT_FILLED";
   resultR: number | null;
@@ -149,6 +154,10 @@ type SignalResolution = {
  * candle a target only counts when the fill happened at the open, because the
  * order of moves inside the candle is unknown; a stop always counts (the
  * conservative choice, matching the backtest's stop-first rule).
+ *
+ * `expires_at` is only the entry window. Once filled, the trade runs until its
+ * stop or target, like the backtest, with a safety cap of
+ * MAX_SIGNAL_TRADE_HOLD_MS after which it closes at the last candle close.
  */
 export function resolveSignalOutcome(
   signal: PendingSignalRow,
@@ -165,7 +174,6 @@ export function resolveSignalOutcome(
 
   let fill: { price: number; time: Date } | null = null;
   let lastClose = Number.NaN;
-  let expiryCovered = false;
 
   const finish = (
     result: "TARGET_HIT" | "STOP_HIT" | "EXPIRED",
@@ -188,10 +196,25 @@ export function resolveSignalOutcome(
 
   for (const candle of candles) {
     const candleCloseAt = new Date(candle.candle_time.getTime() + durationMs);
-    if (candleCloseAt > signal.expires_at) {
-      expiryCovered = true;
-      break;
+
+    if (!fill && candleCloseAt > signal.expires_at) {
+      // The entry window has fully passed without price reaching the zone.
+      if (options.now < signal.expires_at) return null;
+      return {
+        result: "NOT_FILLED",
+        resultR: null,
+        resolvedAt: signal.expires_at,
+        fill: null,
+      };
     }
+    if (fill) {
+      const holdDeadline = new Date(fill.time.getTime() + MAX_SIGNAL_TRADE_HOLD_MS);
+      if (candleCloseAt > holdDeadline) {
+        if (options.now < holdDeadline) return null;
+        return finish("EXPIRED", fill, lastClose, holdDeadline);
+      }
+    }
+
     const open = Number(candle.open);
     const high = Number(candle.high);
     const low = Number(candle.low);
@@ -231,16 +254,9 @@ export function resolveSignalOutcome(
     }
   }
 
-  if (options.now < signal.expires_at || !expiryCovered) return null;
-  if (!fill) {
-    return {
-      result: "NOT_FILLED",
-      resultR: null,
-      resolvedAt: signal.expires_at,
-      fill: null,
-    };
-  }
-  return finish("EXPIRED", fill, lastClose, signal.expires_at);
+  // Not enough candles yet: either the entry window or the open trade is
+  // still running.
+  return null;
 }
 
 export async function resolvePendingSignalLogs(

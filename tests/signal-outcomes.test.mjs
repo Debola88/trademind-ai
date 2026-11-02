@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateSignalOutcomeR,
+  MAX_SIGNAL_TRADE_HOLD_MS,
   recordSignalLog,
   resolveSignalOutcome,
   resolvePendingSignalLogs,
@@ -61,7 +62,7 @@ test("signal outcome R rejects invalid initial risk or costs", () => {
   );
 });
 
-test("signal expiry waits for post-expiry candle coverage and ignores later hits", async () => {
+test("filled trade keeps running past the entry window until its target", async () => {
   const signalTime = new Date("2026-10-30T00:00:00.000Z");
   const expiresAt = new Date("2026-10-30T02:00:00.000Z");
   let updateParams;
@@ -112,9 +113,10 @@ test("signal expiry waits for post-expiry candle coverage and ignores later hits
     costPips: () => 0,
   });
   assert.equal(resolved, 1);
-  assert.equal(updateParams[0], "EXPIRED");
-  assert.equal(updateParams[1], 0.05);
-  assert.equal(updateParams[2].toISOString(), expiresAt.toISOString());
+  assert.equal(updateParams[0], "TARGET_HIT");
+  assert.equal(updateParams[1], 2);
+  assert.equal(updateParams[2].toISOString(), "2026-10-30T03:00:00.000Z");
+  assert.ok(updateParams[2] > expiresAt);
 });
 
 test("signal remains pending until candles cover the expiry boundary", async () => {
@@ -284,11 +286,11 @@ test("fill at the zone edge ignores a same-candle target but later target counts
     ],
     { now: new Date("2026-10-30T03:00:00.000Z"), costPips: 0 },
   );
-  assert.equal(sameCandle.result, "EXPIRED");
-  assert.equal(sameCandle.fill.price, 1.101);
+  // Filled but neither stop nor target reached yet: the trade is still open.
+  assert.equal(sameCandle, null);
 
   const laterCandle = resolveSignalOutcome(
-    pendingSignal({ expires_at: new Date("2026-10-30T03:00:00.000Z") }),
+    pendingSignal(),
     [
       candle("2026-10-30T01:00:00.000Z", 1.105, 1.106, 1.1, 1.102),
       candle("2026-10-30T02:00:00.000Z", 1.102, 1.121, 1.101, 1.12),
@@ -368,4 +370,27 @@ test("signal log is append-only and requires a zone and strategy version", async
     recordSignalLog({ ...record, strategyVersion: "" }, client),
     /entry zone and strategy version/,
   );
+});
+
+test("filled trade with no stop or target closes at the hold cap", () => {
+  const fillTime = Date.parse("2026-10-30T01:00:00.000Z");
+  const hours = MAX_SIGNAL_TRADE_HOLD_MS / 3_600_000;
+  const candles = Array.from({ length: hours + 2 }, (_, index) =>
+    candle(new Date(fillTime + index * 3_600_000).toISOString(), 1.1, 1.101, 1.099, 1.1005),
+  );
+  const holdDeadline = new Date(fillTime + MAX_SIGNAL_TRADE_HOLD_MS);
+
+  const outcome = resolveSignalOutcome(pendingSignal(), candles, {
+    now: new Date(holdDeadline.getTime() + 2 * 3_600_000),
+    costPips: 0,
+  });
+  assert.equal(outcome.result, "EXPIRED");
+  assert.equal(outcome.resolvedAt.toISOString(), holdDeadline.toISOString());
+  assert.equal(outcome.resultR, 0.05);
+
+  const stillOpen = resolveSignalOutcome(pendingSignal(), candles.slice(0, 48), {
+    now: new Date(fillTime + 48 * 3_600_000),
+    costPips: 0,
+  });
+  assert.equal(stillOpen, null);
 });
