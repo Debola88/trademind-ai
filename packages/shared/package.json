@@ -46,6 +46,14 @@
     "./strategy-dsl/schema": {
       "types": "./src/strategy-dsl/schema.d.mts",
       "import": "./src/strategy-dsl/schema.mjs"
+    },
+    "./strategy-dsl/interpreter": {
+      "types": "./src/strategy-dsl/interpreter.d.mts",
+      "import": "./src/strategy-dsl/interpreter.mjs"
+    },
+    "./strategy-dsl/indicators": {
+      "types": "./src/strategy-dsl/indicators.d.mts",
+      "import": "./src/strategy-dsl/indicators.mjs"
     }
   }
 }

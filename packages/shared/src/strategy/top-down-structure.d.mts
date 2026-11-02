@@ -35,6 +35,11 @@ export declare function analyzeMarketStructure(
   strength?: number,
 ): MarketStructure;
 
+export declare function analyzeStructureSeries(
+  candles: TrendPullbackCandle[],
+  strength?: number,
+): MarketStructure[];
+
 export declare function findAreasOfInterest(
   levels: number[],
   options: {

@@ -13,7 +13,7 @@
 //     entry: { long?: <condition>, short?: <condition> },
 //     stop: { type: "atr" | "signalCandle" | "swing" | "pips", ..., maxStopAtr? },
 //     target: { type: "rr" | "atr" | "level" | "none", ... },
-//     exits?: [<condition>],
+//     exits?: { long?: [<condition>], short?: [<condition>] },
 //     timeStopCandles?: number,
 //     filters?: { sessions?, days?, minRewardRisk? },
 //     risk?: { riskPercent?, maxDailyLosses? }
@@ -414,12 +414,21 @@ export function validateStrategy(input) {
   validateTarget(input.target, series, errors);
 
   if (input.exits !== undefined) {
-    if (!Array.isArray(input.exits) || input.exits.length > LIMITS.maxExits) {
-      errors.push({ path: "exits", message: `exits must be a list of up to ${LIMITS.maxExits} conditions.` });
+    if (!isObject(input.exits)) {
+      errors.push({ path: "exits", message: "exits must be { long?: [...], short?: [...] }." });
     } else {
-      input.exits.forEach((exit, index) =>
-        validateCondition(exit, series, `exits[${index}]`, errors, { nodes: 0 }),
-      );
+      unknownKeys(input.exits, ["long", "short"], "exits", errors);
+      for (const side of ["long", "short"]) {
+        const list = input.exits[side];
+        if (list === undefined) continue;
+        if (!Array.isArray(list) || list.length > LIMITS.maxExits) {
+          errors.push({ path: `exits.${side}`, message: `Must be a list of up to ${LIMITS.maxExits} conditions.` });
+          continue;
+        }
+        list.forEach((exit, index) =>
+          validateCondition(exit, series, `exits.${side}[${index}]`, errors, { nodes: 0 }),
+        );
+      }
     }
   }
   if (input.timeStopCandles !== undefined) {
@@ -433,7 +442,9 @@ export function validateStrategy(input) {
   if (
     isObject(input.target) &&
     input.target.type === "none" &&
-    (!Array.isArray(input.exits) || input.exits.length === 0) &&
+    !(isObject(input.exits) &&
+      ((Array.isArray(input.exits.long) && input.exits.long.length > 0) ||
+        (Array.isArray(input.exits.short) && input.exits.short.length > 0))) &&
     input.timeStopCandles === undefined
   ) {
     errors.push({
@@ -447,7 +458,7 @@ export function validateStrategy(input) {
   const definition = {
     ...input,
     meta: { ...input.meta, name: input.meta.name.trim() },
-    exits: input.exits ?? [],
+    exits: { long: [], short: [], ...(input.exits ?? {}) },
     filters: { ...(input.filters ?? {}) },
     risk: { riskPercent: 1, maxDailyLosses: undefined, ...(input.risk ?? {}) },
   };

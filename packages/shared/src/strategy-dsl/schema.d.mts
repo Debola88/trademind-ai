@@ -50,7 +50,7 @@ export type StrategyDefinition = {
     | { type: "atr"; multiple: number }
     | { type: "level"; series: string }
     | { type: "none" };
-  exits?: Condition[];
+  exits?: { long?: Condition[]; short?: Condition[] };
   timeStopCandles?: number;
   filters?: {
     sessions?: Array<{ startHour: number; endHour: number }>;

@@ -38,7 +38,10 @@ function emaBreakout() {
     },
     stop: { type: "signalCandle", bufferAtr: 0.1, maxStopAtr: 1.5 },
     target: { type: "rr", r: 2 },
-    exits: [{ op: "crossesBelow", left: "close", right: "ema50" }],
+    exits: {
+      long: [{ op: "crossesBelow", left: "close", right: "ema50" }],
+      short: [{ op: "crossesAbove", left: "close", right: "ema50" }],
+    },
   };
 }
 
@@ -50,6 +53,7 @@ test("a complete strategy validates and gets defaults filled in", () => {
   assert.equal(result.definition.meta.name, "EMA breakout");
   assert.equal(result.definition.risk.riskPercent, 1);
   assert.deepEqual(result.definition.filters, {});
+  assert.equal(validateStrategy({ ...emaBreakout(), exits: undefined }).definition.exits.long.length, 0);
   assert.equal(assertValidStrategy(emaBreakout()).entryTimeframe, "H1");
 });
 
@@ -105,13 +109,13 @@ test("conditions must reference existing series and have a real comparison", () 
   const strategy = emaBreakout();
   strategy.entry.long = { all: [{ op: ">", left: "nope", right: 3 }, { op: ">", left: 1, right: 2 }] };
   strategy.entry.short = { op: "sideways", left: "close", right: "ema50" };
-  strategy.exits = [{ op: "rising", series: "ema50", candles: 0 }];
+  strategy.exits = { long: [{ op: "rising", series: "ema50", candles: 0 }] };
   const result = validateStrategy(strategy);
   assert.equal(result.valid, false);
   assert.ok(paths(result).includes("entry.long.all[0].left"));
   assert.ok(paths(result).includes("entry.long.all[1]"));
   assert.ok(paths(result).includes("entry.short.op"));
-  assert.ok(paths(result).includes("exits[0].candles"));
+  assert.ok(paths(result).includes("exits.long[0].candles"));
 });
 
 test("operands accept offsets, and offsets are bounded", () => {
@@ -166,7 +170,7 @@ test("stop and target types are validated, including swing references", () => {
 test("a strategy with no target needs some other way to close trades", () => {
   const strategy = emaBreakout();
   strategy.target = { type: "none" };
-  strategy.exits = [];
+  strategy.exits = { long: [], short: [] };
   const result = validateStrategy(strategy);
   assert.equal(result.valid, false);
   assert.match(result.errors[0].message, /exit condition or a time stop/);

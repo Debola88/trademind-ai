@@ -107,7 +107,21 @@ export function findBodySwings(candles, strength = TOP_DOWN_DEFAULTS.pivotStreng
  * low flips the market bearish (and the mirror rules apply).
  */
 export function analyzeMarketStructure(candles, strength = TOP_DOWN_DEFAULTS.pivotStrength) {
+  const series = analyzeStructureSeries(candles, strength);
+  const last = series.at(-1);
+  return last
+    ? { trend: last.trend, high: last.high, low: last.low }
+    : { trend: null, high: null, low: null };
+}
+
+/**
+ * The same structure reading as analyzeMarketStructure, recorded after every
+ * candle: entry i holds what a trader could see once candle i had closed, so
+ * it is safe to use for backtesting without look-ahead.
+ */
+export function analyzeStructureSeries(candles, strength = TOP_DOWN_DEFAULTS.pivotStrength) {
   const { highs, lows } = findBodySwings(candles, strength);
+  const output = [];
   let trend = null;
   let structureHigh = null;
   let structureLow = null;
@@ -128,7 +142,10 @@ export function analyzeMarketStructure(candles, strength = TOP_DOWN_DEFAULTS.piv
     }
     if (!structureHigh && lastSwingHigh) structureHigh = lastSwingHigh;
     if (!structureLow && lastSwingLow) structureLow = lastSwingLow;
-    if (!structureHigh || !structureLow) continue;
+    if (!structureHigh || !structureLow) {
+      output.push({ trend, high: structureHigh?.level ?? null, low: structureLow?.level ?? null });
+      continue;
+    }
 
     const close = candles[index].close;
     if (close > structureHigh.level) {
@@ -145,12 +162,9 @@ export function analyzeMarketStructure(candles, strength = TOP_DOWN_DEFAULTS.piv
     } else if (trend === "BEARISH" && bodyLow(candles[index]) < structureLow.level) {
       structureLow = { index, level: bodyLow(candles[index]) };
     }
+    output.push({ trend, high: structureHigh.level, low: structureLow.level });
   }
-  return {
-    trend,
-    high: structureHigh?.level ?? null,
-    low: structureLow?.level ?? null,
-  };
+  return output;
 }
 
 /**
