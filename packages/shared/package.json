@@ -22,6 +22,10 @@
       "types": "./src/trade-plan-window.d.mts",
       "import": "./src/trade-plan-window.mjs"
     },
+    "./strategy-validation": {
+      "types": "./src/strategy-validation.d.mts",
+      "import": "./src/strategy-validation.mjs"
+    },
     "./trademind-types": "./src/trademind-types.ts",
     "./strategy/trend-pullback": {
       "types": "./src/strategy/trend-pullback.d.mts",

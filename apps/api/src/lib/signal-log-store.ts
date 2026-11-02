@@ -1,4 +1,9 @@
 import type { PoolClient } from "pg";
+import {
+  evaluateGoLiveGate,
+  type GoLiveGate,
+} from "@trademind/shared/strategy-validation";
+import { TREND_PULLBACK_STRATEGY_VERSION } from "@trademind/shared/strategy/trend-pullback";
 import { getPool } from "./market-data-store";
 
 export type SignalLogRecord = {
@@ -412,4 +417,40 @@ export async function getSignalEvidence() {
       averageR: row.average_r === null ? null : Number(row.average_r),
     };
   });
+}
+
+export type LiveGoLiveStatus = {
+  strategyName: string;
+  strategyVersion: string;
+  gate: GoLiveGate;
+  notFilledCount: number;
+};
+
+/**
+ * Applies the go-live gate to the live forward-test log for the current
+ * Trend Pullback version. Only filled, server-generated signals count, and
+ * results from older rule versions are never mixed in.
+ */
+export async function getLiveGoLiveStatus(
+  client: Pick<PoolClient, "query"> = getPool(),
+): Promise<LiveGoLiveStatus> {
+  const result = await client.query<{ result: string; result_r: string | null }>(
+    `SELECT result, result_r::text
+     FROM signal_log
+     WHERE origin = 'server'
+       AND strategy_name = 'Trend Pullback'
+       AND strategy_version = $1
+       AND result IN ('TARGET_HIT', 'STOP_HIT', 'EXPIRED', 'NOT_FILLED')
+     ORDER BY resolved_at`,
+    [TREND_PULLBACK_STRATEGY_VERSION],
+  );
+  const rValues = result.rows
+    .filter((row) => row.result !== "NOT_FILLED" && row.result_r !== null)
+    .map((row) => Number(row.result_r));
+  return {
+    strategyName: "Trend Pullback",
+    strategyVersion: TREND_PULLBACK_STRATEGY_VERSION,
+    gate: evaluateGoLiveGate(rValues),
+    notFilledCount: result.rows.filter((row) => row.result === "NOT_FILLED").length,
+  };
 }

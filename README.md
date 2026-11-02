@@ -99,6 +99,19 @@ That is at most 700 scheduled requests per full day and 36 in any clock hour, be
 
 To enable GitHub Actions refreshes, configure the repository variable `MARKET_DATA_API_URL` with the HTTPS base URL of your Vercel deployment (no `/api` suffix) and the repository secret `MARKET_DATA_INGEST_SECRET` with the same value configured in Vercel. Scheduled workflows may be delayed and are not a real-time monitoring guarantee.
 
+## Strategy validation
+
+Run walk-forward validation of the Trend Pullback strategy on the stored Tiingo candles (read-only):
+
+```bash
+npm run strategy:validate
+npm run strategy:validate -- --json walk-forward.json
+```
+
+For each pair it rolls a 180-day training window and a 60-day unseen test window forward through the history. The stop-size limit (max stop distance in ATR) is chosen on the training window only and then applied to the next test window; only test-window trades are reported as out-of-sample. The report also shows how results change when each stop limit is held fixed (sensitivity), a Monte Carlo drawdown range at 1% risk per trade, and the go-live gate.
+
+The go-live gate requires at least 100 trades, average R after costs above 0, a 95% confidence interval for average R that excludes 0, and a profit factor of at least 1.2. The Signals page applies the same gate to the live forward-test log for the current `TREND_PULLBACK_STRATEGY_VERSION`. Both should pass before signals are sold; passing is evidence of an edge, not a guarantee.
+
 ## Application scope and limitations
 
 The app includes dashboard and stored-candle charts, selectable Trend Pullback and Trend Trading signals and historical backtests, automated Trend Pullback paper forward tests, PostgreSQL-backed paper trades, and manually requested OpenAI candle reviews on Technical Signals cards. Trend Pullback is the primary strategy; London Momentum remains available as a separate head-to-head backtest benchmark. The Backtesting page compares both on the same completed H1 data and selected date window, applying the same spread, slippage, and commission assumptions. It reports after-cost expectancy, maximum drawdown, and the share of active months that were profitable, and selects no winner unless both strategies have at least 30 closed trades and the positive-expectancy candidate is no worse on drawdown or consistency. This comparison is an assessment aid, not proof of a repeatable edge. AI reviews assess the recent daily, selected entry-timeframe, and monitoring candles and return an advisory verdict, reasons, entry timing, and validated entry/stop/target levels when appropriate. Automatic signal refresh does not call OpenAI, and provider failures are surfaced rather than replaced with a rule-based result. Trend Trading follows daily EMA 50/200 direction and requires H1 (or H4) EMA, RSI, and stochastic momentum alignment; its backtest exits on stops, targets, or a confirmed opposite signal. The backtest models assumed spread, slippage, and commission, but it is not a broker-grade execution model; it does not model swaps, variable spreads, partial fills, or actual intrabar ordering. The application does not execute real-money trades or guarantee accuracy or profitability. A historical holdout is not proof of a repeatable edge. Forward-paper results need months of monitoring and a substantial trade sample, followed by independent review, before any live-trading consideration.
