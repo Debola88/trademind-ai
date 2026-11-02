@@ -190,3 +190,41 @@ test("Tiingo authentication failures are reported without retrying or exposing t
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Tiingo candle fetch continues when a response stops short of the present", async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedStarts = [];
+  const hourly = (start, count) =>
+    Array.from({ length: count }, (_, index) => {
+      const time = new Date(Date.parse(start) + index * 3_600_000).toISOString();
+      return { date: time, open: 1.1, high: 1.11, low: 1.09, close: 1.105 };
+    });
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    requestedStarts.push(url.searchParams.get("startDate"));
+    // First page is truncated a month before the end; second reaches the end.
+    const body = requestedStarts.length === 1
+      ? hourly("2026-08-01T00:00:00.000Z", 24 * 30)
+      : hourly("2026-08-31T00:00:00.000Z", 24 * 54);
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const result = await fetchTiingoCandles({
+      apiKey: "test-tiingo-key",
+      symbol: "EUR/USD",
+      timeframe: "1h",
+      count: 2000,
+      now: new Date("2026-10-24T00:00:00Z"),
+    });
+    assert.equal(requestedStarts.length, 2);
+    assert.equal(requestedStarts[1], "2026-08-31T00:00:00.000Z");
+    assert.equal(result.candles.at(-1).time, "2026-10-23T23:00:00.000Z");
+    assert.equal(new Set(result.candles.map((candle) => candle.time)).size, result.candles.length);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

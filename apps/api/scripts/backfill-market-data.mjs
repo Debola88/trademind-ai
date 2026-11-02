@@ -11,8 +11,8 @@ const symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
 const allTimeframes = ["15min", "1h", "4h", "1day"];
 // Never request more candles than the app keeps (marketCandleRetentionLimits
 // in src/lib/market-data-store.ts); anything beyond that is deleted again.
-// The ingest endpoint's backfill mode accepts 2,000 to 20,000 candles.
-const maxUsefulCount = { "15min": 3000, "1h": 10000, "4h": 2000, "1day": 2000 };
+// The ingest endpoint's backfill mode accepts 200 to 20,000 candles.
+const maxUsefulCount = { "15min": 3000, "1h": 10000, "4h": 1500, "1day": 1000 };
 const requestedTimeframes = process.env.MARKET_DATA_BACKFILL_TIMEFRAMES?.trim();
 const timeframes = requestedTimeframes
   ? requestedTimeframes.split(",").map((value) => value.trim()).filter(Boolean)

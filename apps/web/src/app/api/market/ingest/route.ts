@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const refreshCountRange = { min: 1, max: 500 } as const;
-const backfillCountRange = { min: 2_000, max: 20_000 } as const;
+const backfillCountRange = { min: 200, max: 20_000 } as const;
 
 export async function POST(request: NextRequest) {
   if (!process.env.MARKET_DATA_INGEST_SECRET) {

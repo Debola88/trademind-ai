@@ -17,6 +17,56 @@ const barsPerWeek = {
   "1day": 5,
 };
 
+const timeframeDurationMs = {
+  "15min": 15 * 60 * 1000,
+  "1h": 60 * 60 * 1000,
+  "4h": 4 * 60 * 60 * 1000,
+  "1day": 24 * 60 * 60 * 1000,
+};
+
+// Upper bound on follow-up requests for one fetch, to protect the API quota.
+const MAX_TIINGO_PAGES = 6;
+// A range counts as complete once its newest candle is this close to the end
+// time; the FX market is closed for about two days every weekend.
+const RANGE_COMPLETE_TOLERANCE_MS = 4 * 24 * 60 * 60 * 1000;
+
+/**
+ * Requests one page of candles. Error messages include Tiingo's explanation
+ * but never the API key.
+ */
+async function requestTiingoPage({ apiKey, symbol, timeframe, resampleFreq, startDate, endDate }) {
+  const url = new URL(
+    `https://api.tiingo.com/tiingo/fx/${toTiingoTicker(symbol)}/prices`,
+  );
+  url.searchParams.set("startDate", startDate.toISOString());
+  url.searchParams.set("endDate", endDate.toISOString());
+  url.searchParams.set("resampleFreq", resampleFreq);
+  url.searchParams.set("format", "json");
+
+  const response = await fetch(url, {
+    headers: { authorization: `Token ${apiKey}` },
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let detail = "";
+    try {
+      detail = (await response.text()).replaceAll(apiKey, "[redacted]").trim().slice(0, 200);
+    } catch {
+      detail = "";
+    }
+    throw new Error(
+      `Tiingo could not fetch ${symbol} ${timeframe} candles (HTTP ${response.status}${detail ? `: ${detail}` : ""}). Verify FX API access, symbol support, and account limits.`,
+    );
+  }
+
+  const payload = await response.json();
+  if (!Array.isArray(payload)) {
+    throw new Error("Tiingo returned an unexpected FX candle response.");
+  }
+  return payload;
+}
+
 /**
  * @param {string} symbol
  */
@@ -155,39 +205,41 @@ export async function fetchTiingoCandles({
   // mean fewer bars than a full trading week. Extra bars are trimmed below.
   const calendarDays = Math.ceil((count / barsPerWeek[timeframe]) * 7 * 1.1) + 14;
   const startDate = new Date(endDate.getTime() - calendarDays * 86_400_000);
-  const url = new URL(
-    `https://api.tiingo.com/tiingo/fx/${toTiingoTicker(symbol)}/prices`,
-  );
-  url.searchParams.set("startDate", startDate.toISOString());
-  url.searchParams.set("endDate", endDate.toISOString());
-  url.searchParams.set("resampleFreq", resampleFreq);
-  url.searchParams.set("format", "json");
-
-  const response = await fetch(url, {
-    headers: { authorization: `Token ${apiKey}` },
-    signal: AbortSignal.timeout(30_000),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(
-      `Tiingo could not fetch ${symbol} ${timeframe} candles (HTTP ${response.status}). Verify FX API access, symbol support, and account limits.`,
-    );
-  }
-
-  const payload = await response.json();
-  if (!Array.isArray(payload)) {
-    throw new Error("Tiingo returned an unexpected FX candle response.");
-  }
-
+  const durationMs = timeframeDurationMs[timeframe];
   const skippedTimes = new Set();
   const collected = new Map();
-  for (const row of payload) {
-    const parsed = parseTiingoCandle(row);
-    if (parsed.candle) {
-      collected.set(parsed.time, parsed.candle);
-    } else {
-      skippedTimes.add(parsed.time);
+
+  // Tiingo caps the rows in one response and drops the most recent end of a
+  // long range. Keep requesting from the last candle received until the range
+  // reaches the present (allowing for the weekend close) or stops advancing.
+  let pageStart = startDate;
+  for (let page = 0; page < MAX_TIINGO_PAGES; page += 1) {
+    const payload = await requestTiingoPage({
+      apiKey,
+      symbol,
+      timeframe,
+      resampleFreq,
+      startDate: pageStart,
+      endDate,
+    });
+    let latestMs = Number.NEGATIVE_INFINITY;
+    for (const row of payload) {
+      const parsed = parseTiingoCandle(row);
+      latestMs = Math.max(latestMs, Date.parse(parsed.time));
+      if (parsed.candle) {
+        collected.set(parsed.time, parsed.candle);
+      } else {
+        skippedTimes.add(parsed.time);
+      }
     }
+    if (
+      !Number.isFinite(latestMs) ||
+      latestMs < pageStart.getTime() ||
+      endDate.getTime() - latestMs <= RANGE_COMPLETE_TOLERANCE_MS
+    ) {
+      break;
+    }
+    pageStart = new Date(latestMs + durationMs);
   }
 
   const candles = [...collected.values()]
