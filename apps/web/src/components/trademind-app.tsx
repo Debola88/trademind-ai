@@ -1020,61 +1020,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
 
         const flattenedSignals = signalsFromStrategy.flat();
 
-        const signalLogFailures = await Promise.all(
-          flattenedSignals
-            .filter(
-              (signal) =>
-                signal.direction !== "WAIT" &&
-                signal.riskValidation === "Passed" &&
-                signal.dataFreshness?.status === "FRESH" &&
-                signal.entryMin != null &&
-                signal.entryMax != null,
-            )
-            .map(async (signal) => {
-              if (signal.entryMin == null || signal.entryMax == null) return null;
-              const entry = (signal.entryMin + signal.entryMax) / 2;
-              const response = await fetch("/api/signals/log", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  signalKey: signal.signalKey,
-                  signalTime: signal.signalTime,
-                  symbol: signal.pair,
-                  direction: signal.direction,
-                  strategyName: signal.strategyName,
-                  entryTimeframe: signal.timeframe,
-                  entry,
-                  stop: signal.stop,
-                  target: signal.target,
-                  ruleScore: signal.ruleScore,
-                  ruleGrade: signal.ruleGrade,
-                  setup: {
-                    trend: signal.dailyTrend,
-                    pullback: signal.pullbackDetected,
-                    entryConfirmation: signal.entryConfirmation,
-                    riskValidation: signal.riskValidation,
-                    riskReward: signal.rr,
-                    reason: signal.note,
-                    targetBasis: signal.targetBasis ?? null,
-                  },
-                }),
-                cache: "no-store",
-              });
-              if (!response.ok) {
-                const payload: unknown = await response.json().catch(() => ({}));
-                const detail =
-                  payload &&
-                  typeof payload === "object" &&
-                  "error" in payload &&
-                  typeof payload.error === "string"
-                    ? payload.error
-                    : `HTTP ${response.status}`;
-                return `${signal.pair} signal log failed: ${detail}`;
-              }
-              return null;
-            }),
-        );
-        errors.push(...signalLogFailures.filter((failure): failure is string => failure !== null));
+        // Signals are logged for outcome tracking by the server forward test
+        // (/api/paper-trades/auto), never from the browser, so the track record
+        // cannot depend on who has the page open or be edited by a client.
         setSignals(flattenedSignals);
         setAiSignalRequests(analysisRequests);
         setAiAnalysisErrors({});

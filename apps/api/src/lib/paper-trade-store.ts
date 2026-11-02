@@ -2,7 +2,10 @@ import type { PoolClient } from "pg";
 import { getPool } from "./market-data-store";
 import { calculatePaperTradePnl } from "@trademind/shared/paper-trade-math";
 import { getSignalPlanExpiresAt } from "@trademind/shared/trade-plan-window";
-import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
+import {
+  buildTrendPullbackSignal,
+  TREND_PULLBACK_STRATEGY_VERSION,
+} from "@trademind/shared/strategy/trend-pullback";
 import {
   recordSignalLog,
   resolvePendingSignalLogs,
@@ -522,6 +525,54 @@ export async function syncForwardTestTrades(options?: {
         trendSignal.entryTimeframe === "H4" ? "H4" : "H1";
       const signalKey =
         `${symbol}|${signalTimeframe}|${Date.parse(lastCandle.time)}`;
+      // Never act on an old candle. If the data feed stalls, the newest stored
+      // candle can be hours old, and its close is not a price anyone could
+      // trade at now.
+      const entryDurationMs =
+        trendSignal.entryTimeframe === "H4" ? 4 * 3_600_000 : 3_600_000;
+      const completedAt = Date.parse(lastCandle.time) + entryDurationMs;
+      const ageMinutes = (Date.now() - completedAt) / 60_000;
+      if (ageMinutes > config.maxSignalAgeMinutes) {
+        details.push({ symbol, action: "STALE_DATA" });
+        continue;
+      }
+
+      // Every fresh strategy signal is logged, whether or not a paper trade is
+      // opened for it. Logging only the trades that pass the paper-trading
+      // checks below would bias the track record.
+      const setupScore = scoreForwardSetup(trendSignal.direction, entryCandles);
+      await recordSignalLog(
+        {
+          signalKey,
+          symbol,
+          direction: trendSignal.direction,
+          strategyName: "Trend Pullback",
+          strategyVersion: TREND_PULLBACK_STRATEGY_VERSION,
+          entryTimeframe: signalTimeframe,
+          signalTime: lastCandle.time,
+          expiresAt: getSignalPlanExpiresAt(lastCandle.time, signalTimeframe),
+          entry: (trendSignal.entryMin + trendSignal.entryMax) / 2,
+          entryMin: trendSignal.entryMin,
+          entryMax: trendSignal.entryMax,
+          stop: trendSignal.stopLoss,
+          target: trendSignal.takeProfit,
+          ruleScore: setupScore.score,
+          ruleGrade: setupScore.grade,
+          setup: {
+            trend: trendSignal.trendDirection,
+            pullbackConfirmed: trendSignal.pullbackConfirmed,
+            entryConfirmation: "Confirmed",
+            riskValidation: "Passed",
+            rsi14: setupScore.rsi14,
+            targetBasis: trendSignal.targetBasis ?? null,
+            riskReward: trendSignal.riskReward,
+            reason: trendSignal.reason,
+            source: "hourly-forward-test",
+          },
+        },
+        client,
+      );
+
       const openCheck = await client.query(
         `SELECT id FROM paper_trades
          WHERE session_id = $1 AND symbol = $2 AND status = 'OPEN'`,
@@ -529,18 +580,6 @@ export async function syncForwardTestTrades(options?: {
       );
       if ((openCheck.rowCount ?? 0) > 0) {
         details.push({ symbol, action: "SKIPPED_ALREADY_OPEN" });
-        continue;
-      }
-
-      // Never open a trade on an old candle. If the data feed stalls, the
-      // newest stored candle can be hours old, and its close is not a price
-      // anyone could trade at now.
-      const entryDurationMs =
-        trendSignal.entryTimeframe === "H4" ? 4 * 3_600_000 : 3_600_000;
-      const completedAt = Date.parse(lastCandle.time) + entryDurationMs;
-      const ageMinutes = (Date.now() - completedAt) / 60_000;
-      if (ageMinutes > config.maxSignalAgeMinutes) {
-        details.push({ symbol, action: "STALE_DATA" });
         continue;
       }
 
@@ -587,36 +626,6 @@ export async function syncForwardTestTrades(options?: {
         details.push({ symbol, action: "NO_SIGNAL" });
         continue;
       }
-      const signalEntry = (trendSignal.entryMin + trendSignal.entryMax) / 2;
-      const setupScore = scoreForwardSetup(trendSignal.direction, entryCandles);
-      await recordSignalLog(
-        {
-          signalKey,
-          symbol,
-          direction: trendSignal.direction,
-          strategyName: "Trend Pullback",
-          entryTimeframe: signalTimeframe,
-          signalTime: lastCandle.time,
-          expiresAt: getSignalPlanExpiresAt(lastCandle.time, signalTimeframe),
-          entry: signalEntry,
-          stop,
-          target,
-          ruleScore: setupScore.score,
-          ruleGrade: setupScore.grade,
-          setup: {
-            trend: trendSignal.trendDirection,
-            pullbackConfirmed: trendSignal.pullbackConfirmed,
-            entryConfirmation: "Confirmed",
-            riskValidation: "Passed",
-            rsi14: setupScore.rsi14,
-            targetBasis: trendSignal.targetBasis ?? null,
-            riskReward: trendSignal.riskReward,
-            reason: trendSignal.reason,
-            source: "hourly-forward-test",
-          },
-        },
-        client,
-      );
       const pipValueUsdPerLot = symbol.endsWith("JPY")
         ? (100_000 * pip) / marketPrice
         : 100_000 * pip;

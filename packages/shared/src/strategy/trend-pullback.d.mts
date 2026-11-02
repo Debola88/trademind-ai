@@ -1,3 +1,5 @@
+export declare const TREND_PULLBACK_STRATEGY_VERSION: string;
+
 export type TrendPullbackCandle = {
   time: string;
   open: number;
