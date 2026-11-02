@@ -48,6 +48,7 @@ type StoredCandleRow = {
 
 type PoolGlobal = typeof globalThis & {
   marketDataPool?: Pool;
+  marketDataBulkPool?: Pool;
 };
 
 export function getPool() {
@@ -104,6 +105,57 @@ function upsertCandleChunk(
       source,
     ],
   );
+}
+
+/**
+ * A separate pool for large read-only queries (years of candles). The shared
+ * pool above cuts queries at 5 seconds, which is right for page requests but
+ * too short to read tens of thousands of candles.
+ */
+function getBulkPool() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not configured on the server.");
+  }
+  const sharedGlobal = globalThis as PoolGlobal;
+  sharedGlobal.marketDataBulkPool ??= new Pool({
+    connectionString,
+    max: 2,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 30_000,
+    statement_timeout: 25_000,
+  });
+  return sharedGlobal.marketDataBulkPool;
+}
+
+/**
+ * All stored Tiingo candles for a pair and timeframe from `sinceMs` on,
+ * oldest first. Used by the strategy tester.
+ */
+export async function getCandlesForTester(options: {
+  symbol: MarketSymbol;
+  timeframe: MarketTimeframe;
+  sinceMs?: number;
+}) {
+  const since = options.sinceMs !== undefined && Number.isFinite(options.sinceMs)
+    ? new Date(options.sinceMs)
+    : null;
+  const result = await getBulkPool().query<StoredCandleRow>(
+    `SELECT candle_time, open::text, high::text, low::text, close::text
+     FROM market_candles
+     WHERE symbol = $1 AND timeframe = $2 AND source = 'Tiingo'
+       AND ($3::timestamptz IS NULL OR candle_time >= $3)
+     ORDER BY candle_time`,
+    [options.symbol, options.timeframe, since],
+  );
+  return result.rows.map((row) => ({
+    time: row.candle_time.toISOString(),
+    open: Number(row.open),
+    high: Number(row.high),
+    low: Number(row.low),
+    close: Number(row.close),
+  }));
 }
 
 export async function saveCandles(

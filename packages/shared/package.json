@@ -70,6 +70,14 @@
     "./backtest/report": {
       "types": "./src/backtest/report.d.mts",
       "import": "./src/backtest/report.mjs"
+    },
+    "./tester/entitlements": {
+      "types": "./src/tester/entitlements.d.mts",
+      "import": "./src/tester/entitlements.mjs"
+    },
+    "./tester/candle-codec": {
+      "types": "./src/tester/candle-codec.d.mts",
+      "import": "./src/tester/candle-codec.mjs"
     }
   }
 }
