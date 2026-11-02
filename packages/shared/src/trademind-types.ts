@@ -4,6 +4,7 @@ export type PageId =
   | "ai-signals"
   | "strategy-builder"
   | "backtesting"
+  | "tester"
   | "paper-trading"
   | "trade-history"
   | "settings";

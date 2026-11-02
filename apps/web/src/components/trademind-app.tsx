@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History } from "lucide-react";
+import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History, FlaskConical } from "lucide-react";
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { useLocalStorageState } from "@/lib/use-local-storage-state";
 
@@ -13,6 +13,7 @@ import { MarketAnalysis } from "@/components/pages/market-analysis-page";
 import { SignalsPage } from "@/components/pages/signals-page";
 import { StrategyBuilder } from "@/components/pages/strategy-builder-page";
 import { Backtesting } from "@/components/pages/backtesting-page";
+import { TesterPage } from "@/components/pages/tester-page";
 import { PaperTrading } from "@/components/pages/paper-trading-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
@@ -431,6 +432,7 @@ const navGroups = [
         label: "Backtesting",
         icon: FileChartColumn,
       },
+      { id: "tester" as const, label: "Strategy Tester", icon: FlaskConical },
       { id: "paper-trading" as const, label: "Paper Trading", icon: Wallet },
       { id: "trade-history" as const, label: "Trade History", icon: History },
     ],
@@ -447,6 +449,7 @@ const pageRouteMap: Record<PageId, string> = {
   "ai-signals": "/ai-signals",
   "strategy-builder": "/strategy-builder",
   backtesting: "/backtesting",
+  tester: "/tester",
   "paper-trading": "/paper-trading",
   "trade-history": "/trade-history",
   settings: "/settings",
@@ -1151,6 +1154,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     "ai-signals": "Technical Signals",
     "strategy-builder": "Strategy Builder",
     backtesting: "Backtesting",
+    tester: "Strategy Tester",
     "paper-trading": "Paper Trading",
     "trade-history": "Trade History",
     settings: "Settings",
@@ -1731,6 +1735,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               }}
             />
           )}
+          {page === "tester" && <TesterPage />}
           {page === "paper-trading" && (
             <PaperTrading
               positions={positions.filter((position) => position.status === "OPEN")}
@@ -1806,6 +1811,8 @@ const pageDescriptions: Record<PageId, string> = {
     "Define the rules that govern when a model signal can become a setup.",
   backtesting:
     "Evaluate strategy behavior against historical data assumptions.",
+  tester:
+    "Test any strategy on history it was not shaped around, with costs included.",
   "paper-trading":
     "Practice execution in a simulated environment. No real orders are sent.",
   "trade-history":
