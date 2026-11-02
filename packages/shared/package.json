@@ -34,6 +34,10 @@
     "./strategy/trend-trading": {
       "types": "./src/strategy/trend-trading.d.mts",
       "import": "./src/strategy/trend-trading.mjs"
+    },
+    "./strategy/top-down-structure": {
+      "types": "./src/strategy/top-down-structure.d.mts",
+      "import": "./src/strategy/top-down-structure.mjs"
     }
   }
 }

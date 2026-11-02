@@ -19,6 +19,7 @@ import {
   type RSummary,
 } from "@trademind/shared/strategy-validation";
 import { TREND_PULLBACK_STRATEGY_VERSION } from "@trademind/shared/strategy/trend-pullback";
+import { TOP_DOWN_STRUCTURE_STRATEGY_VERSION } from "@trademind/shared/strategy/top-down-structure";
 
 async function loadLocalEnv() {
   for (const filename of [".env.local", ".env"]) {
@@ -73,17 +74,29 @@ async function main() {
   await loadLocalEnv();
   const jsonIndex = process.argv.indexOf("--json");
   const jsonPath = jsonIndex === -1 ? null : process.argv[jsonIndex + 1];
+  const strategyIndex = process.argv.indexOf("--strategy");
+  const strategy = strategyIndex === -1 ? "trend-pullback" : process.argv[strategyIndex + 1];
+  if (strategy !== "trend-pullback" && strategy !== "top-down-structure") {
+    throw new Error("--strategy must be trend-pullback or top-down-structure.");
+  }
+  const strategyVersion =
+    strategy === "trend-pullback" ? TREND_PULLBACK_STRATEGY_VERSION : TOP_DOWN_STRUCTURE_STRATEGY_VERSION;
+  const tunable = strategy === "trend-pullback";
   const costs = {
     spreadPips: readNumber("FORWARD_TEST_SPREAD_PIPS", 0.4),
     slippagePips: readNumber("FORWARD_TEST_SLIPPAGE_PIPS", 0.2),
     commissionPerLotPerSideUsd: readNumber("FORWARD_TEST_COMMISSION_USD_PER_LOT_PER_SIDE", 3.5),
   };
 
-  console.log(`Walk-forward validation: ${TREND_PULLBACK_STRATEGY_VERSION} (H1 entries)`);
+  console.log(`Walk-forward validation: ${strategyVersion} (H1 entries)`);
   console.log(
     `Costs: ${costs.spreadPips} pip spread, ${costs.slippagePips} pip slippage per side, $${costs.commissionPerLotPerSideUsd}/lot/side commission`,
   );
-  console.log("Windows: 180-day training, 60-day unseen test, rolling forward.\n");
+  console.log(
+    tunable
+      ? "Windows: 180-day training, 60-day unseen test, rolling forward.\n"
+      : "Fixed rules, nothing tuned: rolling 60-day test windows after a 180-day warm-up.\n",
+  );
 
   // Load every pair before the CPU-heavy walk-forward starts, so the database
   // connection is not left idle (and timed out) between queries.
@@ -138,6 +151,7 @@ async function main() {
     const started = Date.now();
     const result = runTrendPullbackWalkForward({
       symbol,
+      strategy,
       dailyCandles: daily.candles,
       hourlyCandles: hourly.candles,
       costs,
@@ -156,7 +170,9 @@ async function main() {
     }
     console.log(`  Out-of-sample: ${formatSummary(summary)}`);
     console.log(
-      `  Chosen stop limit per fold (ATR): ${result.folds.map((fold) => fold.chosenMaxStopAtr).join(", ")}\n`,
+      tunable
+        ? `  Chosen stop limit per fold (ATR): ${result.folds.map((fold) => fold.chosenMaxStopAtr).join(", ")}\n`
+        : `  Trades per test window: ${result.folds.map((fold) => fold.testTrades).join(", ")}\n`,
     );
   }
 
@@ -169,15 +185,24 @@ async function main() {
     console.log(`(${openAtWindowEnd} trades were still open at a window end and are marked to the last close.)`);
   }
 
-  console.log("\n=== Sensitivity: each stop limit held fixed across all test windows ===");
-  const candidates = results[0]?.sensitivity.map((entry) => entry.maxStopAtr) ?? [];
-  for (const maxStopAtr of candidates) {
-    const trades = results.flatMap(
-      (result) => result.sensitivity.find((entry) => entry.maxStopAtr === maxStopAtr)?.trades ?? [],
-    );
-    console.log(`  ${maxStopAtr.toFixed(1)} ATR: ${formatSummary(summarizeR(trades.map((trade) => trade.netR)))}`);
+  if (tunable) {
+    console.log("\n=== Sensitivity: each stop limit held fixed across all test windows ===");
+    const candidates = results[0]?.sensitivity.map((entry) => entry.maxStopAtr) ?? [];
+    for (const maxStopAtr of candidates) {
+      const trades = results.flatMap(
+        (result) => result.sensitivity.find((entry) => entry.maxStopAtr === maxStopAtr)?.trades ?? [],
+      );
+      console.log(
+        `  ${maxStopAtr === null ? "no cap" : `${maxStopAtr.toFixed(1)} ATR`}: ${formatSummary(summarizeR(trades.map((trade) => trade.netR)))}`,
+      );
+    }
+    console.log("  A real edge should stay positive across neighbouring settings, not only at one.");
   }
-  console.log("  A real edge should stay positive across neighbouring settings, not only at one.");
+
+  console.log("\n=== Out-of-sample by pair ===");
+  for (const result of results) {
+    console.log(`  ${result.symbol}: ${formatSummary(summarizeR(result.outOfSampleTrades.map((trade) => trade.netR)))}`);
+  }
 
   const risk = monteCarloRisk(pooledR, { riskPercent: 1 });
   if (risk) {
@@ -204,7 +229,7 @@ async function main() {
     await writeFile(
       jsonPath,
       JSON.stringify(
-        { strategyVersion: TREND_PULLBACK_STRATEGY_VERSION, costs, results, gate, monteCarlo: risk },
+        { strategyVersion, costs, results, gate, monteCarlo: risk },
         null,
         2,
       ),

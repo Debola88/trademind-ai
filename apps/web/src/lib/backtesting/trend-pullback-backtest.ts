@@ -3,6 +3,7 @@ import {
   defaultMaxStopAtrByTimeframe,
 } from "@trademind/shared/strategy/trend-pullback";
 import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-trading";
+import { buildTopDownStructureSignal } from "@trademind/shared/strategy/top-down-structure";
 
 type Candle = {
   time: string;
@@ -162,7 +163,7 @@ export function runTrendPullbackBacktest({
   dailyCandles: Candle[];
   hourlyCandles: Candle[];
   entryTimeframe?: "H1" | "H4";
-  strategy?: "trend-pullback" | "trend-trading";
+  strategy?: "trend-pullback" | "trend-trading" | "top-down-structure";
   requestedDays: number;
   startingBalance: number;
   spreadPips: number;
@@ -329,7 +330,14 @@ export function runTrendPullbackBacktest({
           signalCloseTime,
       );
       const signal =
-        strategy === "trend-trading"
+        strategy === "top-down-structure"
+          ? buildTopDownStructureSignal({
+              symbol,
+              dailyCandles: availableDaily,
+              h1Candles: entryCandles.slice(Math.max(0, signalIndex - 59), signalIndex + 1),
+              generatedAt: new Date(signalCloseTime).toISOString(),
+            })
+          : strategy === "trend-trading"
           ? buildTrendTradingSignal({
               symbol,
               dailyCandles: availableDaily,

@@ -17,7 +17,7 @@ export type WalkForwardTrade = {
   symbol: string;
   entryTime: string;
   netR: number;
-  maxStopAtr: number;
+  maxStopAtr: number | null;
   closedInWindow: boolean;
 };
 
@@ -25,15 +25,18 @@ export type WalkForwardFold = {
   trainStart: string;
   testStart: string;
   testEnd: string;
-  chosenMaxStopAtr: number;
+  chosenMaxStopAtr: number | null;
   trainTrades: number;
   trainAvgR: number | null;
   testTrades: number;
   testAvgR: number | null;
 };
 
+export type WalkForwardStrategy = "trend-pullback" | "top-down-structure";
+
 export type WalkForwardResult = {
   symbol: string;
+  strategy: WalkForwardStrategy;
   trainDays: number;
   testDays: number;
   folds: WalkForwardFold[];
@@ -42,7 +45,7 @@ export type WalkForwardResult = {
   outOfSampleTrades: WalkForwardTrade[];
   /** Each candidate held fixed across every test window: shows how sensitive
    *  results are to the setting. Not out-of-sample for model selection. */
-  sensitivity: Array<{ maxStopAtr: number; trades: WalkForwardTrade[] }>;
+  sensitivity: Array<{ maxStopAtr: number | null; trades: WalkForwardTrade[] }>;
 };
 
 function toTimestamp(value: string) {
@@ -68,7 +71,8 @@ function runWindow(options: {
   hourlyCandles: Candle[];
   startMs: number;
   endMs: number;
-  maxStopAtr: number;
+  maxStopAtr: number | null;
+  strategy: WalkForwardStrategy;
   costs: WalkForwardCosts;
 }): WalkForwardTrade[] {
   const hourly = options.hourlyCandles.filter(
@@ -82,16 +86,18 @@ function runWindow(options: {
     dailyCandles: daily,
     hourlyCandles: hourly,
     entryTimeframe: "H1",
-    strategy: "trend-pullback",
+    strategy: options.strategy,
     requestedDays: (options.endMs - options.startMs) / DAY_MS,
     startingBalance: 10_000,
     spreadPips: options.costs.spreadPips,
     slippagePips: options.costs.slippagePips,
     commissionPerLotPerSideUsd: options.costs.commissionPerLotPerSideUsd,
-    maxStopAtrByTimeframe: {
-      H1: options.maxStopAtr,
-      H4: defaultMaxStopAtrByTimeframe.H4,
-    },
+    // null means no ATR cap on the stop (strategies whose stop is set by
+    // higher-timeframe structure rather than entry-candle volatility).
+    maxStopAtrByTimeframe:
+      options.maxStopAtr === null
+        ? null
+        : { H1: options.maxStopAtr, H4: defaultMaxStopAtrByTimeframe.H4 },
   });
   return summary.trades
     .filter((trade) => {
@@ -126,25 +132,29 @@ export function runTrendPullbackWalkForward({
   dailyCandles,
   hourlyCandles,
   costs,
+  strategy = "trend-pullback",
   trainDays = 180,
   testDays = 60,
-  candidateMaxStopAtr = [1.5, 2, 2.5, 3],
+  candidateMaxStopAtr = strategy === "trend-pullback" ? [1.5, 2, 2.5, 3] : [null],
   minTrainTrades = 10,
 }: {
   symbol: string;
   dailyCandles: Candle[];
   hourlyCandles: Candle[];
   costs: WalkForwardCosts;
+  /** Strategies with nothing to tune use a single null candidate: every fold
+   *  is then a plain run on unseen data with no setting chosen. */
+  strategy?: WalkForwardStrategy;
   trainDays?: number;
   testDays?: number;
-  candidateMaxStopAtr?: number[];
+  candidateMaxStopAtr?: Array<number | null>;
   minTrainTrades?: number;
 }): WalkForwardResult {
   if (
     !(trainDays > 0) ||
     !(testDays > 0) ||
     candidateMaxStopAtr.length === 0 ||
-    candidateMaxStopAtr.some((value) => !(value > 0))
+    candidateMaxStopAtr.some((value) => value !== null && !(value > 0))
   ) {
     throw new Error("Walk-forward windows and candidate settings must be positive.");
   }
@@ -152,6 +162,7 @@ export function runTrendPullbackWalkForward({
   const hourly = [...hourlyCandles].sort((a, b) => toTimestamp(a.time) - toTimestamp(b.time));
   const empty: WalkForwardResult = {
     symbol,
+    strategy,
     trainDays,
     testDays,
     folds: [],
@@ -167,7 +178,7 @@ export function runTrendPullbackWalkForward({
     toTimestamp(hourly[59].time) + HOUR_MS,
   );
   const dataEndMs = toTimestamp(hourly.at(-1)!.time) + HOUR_MS;
-  const defaultSetting = defaultMaxStopAtrByTimeframe.H1;
+  const defaultSetting = strategy === "trend-pullback" ? defaultMaxStopAtrByTimeframe.H1 : null;
 
   const result = empty;
   for (
@@ -179,6 +190,10 @@ export function runTrendPullbackWalkForward({
     const testEndMs = testStartMs + testDays * DAY_MS;
 
     const trainScores = candidateMaxStopAtr.map((maxStopAtr) => {
+      // With a single candidate there is nothing to choose, so skip training.
+      if (candidateMaxStopAtr.length === 1) {
+        return { maxStopAtr, trades: [] as WalkForwardTrade[], avgR: null as number | null };
+      }
       const trades = runWindow({
         symbol,
         dailyCandles: daily,
@@ -186,6 +201,7 @@ export function runTrendPullbackWalkForward({
         startMs: trainStartMs,
         endMs: testStartMs,
         maxStopAtr,
+        strategy,
         costs,
       });
       return { maxStopAtr, trades, avgR: average(trades.map((trade) => trade.netR)) };
@@ -213,6 +229,7 @@ export function runTrendPullbackWalkForward({
         startMs: testStartMs,
         endMs: testEndMs,
         maxStopAtr,
+        strategy,
         costs,
       }),
     }));
