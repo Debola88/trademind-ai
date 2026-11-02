@@ -17,9 +17,11 @@ export type MarketTimeframe = (typeof marketTimeframes)[number];
 /**
  * Keep enough hourly candles for the 90-day holdout backtest and its warm-up,
  * while bounding the faster and slower chart timeframes to a finite history.
+ * 15-minute history covers about 1.5 years so 15-minute entry strategies can
+ * be walk-forward tested.
  */
 export const marketCandleRetentionLimits: Record<MarketTimeframe, number> = {
-  "15min": 3_000,
+  "15min": 40_000,
   "1h": 10_000,
   "4h": 1_500,
   "1day": 1_000,
@@ -66,6 +68,44 @@ export function getPool() {
   return sharedGlobal.marketDataPool;
 }
 
+const SAVE_CHUNK_SIZE = 5_000;
+
+function upsertCandleChunk(
+  client: PoolClient,
+  symbol: MarketSymbol,
+  timeframe: MarketTimeframe,
+  candles: StoredCandle[],
+  source: string,
+) {
+  return client.query(
+    `INSERT INTO market_candles
+      (symbol, timeframe, candle_time, open, high, low, close, source)
+     SELECT candle.symbol, candle.timeframe, candle.candle_time,
+            candle.open, candle.high, candle.low, candle.close, $8
+     FROM UNNEST(
+       $1::text[], $2::text[], $3::timestamptz[],
+       $4::numeric[], $5::numeric[], $6::numeric[], $7::numeric[]
+     ) AS candle(symbol, timeframe, candle_time, open, high, low, close)
+     ON CONFLICT (symbol, timeframe, candle_time) DO UPDATE SET
+       open = EXCLUDED.open,
+       high = EXCLUDED.high,
+       low = EXCLUDED.low,
+       close = EXCLUDED.close,
+       source = EXCLUDED.source,
+       updated_at = now()`,
+    [
+      candles.map(() => symbol),
+      candles.map(() => timeframe),
+      candles.map((candle) => candle.time),
+      candles.map((candle) => candle.open),
+      candles.map((candle) => candle.high),
+      candles.map((candle) => candle.low),
+      candles.map((candle) => candle.close),
+      source,
+    ],
+  );
+}
+
 export async function saveCandles(
   symbol: MarketSymbol,
   timeframe: MarketTimeframe,
@@ -84,33 +124,15 @@ export async function saveCandles(
   const client: PoolClient = await pool.connect();
   try {
     await client.query("BEGIN");
-    const saved = await client.query(
-      `INSERT INTO market_candles
-        (symbol, timeframe, candle_time, open, high, low, close, source)
-       SELECT candle.symbol, candle.timeframe, candle.candle_time,
-              candle.open, candle.high, candle.low, candle.close, $8
-       FROM UNNEST(
-         $1::text[], $2::text[], $3::timestamptz[],
-         $4::numeric[], $5::numeric[], $6::numeric[], $7::numeric[]
-       ) AS candle(symbol, timeframe, candle_time, open, high, low, close)
-       ON CONFLICT (symbol, timeframe, candle_time) DO UPDATE SET
-         open = EXCLUDED.open,
-         high = EXCLUDED.high,
-         low = EXCLUDED.low,
-         close = EXCLUDED.close,
-         source = EXCLUDED.source,
-         updated_at = now()`,
-      [
-        candles.map(() => symbol),
-        candles.map(() => timeframe),
-        candles.map((candle) => candle.time),
-        candles.map((candle) => candle.open),
-        candles.map((candle) => candle.high),
-        candles.map((candle) => candle.low),
-        candles.map((candle) => candle.close),
-        source,
-      ],
-    );
+    // Upsert in chunks so each statement stays inside the pool's statement
+    // timeout even for large backfills; all chunks share one transaction.
+    let savedRows = 0;
+    for (let start = 0; start < candles.length; start += SAVE_CHUNK_SIZE) {
+      const chunk = candles.slice(start, start + SAVE_CHUNK_SIZE);
+      const saved = await upsertCandleChunk(client, symbol, timeframe, chunk, source);
+      savedRows += saved.rowCount ?? chunk.length;
+    }
+    const saved = { rowCount: savedRows };
 
     // Keep only the newest N candles for this pair/timeframe. This runs in the
     // same transaction as the upsert so a refresh cannot leave partial cleanup.

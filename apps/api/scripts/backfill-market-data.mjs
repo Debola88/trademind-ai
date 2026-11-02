@@ -7,12 +7,20 @@ const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:3000")
 const secret = process.env.MARKET_DATA_INGEST_SECRET;
 const count = Number(process.argv[2] ?? "5000");
 const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
-const symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+const allSymbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+// MARKET_DATA_BACKFILL_SYMBOLS="EUR/USD,GBP/USD" limits a run to some pairs, so a
+// large backfill can be split across clock hours to respect the Tiingo hourly limit.
+const symbols = process.env.MARKET_DATA_BACKFILL_SYMBOLS?.trim()
+  ? process.env.MARKET_DATA_BACKFILL_SYMBOLS.split(",").map((value) => value.trim()).filter(Boolean)
+  : allSymbols;
+if (symbols.some((symbol) => !allSymbols.includes(symbol))) {
+  throw new Error(`MARKET_DATA_BACKFILL_SYMBOLS must only contain: ${allSymbols.join(", ")}`);
+}
 const allTimeframes = ["15min", "1h", "4h", "1day"];
 // Never request more candles than the app keeps (marketCandleRetentionLimits
 // in src/lib/market-data-store.ts); anything beyond that is deleted again.
-// The ingest endpoint's backfill mode accepts 200 to 20,000 candles.
-const maxUsefulCount = { "15min": 3000, "1h": 10000, "4h": 1500, "1day": 1000 };
+// The ingest endpoint's backfill mode accepts 200 to 40,000 candles.
+const maxUsefulCount = { "15min": 40000, "1h": 10000, "4h": 1500, "1day": 1000 };
 const requestedTimeframes = process.env.MARKET_DATA_BACKFILL_TIMEFRAMES?.trim();
 const timeframes = requestedTimeframes
   ? requestedTimeframes.split(",").map((value) => value.trim()).filter(Boolean)
@@ -27,8 +35,8 @@ if (unknownTimeframes.length > 0) {
 if (!secret) {
   throw new Error("Set MARKET_DATA_INGEST_SECRET before running the backfill.");
 }
-if (!Number.isInteger(count) || count < 2000 || count > 20000) {
-  throw new Error("Choose a candle count between 2000 and 20000.");
+if (!Number.isInteger(count) || count < 2000 || count > 40000) {
+  throw new Error("Choose a candle count between 2000 and 40000.");
 }
 if (!Number.isInteger(delayMs) || delayMs < 0) {
   throw new Error("MARKET_DATA_BACKFILL_DELAY_MS must be a non-negative integer.");
