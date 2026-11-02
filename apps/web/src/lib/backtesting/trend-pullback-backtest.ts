@@ -4,6 +4,11 @@ import {
 } from "@trademind/shared/strategy/trend-pullback";
 import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-trading";
 import { buildTopDownStructureSignal } from "@trademind/shared/strategy/top-down-structure";
+import {
+  buildEmaBreakoutSignal,
+  EMA_BREAKOUT_VARIANTS,
+  emaBreakoutExitTriggered,
+} from "@trademind/shared/strategy/ema-breakout";
 
 type Candle = {
   time: string;
@@ -32,7 +37,7 @@ export type TrendBacktestTrade = {
 
 export type TrendBacktestSummary = {
   symbol: string;
-  entryTimeframe: "H1" | "H4";
+  entryTimeframe: "H1" | "H4" | "M15";
   totalTrades: number;
   closedTrades: number;
   winRatePct: number;
@@ -112,7 +117,7 @@ function isValidCandle(candle: Candle) {
 
 function emptySummary(
   symbol: string,
-  entryTimeframe: "H1" | "H4",
+  entryTimeframe: "H1" | "H4" | "M15",
   startingBalance: number,
   entryCandles: Candle[],
   inSampleCandleCount: number,
@@ -162,8 +167,14 @@ export function runTrendPullbackBacktest({
   symbol: string;
   dailyCandles: Candle[];
   hourlyCandles: Candle[];
-  entryTimeframe?: "H1" | "H4";
-  strategy?: "trend-pullback" | "trend-trading" | "top-down-structure";
+  /** M15 is only used by the 15-minute EMA breakout variant. */
+  entryTimeframe?: "H1" | "H4" | "M15";
+  strategy?:
+    | "trend-pullback"
+    | "trend-trading"
+    | "top-down-structure"
+    | "ema-breakout-swing"
+    | "ema-breakout-day";
   requestedDays: number;
   startingBalance: number;
   spreadPips: number;
@@ -197,9 +208,16 @@ export function runTrendPullbackBacktest({
   const entryCandles = [...hourlyCandles].sort(
     (a, b) => toTimestamp(a.time) - toTimestamp(b.time),
   );
-  const entryDurationMs = entryTimeframe === "H1"
-    ? 60 * 60 * 1000
-    : 4 * 60 * 60 * 1000;
+  const entryDurationMs = entryTimeframe === "M15"
+    ? 15 * 60 * 1000
+    : entryTimeframe === "H1"
+      ? 60 * 60 * 1000
+      : 4 * 60 * 60 * 1000;
+  // The EMA breakout strategy needs a longer window for the 50 EMA (and, on
+  // 15-minute entries, to build its 1-hour and 4-hour structure).
+  const emaBreakoutVariant =
+    strategy === "ema-breakout-swing" ? "swing" : strategy === "ema-breakout-day" ? "day" : null;
+  const signalLookback = emaBreakoutVariant ? EMA_BREAKOUT_VARIANTS[emaBreakoutVariant].lookback : 60;
   const latestEntryCandle = entryCandles.at(-1);
   if (!latestEntryCandle || daily.length < 200 || entryCandles.length < 60) {
     return emptySummary(
@@ -275,10 +293,17 @@ export function runTrendPullbackBacktest({
               maxStopAtrByTimeframe,
             })
           : null;
+      const emaExit =
+        emaBreakoutVariant !== null &&
+        emaBreakoutExitTriggered(
+          entryCandles.slice(Math.max(0, index - signalLookback + 1), index + 1),
+          trade.direction,
+        );
       const trendReversed =
-        reversalSignal != null &&
-        reversalSignal.direction !== "WAIT" &&
-        reversalSignal.direction !== trade.direction;
+        emaExit ||
+        (reversalSignal != null &&
+          reversalSignal.direction !== "WAIT" &&
+          reversalSignal.direction !== trade.direction);
       const result = stopTouched
         ? "Stop"
         : targetTouched
@@ -330,7 +355,18 @@ export function runTrendPullbackBacktest({
           signalCloseTime,
       );
       const signal =
-        strategy === "top-down-structure"
+        emaBreakoutVariant !== null
+          ? buildEmaBreakoutSignal({
+              symbol,
+              variant: emaBreakoutVariant,
+              dailyCandles: availableDaily,
+              entryCandles: entryCandles.slice(
+                Math.max(0, signalIndex - signalLookback + 1),
+                signalIndex + 1,
+              ),
+              generatedAt: new Date(signalCloseTime).toISOString(),
+            })
+          : strategy === "top-down-structure"
           ? buildTopDownStructureSignal({
               symbol,
               dailyCandles: availableDaily,
@@ -376,6 +412,7 @@ export function runTrendPullbackBacktest({
           : signal.stopLoss > entry && signal.takeProfit < entry;
         const stopWithinAtrLimit =
           maxStopAtrByTimeframe === null ||
+          entryTimeframe === "M15" ||
           (atrValue > 0 &&
             Math.abs(entry - signal.stopLoss) <=
               atrValue * maxStopAtrByTimeframe[entryTimeframe]);

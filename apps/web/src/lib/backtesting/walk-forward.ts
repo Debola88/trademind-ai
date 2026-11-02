@@ -32,7 +32,19 @@ export type WalkForwardFold = {
   testAvgR: number | null;
 };
 
-export type WalkForwardStrategy = "trend-pullback" | "top-down-structure";
+export type WalkForwardStrategy =
+  | "trend-pullback"
+  | "top-down-structure"
+  | "ema-breakout-swing"
+  | "ema-breakout-day";
+
+/** Entry candle size per strategy; the 15-minute EMA variant passes 15-minute
+ *  candles in the hourlyCandles argument. */
+function entryTimeframeFor(strategy: WalkForwardStrategy) {
+  return strategy === "ema-breakout-day"
+    ? { label: "M15" as const, ms: 15 * 60 * 1000 }
+    : { label: "H1" as const, ms: HOUR_MS };
+}
 
 export type WalkForwardResult = {
   symbol: string;
@@ -76,7 +88,7 @@ function runWindow(options: {
   costs: WalkForwardCosts;
 }): WalkForwardTrade[] {
   const hourly = options.hourlyCandles.filter(
-    (candle) => toTimestamp(candle.time) + HOUR_MS <= options.endMs,
+    (candle) => toTimestamp(candle.time) + entryTimeframeFor(options.strategy).ms <= options.endMs,
   );
   const daily = options.dailyCandles.filter(
     (candle) => toTimestamp(candle.time) < options.endMs,
@@ -85,7 +97,7 @@ function runWindow(options: {
     symbol: options.symbol,
     dailyCandles: daily,
     hourlyCandles: hourly,
-    entryTimeframe: "H1",
+    entryTimeframe: entryTimeframeFor(options.strategy).label,
     strategy: options.strategy,
     requestedDays: (options.endMs - options.startMs) / DAY_MS,
     startingBalance: 10_000,
@@ -175,9 +187,9 @@ export function runTrendPullbackWalkForward({
   // and 60 hourly candles exist for the entry indicators.
   const warmedUpMs = Math.max(
     toTimestamp(daily[MIN_DAILY_WARMUP - 1].time) + DAY_MS,
-    toTimestamp(hourly[59].time) + HOUR_MS,
+    toTimestamp(hourly[59].time) + entryTimeframeFor(strategy).ms,
   );
-  const dataEndMs = toTimestamp(hourly.at(-1)!.time) + HOUR_MS;
+  const dataEndMs = toTimestamp(hourly.at(-1)!.time) + entryTimeframeFor(strategy).ms;
   const defaultSetting = strategy === "trend-pullback" ? defaultMaxStopAtrByTimeframe.H1 : null;
 
   const result = empty;

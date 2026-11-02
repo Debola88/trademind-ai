@@ -20,6 +20,7 @@ import {
 } from "@trademind/shared/strategy-validation";
 import { TREND_PULLBACK_STRATEGY_VERSION } from "@trademind/shared/strategy/trend-pullback";
 import { TOP_DOWN_STRUCTURE_STRATEGY_VERSION } from "@trademind/shared/strategy/top-down-structure";
+import { EMA_BREAKOUT_STRATEGY_VERSION } from "@trademind/shared/strategy/ema-breakout";
 
 async function loadLocalEnv() {
   for (const filename of [".env.local", ".env"]) {
@@ -76,11 +77,18 @@ async function main() {
   const jsonPath = jsonIndex === -1 ? null : process.argv[jsonIndex + 1];
   const strategyIndex = process.argv.indexOf("--strategy");
   const strategy = strategyIndex === -1 ? "trend-pullback" : process.argv[strategyIndex + 1];
-  if (strategy !== "trend-pullback" && strategy !== "top-down-structure") {
-    throw new Error("--strategy must be trend-pullback or top-down-structure.");
+  const strategies = ["trend-pullback", "top-down-structure", "ema-breakout-swing", "ema-breakout-day"] as const;
+  if (!strategies.includes(strategy as (typeof strategies)[number])) {
+    throw new Error(`--strategy must be one of: ${strategies.join(", ")}.`);
   }
   const strategyVersion =
-    strategy === "trend-pullback" ? TREND_PULLBACK_STRATEGY_VERSION : TOP_DOWN_STRUCTURE_STRATEGY_VERSION;
+    strategy === "trend-pullback"
+      ? TREND_PULLBACK_STRATEGY_VERSION
+      : strategy === "top-down-structure"
+        ? TOP_DOWN_STRUCTURE_STRATEGY_VERSION
+        : `${EMA_BREAKOUT_STRATEGY_VERSION}/${strategy === "ema-breakout-day" ? "day" : "swing"}`;
+  // The 15-minute variant enters on 15-minute candles; the others on 1-hour.
+  const entryTimeframe = strategy === "ema-breakout-day" ? "15min" : "1h";
   const tunable = strategy === "trend-pullback";
   const costs = {
     spreadPips: readNumber("FORWARD_TEST_SPREAD_PIPS", 0.4),
@@ -88,7 +96,7 @@ async function main() {
     commissionPerLotPerSideUsd: readNumber("FORWARD_TEST_COMMISSION_USD_PER_LOT_PER_SIDE", 3.5),
   };
 
-  console.log(`Walk-forward validation: ${strategyVersion} (H1 entries)`);
+  console.log(`Walk-forward validation: ${strategyVersion} (${entryTimeframe} entries)`);
   console.log(
     `Costs: ${costs.spreadPips} pip spread, ${costs.slippagePips} pip slippage per side, $${costs.commissionPerLotPerSideUsd}/lot/side commission`,
   );
@@ -110,7 +118,7 @@ async function main() {
   const history = [];
   try {
     await client.query("BEGIN READ ONLY");
-    const load = async (symbol: string, timeframe: "1day" | "1h") => {
+    const load = async (symbol: string, timeframe: "1day" | "1h" | "15min") => {
       const rows = await client.query<{
         candle_time: Date;
         open: string;
@@ -138,7 +146,7 @@ async function main() {
       history.push({
         symbol,
         daily: await load(symbol, "1day"),
-        hourly: await load(symbol, "1h"),
+        hourly: await load(symbol, entryTimeframe),
       });
     }
     await client.query("ROLLBACK");
@@ -151,7 +159,7 @@ async function main() {
     const started = Date.now();
     const result = runTrendPullbackWalkForward({
       symbol,
-      strategy,
+      strategy: strategy as (typeof strategies)[number],
       dailyCandles: daily.candles,
       hourlyCandles: hourly.candles,
       costs,
@@ -159,7 +167,7 @@ async function main() {
     results.push(result);
     const summary = summarizeR(result.outOfSampleTrades.map((trade) => trade.netR));
     console.log(
-      `${symbol}: ${daily.candles.length} daily / ${hourly.candles.length} hourly candles, ${result.folds.length} folds (${((Date.now() - started) / 1000).toFixed(1)}s)`,
+      `${symbol}: ${daily.candles.length} daily / ${hourly.candles.length} ${entryTimeframe} candles, ${result.folds.length} folds (${((Date.now() - started) / 1000).toFixed(1)}s)`,
     );
     if (result.folds.length === 0) {
       console.log(

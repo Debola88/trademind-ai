@@ -38,6 +38,10 @@
     "./strategy/top-down-structure": {
       "types": "./src/strategy/top-down-structure.d.mts",
       "import": "./src/strategy/top-down-structure.mjs"
+    },
+    "./strategy/ema-breakout": {
+      "types": "./src/strategy/ema-breakout.d.mts",
+      "import": "./src/strategy/ema-breakout.mjs"
     }
   }
 }
