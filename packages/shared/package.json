@@ -42,6 +42,10 @@
     "./strategy/ema-breakout": {
       "types": "./src/strategy/ema-breakout.d.mts",
       "import": "./src/strategy/ema-breakout.mjs"
+    },
+    "./strategy-dsl/schema": {
+      "types": "./src/strategy-dsl/schema.d.mts",
+      "import": "./src/strategy-dsl/schema.mjs"
     }
   }
 }
