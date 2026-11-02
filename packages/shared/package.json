@@ -54,6 +54,10 @@
     "./strategy-dsl/indicators": {
       "types": "./src/strategy-dsl/indicators.d.mts",
       "import": "./src/strategy-dsl/indicators.mjs"
+    },
+    "./backtest/engine": {
+      "types": "./src/backtest/engine.d.mts",
+      "import": "./src/backtest/engine.mjs"
     }
   }
 }
