@@ -1,0 +1,781 @@
+{
+  "strategyVersion": "top-down-structure@2026-11-02",
+  "costs": {
+    "spreadPips": 0.4,
+    "slippagePips": 0.2,
+    "commissionPerLotPerSideUsd": 3.5
+  },
+  "results": [
+    {
+      "symbol": "EUR/USD",
+      "strategy": "top-down-structure",
+      "trainDays": 180,
+      "testDays": 60,
+      "folds": [
+        {
+          "trainStart": "2025-06-20T06:00:00.000Z",
+          "testStart": "2025-12-17T06:00:00.000Z",
+          "testEnd": "2026-02-15T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2025-08-19T06:00:00.000Z",
+          "testStart": "2026-02-15T06:00:00.000Z",
+          "testEnd": "2026-04-16T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 2,
+          "testAvgR": -1
+        },
+        {
+          "trainStart": "2025-10-18T06:00:00.000Z",
+          "testStart": "2026-04-16T06:00:00.000Z",
+          "testEnd": "2026-06-15T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 5,
+          "testAvgR": 0.20029008144595917
+        },
+        {
+          "trainStart": "2025-12-17T06:00:00.000Z",
+          "testStart": "2026-06-15T06:00:00.000Z",
+          "testEnd": "2026-08-14T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2026-02-15T06:00:00.000Z",
+          "testStart": "2026-08-14T06:00:00.000Z",
+          "testEnd": "2026-10-13T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        }
+      ],
+      "outOfSampleTrades": [
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-02-24T06:00:00.000Z",
+          "netR": -0.9999999999999999,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-03-03T19:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-04-21T15:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-05-01T16:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-05-07T16:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-05-08T11:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "EUR/USD",
+          "entryTime": "2026-05-12T00:00:00.000Z",
+          "netR": 5.001450407229796,
+          "maxStopAtr": null,
+          "closedInWindow": false
+        }
+      ],
+      "sensitivity": [
+        {
+          "maxStopAtr": null,
+          "trades": [
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-02-24T06:00:00.000Z",
+              "netR": -0.9999999999999999,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-03-03T19:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-04-21T15:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-05-01T16:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-05-07T16:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-05-08T11:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "EUR/USD",
+              "entryTime": "2026-05-12T00:00:00.000Z",
+              "netR": 5.001450407229796,
+              "maxStopAtr": null,
+              "closedInWindow": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "symbol": "GBP/USD",
+      "strategy": "top-down-structure",
+      "trainDays": 180,
+      "testDays": 60,
+      "folds": [
+        {
+          "trainStart": "2025-06-20T06:00:00.000Z",
+          "testStart": "2025-12-17T06:00:00.000Z",
+          "testEnd": "2026-02-15T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 1,
+          "testAvgR": 2.327233115468488
+        },
+        {
+          "trainStart": "2025-08-19T06:00:00.000Z",
+          "testStart": "2026-02-15T06:00:00.000Z",
+          "testEnd": "2026-04-16T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 3,
+          "testAvgR": -1.345943418874662
+        },
+        {
+          "trainStart": "2025-10-18T06:00:00.000Z",
+          "testStart": "2026-04-16T06:00:00.000Z",
+          "testEnd": "2026-06-15T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 2,
+          "testAvgR": 3.0777637229132253
+        },
+        {
+          "trainStart": "2025-12-17T06:00:00.000Z",
+          "testStart": "2026-06-15T06:00:00.000Z",
+          "testEnd": "2026-08-14T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 1,
+          "testAvgR": -1
+        },
+        {
+          "trainStart": "2026-02-15T06:00:00.000Z",
+          "testStart": "2026-08-14T06:00:00.000Z",
+          "testEnd": "2026-10-13T06:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        }
+      ],
+      "outOfSampleTrades": [
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-01-13T11:00:00.000Z",
+          "netR": 2.327233115468488,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-02-27T17:00:00.000Z",
+          "netR": -2.0378302566239856,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-03-20T17:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-03-26T21:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-04-24T05:00:00.000Z",
+          "netR": 3.7033664789743677,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-04-30T07:00:00.000Z",
+          "netR": 2.4521609668520834,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "GBP/USD",
+          "entryTime": "2026-07-20T08:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        }
+      ],
+      "sensitivity": [
+        {
+          "maxStopAtr": null,
+          "trades": [
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-01-13T11:00:00.000Z",
+              "netR": 2.327233115468488,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-02-27T17:00:00.000Z",
+              "netR": -2.0378302566239856,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-03-20T17:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-03-26T21:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-04-24T05:00:00.000Z",
+              "netR": 3.7033664789743677,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-04-30T07:00:00.000Z",
+              "netR": 2.4521609668520834,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "GBP/USD",
+              "entryTime": "2026-07-20T08:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "symbol": "USD/JPY",
+      "strategy": "top-down-structure",
+      "trainDays": 180,
+      "testDays": 60,
+      "folds": [
+        {
+          "trainStart": "2025-04-25T12:00:00.000Z",
+          "testStart": "2025-10-22T12:00:00.000Z",
+          "testEnd": "2025-12-21T12:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2025-06-24T12:00:00.000Z",
+          "testStart": "2025-12-21T12:00:00.000Z",
+          "testEnd": "2026-02-19T12:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 3,
+          "testAvgR": 1.0430480900895824
+        },
+        {
+          "trainStart": "2025-08-23T12:00:00.000Z",
+          "testStart": "2026-02-19T12:00:00.000Z",
+          "testEnd": "2026-04-20T12:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 8,
+          "testAvgR": -1
+        },
+        {
+          "trainStart": "2025-10-22T12:00:00.000Z",
+          "testStart": "2026-04-20T12:00:00.000Z",
+          "testEnd": "2026-06-19T12:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2025-12-21T12:00:00.000Z",
+          "testStart": "2026-06-19T12:00:00.000Z",
+          "testEnd": "2026-08-18T12:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2026-02-19T12:00:00.000Z",
+          "testStart": "2026-08-18T12:00:00.000Z",
+          "testEnd": "2026-10-17T12:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        }
+      ],
+      "outOfSampleTrades": [
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-02-03T13:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-02-04T13:00:00.000Z",
+          "netR": -1.1402240522784282,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-02-09T05:00:00.000Z",
+          "netR": 5.269368322547176,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-02-25T13:00:00.000Z",
+          "netR": -0.9999999999999999,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-02T17:00:00.000Z",
+          "netR": -0.9999999999999999,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-03T19:00:00.000Z",
+          "netR": -1.0000000000000002,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-04T01:00:00.000Z",
+          "netR": -1.0000000000000002,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-10T01:00:00.000Z",
+          "netR": -0.9999999999999999,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-10T15:00:00.000Z",
+          "netR": -1.0000000000000002,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-11T04:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "USD/JPY",
+          "entryTime": "2026-03-11T14:00:00.000Z",
+          "netR": -1.0000000000000002,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        }
+      ],
+      "sensitivity": [
+        {
+          "maxStopAtr": null,
+          "trades": [
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-02-03T13:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-02-04T13:00:00.000Z",
+              "netR": -1.1402240522784282,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-02-09T05:00:00.000Z",
+              "netR": 5.269368322547176,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-02-25T13:00:00.000Z",
+              "netR": -0.9999999999999999,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-02T17:00:00.000Z",
+              "netR": -0.9999999999999999,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-03T19:00:00.000Z",
+              "netR": -1.0000000000000002,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-04T01:00:00.000Z",
+              "netR": -1.0000000000000002,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-10T01:00:00.000Z",
+              "netR": -0.9999999999999999,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-10T15:00:00.000Z",
+              "netR": -1.0000000000000002,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-11T04:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "USD/JPY",
+              "entryTime": "2026-03-11T14:00:00.000Z",
+              "netR": -1.0000000000000002,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "symbol": "AUD/USD",
+      "strategy": "top-down-structure",
+      "trainDays": 180,
+      "testDays": 60,
+      "folds": [
+        {
+          "trainStart": "2025-04-25T13:00:00.000Z",
+          "testStart": "2025-10-22T13:00:00.000Z",
+          "testEnd": "2025-12-21T13:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 3,
+          "testAvgR": -1
+        },
+        {
+          "trainStart": "2025-06-24T13:00:00.000Z",
+          "testStart": "2025-12-21T13:00:00.000Z",
+          "testEnd": "2026-02-19T13:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2025-08-23T13:00:00.000Z",
+          "testStart": "2026-02-19T13:00:00.000Z",
+          "testEnd": "2026-04-20T13:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 3,
+          "testAvgR": -1
+        },
+        {
+          "trainStart": "2025-10-22T13:00:00.000Z",
+          "testStart": "2026-04-20T13:00:00.000Z",
+          "testEnd": "2026-06-19T13:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2025-12-21T13:00:00.000Z",
+          "testStart": "2026-06-19T13:00:00.000Z",
+          "testEnd": "2026-08-18T13:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        },
+        {
+          "trainStart": "2026-02-19T13:00:00.000Z",
+          "testStart": "2026-08-18T13:00:00.000Z",
+          "testEnd": "2026-10-17T13:00:00.000Z",
+          "chosenMaxStopAtr": null,
+          "trainTrades": 0,
+          "trainAvgR": null,
+          "testTrades": 0,
+          "testAvgR": null
+        }
+      ],
+      "outOfSampleTrades": [
+        {
+          "symbol": "AUD/USD",
+          "entryTime": "2025-11-26T23:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "AUD/USD",
+          "entryTime": "2025-11-27T09:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "AUD/USD",
+          "entryTime": "2025-11-28T02:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "AUD/USD",
+          "entryTime": "2026-03-04T16:00:00.000Z",
+          "netR": -0.9999999999999999,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "AUD/USD",
+          "entryTime": "2026-03-05T10:00:00.000Z",
+          "netR": -0.9999999999999999,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        },
+        {
+          "symbol": "AUD/USD",
+          "entryTime": "2026-03-19T17:00:00.000Z",
+          "netR": -1,
+          "maxStopAtr": null,
+          "closedInWindow": true
+        }
+      ],
+      "sensitivity": [
+        {
+          "maxStopAtr": null,
+          "trades": [
+            {
+              "symbol": "AUD/USD",
+              "entryTime": "2025-11-26T23:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "AUD/USD",
+              "entryTime": "2025-11-27T09:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "AUD/USD",
+              "entryTime": "2025-11-28T02:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "AUD/USD",
+              "entryTime": "2026-03-04T16:00:00.000Z",
+              "netR": -0.9999999999999999,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "AUD/USD",
+              "entryTime": "2026-03-05T10:00:00.000Z",
+              "netR": -0.9999999999999999,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            },
+            {
+              "symbol": "AUD/USD",
+              "entryTime": "2026-03-19T17:00:00.000Z",
+              "netR": -1,
+              "maxStopAtr": null,
+              "closedInWindow": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "passed": false,
+    "checks": [
+      {
+        "id": "sample",
+        "label": "At least 100 resolved trades",
+        "passed": false,
+        "actual": "31"
+      },
+      {
+        "id": "expectancy",
+        "label": "Average R after costs above 0",
+        "passed": false,
+        "actual": "-0.272R"
+      },
+      {
+        "id": "confidence",
+        "label": "95% confidence interval for average R excludes 0",
+        "passed": false,
+        "actual": "-0.958R to 0.415R"
+      },
+      {
+        "id": "profit-factor",
+        "label": "Profit factor at least 1.2",
+        "passed": false,
+        "actual": "0.69"
+      }
+    ],
+    "summary": {
+      "trades": 31,
+      "avgR": -0.27175725863969363,
+      "stdR": 1.8716145450849113,
+      "ciLowR": -0.958179429552257,
+      "ciHighR": 0.4146649122728698,
+      "winRatePct": 16.129032258064516,
+      "profitFactor": 0.6900265588522652,
+      "totalR": -8.424475017830503
+    }
+  },
+  "monteCarlo": {
+    "runs": 2000,
+    "tradesPerRun": 31,
+    "riskPercent": 1,
+    "medianMaxDrawdownPct": 14.157896200449049,
+    "p95MaxDrawdownPct": 23.057643512086678,
+    "medianReturnPct": -8.95030529459423,
+    "p5ReturnPct": -21.305438314372093,
+    "probabilityOfLossPct": 81.89999999999999
+  }
+}

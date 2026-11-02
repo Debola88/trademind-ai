@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, Check, ShieldCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import { MetricCard, PanelTitle, PositionsTable, estimateFxRiskUsd, money } from "./shared";
+import { ExperimentalNotice, MetricCard, PanelTitle, PositionsTable, estimateFxRiskUsd, money } from "./shared";
 import type { PaperRiskPolicy, Position } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +75,7 @@ export function PaperTrading({
     : null;
   return (
     <div className="dashboard-stack">
+      <ExperimentalNotice subject="automated forward-test trades" />
       <div className="metrics-grid">
         <MetricCard
           label="Paper trade ledger"

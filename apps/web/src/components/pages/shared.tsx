@@ -86,6 +86,23 @@ export function MetricCard({
   );
 }
 
+/**
+ * Shown on every page that displays strategy signals or trades. None of the
+ * strategies tested so far has passed the walk-forward go-live gate.
+ */
+export function ExperimentalNotice({ subject = "These signals" }: { subject?: string }) {
+  return (
+    <section className="panel" role="note" aria-label="Experimental strategy notice">
+      <p className="micro-disclaimer red">
+        <AlertTriangle className="inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" />{" "}
+        Experimental: {subject} come from an unproven strategy that has not passed
+        walk-forward testing after costs. They are not recommendations or financial advice;
+        do not trade real money from them.
+      </p>
+    </section>
+  );
+}
+
 export function PanelTitle({
   title,
   subtitle,

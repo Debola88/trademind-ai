@@ -2,7 +2,7 @@
 
 import { Activity, ChevronRight, CircleHelp, Clock3, SlidersHorizontal, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, pairDetails, money } from "./shared";
+import { ExperimentalNotice, MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, pairDetails, money } from "./shared";
 import type { PageId, Signal, Position } from "@trademind/shared/trademind-types";
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ export function Dashboard({
   const openPnl = positions.reduce((total, position) => total + position.pnl, 0);
   return (
     <div className="dashboard-stack">
+      <ExperimentalNotice subject="the signals and trades shown here" />
       <div className="metrics-grid">
         <MetricCard
           label="Open paper positions"

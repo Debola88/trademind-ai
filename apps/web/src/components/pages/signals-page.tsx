@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Activity, BrainCircuit, ChevronRight, Clock3, Database, Filter, LoaderCircle, Search, ShieldCheck, TrendingDown } from "lucide-react";
-import { MetricCard, PanelTitle, cx } from "./shared";
+import { ExperimentalNotice, MetricCard, PanelTitle, cx } from "./shared";
 import type { Signal } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,7 +124,7 @@ export function SignalsPage({
       }
       return `${signal.dailyTrend.toUpperCase()} BIAS · SETUP NOT QUALIFIED`;
     }
-    if (signal.entryStatus === "READY") return `${signal.direction} SETUP · ENTRY CONFIRMED`;
+    if (signal.entryStatus === "READY") return `${signal.direction} SETUP · RULES MET (EXPERIMENTAL)`;
     if (signal.entryStatus === "STALE") return `${signal.direction} SETUP · ENTRY DATA STALE`;
     if (signal.entryStatus === "MONITORING") return `${signal.direction} SETUP · WAITING FOR ZONE`;
     if (signal.entryStatus === "UPCOMING") return `${signal.direction} SETUP · ENTRY WINDOW UPCOMING`;
@@ -136,6 +136,7 @@ export function SignalsPage({
 
   return (
     <div className="dashboard-stack">
+      <ExperimentalNotice />
       <div className="metrics-grid compact-metrics">
         <MetricCard
           label="Pairs analysed"
@@ -152,10 +153,10 @@ export function SignalsPage({
           tone="amber"
         />
         <MetricCard
-          label="Actionable candidates"
+          label="Rule-qualified setups"
           value={String(signals.filter((signal) => signal.entryStatus === "READY").length).padStart(2, "0")}
           icon={ShieldCheck}
-          foot="Price confirmed inside a live entry zone"
+          foot="Rules met in a live entry zone; unproven, not advice"
           tone="green"
         />
         <MetricCard
