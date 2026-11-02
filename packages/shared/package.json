@@ -58,6 +58,10 @@
     "./backtest/engine": {
       "types": "./src/backtest/engine.d.mts",
       "import": "./src/backtest/engine.mjs"
+    },
+    "./backtest/walk-forward": {
+      "types": "./src/backtest/walk-forward.d.mts",
+      "import": "./src/backtest/walk-forward.mjs"
     }
   }
 }
