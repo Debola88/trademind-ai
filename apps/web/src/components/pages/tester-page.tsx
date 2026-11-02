@@ -7,9 +7,11 @@ import { PAIRS, validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { newStrategy } from "@/lib/builder/definition";
 import { startStrategyTest } from "@/lib/tester/client";
 import type { TestOutcome, TestProgress } from "@/lib/tester/run-test";
 import { formatR } from "@/lib/tester/format";
+import { StrategyBuilder, isBuildable } from "../builder/strategy-builder";
 import { ReportView } from "../tester/report-view";
 import { PanelTitle, cx } from "./shared";
 
@@ -29,40 +31,60 @@ function progressLabel(progress: TestProgress | null) {
 const toJson = (preset: StrategyPreset) => JSON.stringify(preset.definition, null, 2);
 
 export function TesterPage() {
-  const [presetId, setPresetId] = useState(STRATEGY_PRESETS[0].id);
+  const [presetId, setPresetId] = useState<string | null>(STRATEGY_PRESETS[0].id);
+  const [definition, setDefinition] = useState<unknown>(STRATEGY_PRESETS[0].definition);
   const [definitionText, setDefinitionText] = useState(() => toJson(STRATEGY_PRESETS[0]));
+  const [syntaxError, setSyntaxError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"builder" | "json">("builder");
   const [pairs, setPairs] = useState<string[]>(["EUR/USD"]);
   const [testDays, setTestDays] = useState("60");
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<TestProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<TestOutcome | null>(null);
+  // The exact rules the shown report was produced with, and every version run
+  // this session, to flag stale results and repeated re-testing.
+  const [reportRules, setReportRules] = useState<string | null>(null);
+  const [testedVersions, setTestedVersions] = useState<string[]>([]);
   const handle = useRef<{ cancel: () => void } | null>(null);
 
   // Stop any running test if the page is closed.
   useEffect(() => () => handle.current?.cancel(), []);
 
-  const parsed = useMemo(() => {
-    try {
-      return { value: JSON.parse(definitionText) as unknown, syntaxError: null };
-    } catch (cause) {
-      return { value: null, syntaxError: cause instanceof Error ? cause.message : "Invalid JSON." };
-    }
-  }, [definitionText]);
-  const validation = useMemo(
-    () => (parsed.syntaxError ? null : validateStrategy(parsed.value)),
-    [parsed],
-  );
+  const validation = useMemo(() => validateStrategy(definition), [definition]);
+  const currentRules = useMemo(() => JSON.stringify(definition), [definition]);
   const days = Number(testDays);
   const daysValid = Number.isInteger(days) && days >= 7 && days <= 365;
   const canRun =
-    !running && validation?.valid === true && pairs.length > 0 && daysValid;
+    !running && syntaxError === null && validation.valid && pairs.length > 0 && daysValid;
+
+  function applyDefinition(next: unknown) {
+    setDefinition(next);
+    setDefinitionText(JSON.stringify(next, null, 2));
+    setSyntaxError(null);
+    setError(null);
+  }
+
+  function editJson(text: string) {
+    setDefinitionText(text);
+    try {
+      setDefinition(JSON.parse(text) as unknown);
+      setSyntaxError(null);
+    } catch (cause) {
+      setSyntaxError(cause instanceof Error ? cause.message : "Invalid JSON.");
+    }
+  }
 
   function choosePreset(preset: StrategyPreset) {
     setPresetId(preset.id);
-    setDefinitionText(toJson(preset));
+    applyDefinition(structuredClone(preset.definition));
     setOutcome(null);
-    setError(null);
+  }
+
+  function startBlank() {
+    setPresetId(null);
+    applyDefinition(newStrategy());
+    setOutcome(null);
   }
 
   function togglePair(pair: string) {
@@ -77,8 +99,10 @@ export function TesterPage() {
     setError(null);
     setOutcome(null);
     setProgress(null);
+    setReportRules(currentRules);
+    setTestedVersions((current) => (current.includes(currentRules) ? current : [...current, currentRules]));
     handle.current = startStrategyTest(
-      { definition: parsed.value, pairs, testDays: days },
+      { definition, pairs, testDays: days },
       {
         onProgress: setProgress,
         onResult: (result) => {
@@ -137,35 +161,64 @@ export function TesterPage() {
 
       <section className="panel">
         <PanelTitle
-          title="Strategy definition"
-          subtitle="Edit the rules directly. Errors appear as you type."
+          title="Your strategy"
+          subtitle="Build it with the form, or edit the JSON directly. Both show the same strategy."
+          action={
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={startBlank}>
+                Start blank
+              </Button>
+              <Button size="sm" variant={tab === "builder" ? "default" : "outline"} onClick={() => setTab("builder")} aria-pressed={tab === "builder"}>
+                Builder
+              </Button>
+              <Button size="sm" variant={tab === "json" ? "default" : "outline"} onClick={() => setTab("json")} aria-pressed={tab === "json"}>
+                JSON
+              </Button>
+            </div>
+          }
         />
-        <Textarea
-          aria-label="Strategy definition in JSON"
-          value={definitionText}
-          onChange={(event) => setDefinitionText(event.target.value)}
-          spellCheck={false}
-          className="min-h-72 font-mono text-xs"
-        />
-        {parsed.syntaxError && (
-          <p role="alert" className="micro-disclaimer red">
-            That is not valid JSON: {parsed.syntaxError}
-          </p>
-        )}
-        {validation && !validation.valid && (
-          <ul role="alert" className="mt-2 list-disc space-y-1 pl-5 text-xs text-rose-300">
-            {validation.errors.slice(0, 6).map((item) => (
-              <li key={`${item.path}-${item.message}`}>
-                {item.path ? <code>{item.path}</code> : "strategy"}: {item.message}
-              </li>
-            ))}
-            {validation.errors.length > 6 && <li>…and {validation.errors.length - 6} more.</li>}
+        {validation.valid && syntaxError === null ? (
+          <p className="micro-disclaimer green">The strategy is valid.</p>
+        ) : (
+          <ul role="alert" className="list-disc space-y-1 pl-5 text-xs text-rose-300">
+            {syntaxError && <li>That is not valid JSON: {syntaxError}</li>}
+            {!syntaxError &&
+              !validation.valid &&
+              validation.errors.slice(0, 6).map((item) => (
+                <li key={`${item.path}-${item.message}`}>
+                  {item.path ? <code>{item.path}</code> : "strategy"}: {item.message}
+                </li>
+              ))}
+            {!syntaxError && !validation.valid && validation.errors.length > 6 && (
+              <li>…and {validation.errors.length - 6} more.</li>
+            )}
           </ul>
         )}
-        {validation?.valid && (
-          <p className="micro-disclaimer green">The definition is valid.</p>
-        )}
       </section>
+
+      {tab === "builder" ? (
+        isBuildable(definition) ? (
+          <StrategyBuilder definition={definition} onChange={applyDefinition} />
+        ) : (
+          <section className="panel">
+            <p className="micro-disclaimer red">
+              This definition is missing parts the builder needs (name, entry chart, indicators, rules, stop or
+              target). Fix it in the JSON tab, or press Start blank.
+            </p>
+          </section>
+        )
+      ) : (
+        <section className="panel">
+          <PanelTitle title="Strategy definition (JSON)" subtitle="Errors appear as you type." />
+          <Textarea
+            aria-label="Strategy definition in JSON"
+            value={definitionText}
+            onChange={(event) => editJson(event.target.value)}
+            spellCheck={false}
+            className="min-h-96 font-mono text-xs"
+          />
+        </section>
+      )}
 
       <section className="panel">
         <PanelTitle title="Run" subtitle="Each run uses unseen 60-day windows by default; nothing is tuned." />
@@ -219,6 +272,18 @@ export function TesterPage() {
         )}
       </section>
 
+      {outcome && reportRules !== null && reportRules !== currentRules && (
+        <p role="status" className="micro-disclaimer red">
+          This report is for the previous version of your rules. Run the test again to see the effect of your changes.
+        </p>
+      )}
+      {testedVersions.length >= 3 && (
+        <p role="note" className="micro-disclaimer">
+          You have tested {testedVersions.length} versions of your rules on the same history. Each change tried on the
+          same data makes a good result less trustworthy, because a version can pass by luck. Prefer a few
+          well-reasoned rules over many tweaks.
+        </p>
+      )}
       {outcome && <ReportView report={outcome.report} results={outcome.results} />}
     </div>
   );

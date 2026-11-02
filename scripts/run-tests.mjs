@@ -7,7 +7,12 @@ const testFiles = readdirSync("tests")
 const result = spawnSync(
   process.execPath,
   ["--import", "tsx", "--test", ...testFiles],
-  { stdio: "inherit" },
+  {
+    stdio: "inherit",
+    // Lets tests import the app's components: the app's tsconfig has the JSX
+    // transform and the "@/..." path alias.
+    env: { ...process.env, TSX_TSCONFIG_PATH: "apps/web/tsconfig.json" },
+  },
 );
 
 if (result.error) throw result.error;
