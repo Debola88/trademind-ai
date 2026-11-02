@@ -18,6 +18,16 @@ type SignalEvidence = {
   averageR: number | null;
 };
 
+type LiveGoLiveGate = {
+  strategyName: string;
+  strategyVersion: string;
+  notFilledCount: number;
+  gate: {
+    passed: boolean;
+    checks: Array<{ id: string; label: string; passed: boolean; actual: string }>;
+  };
+};
+
 export function SignalsPage({
   signals,
   filter,
@@ -45,6 +55,7 @@ export function SignalsPage({
 }) {
   const [evidence, setEvidence] = useState<SignalEvidence[]>([]);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [liveGate, setLiveGate] = useState<LiveGoLiveGate | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -58,7 +69,14 @@ export function SignalsPage({
               : "Measured forward outcomes are unavailable.",
           );
         }
-        if (active) setEvidence(payload.groups as SignalEvidence[]);
+        if (active) {
+          setEvidence(payload.groups as SignalEvidence[]);
+          setLiveGate(
+            "liveGate" in payload && payload.liveGate && typeof payload.liveGate === "object"
+              ? (payload.liveGate as LiveGoLiveGate)
+              : null,
+          );
+        }
       })
       .catch((cause) => {
         if (active) {
@@ -171,12 +189,27 @@ export function SignalsPage({
                   : `; average ${allSignals.averageR.toFixed(2)}R after costs`}
                 .
               </span>
-              <strong>
-                {allSignals && allSignals.trades >= 100 && (allSignals.averageR ?? 0) > 0
-                  ? "100-trade sample and positive average R reached; still not a guarantee."
-                  : "Evidence threshold not met: require 100+ resolved forward trades and positive average R after costs."}
-              </strong>
             </div>
+            {liveGate ? (
+              <div className="signal-card-facts">
+                <strong className={liveGate.gate.passed ? "green" : "red"}>
+                  Go-live gate for {liveGate.strategyName} ({liveGate.strategyVersion}):{" "}
+                  {liveGate.gate.passed
+                    ? "passed. The live record shows a measurable edge so far; this is still not a guarantee."
+                    : "not passed. Treat these signals as unproven until every check below passes."}
+                </strong>
+                {liveGate.gate.checks.map((check) => (
+                  <span key={check.id}>
+                    {check.passed ? "✓" : "✗"} {check.label}: {check.actual}
+                  </span>
+                ))}
+                {liveGate.notFilledCount > 0 ? (
+                  <span>
+                    {liveGate.notFilledCount} signal{liveGate.notFilledCount === 1 ? "" : "s"} never reached the entry zone and {liveGate.notFilledCount === 1 ? "is" : "are"} not counted as trades.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             <div className="signal-card-facts">
               {evidence.filter((item) => item.type === "RULE" && item.group !== "All signals").length === 0 ? (
                 <span>No resolved forward trades yet; measured win rates will appear after signals hit a target, hit a stop, or expire.</span>

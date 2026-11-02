@@ -1,3 +1,21 @@
+import { getSignalPlanExpiresAt } from "../trade-plan-window.mjs";
+
+/**
+ * Identifies the exact rule set that produced a logged signal. Bump this
+ * whenever any rule, period, buffer or threshold in this file changes, so
+ * forward-test results from different rule sets are never mixed together.
+ */
+export const TREND_PULLBACK_STRATEGY_VERSION = "trend-pullback@2026-11-02";
+
+// A trade plan is valid for two entry candles after the signal candle, the same
+// window the signal log uses to score outcomes.
+function planExpiresAt(entryCandles, timeframe, generatedAt) {
+  const anchor = Array.isArray(entryCandles) && entryCandles.length > 0
+    ? entryCandles.at(-1).time
+    : generatedAt;
+  return getSignalPlanExpiresAt(anchor, timeframe === "H4" ? "H4" : "H1");
+}
+
 export function ema(values, period) {
   if (!Array.isArray(values) || values.length === 0) {
     return [];
@@ -250,6 +268,11 @@ export function buildTrendPullbackSignal({
   const trend = identifyDailyTrend(dailyCandles);
   const validationCandles = resolveEntryTimeframe(h4Candles, h1Candles);
   const maxStopAtr = resolveMaxStopAtrByTimeframe(maxStopAtrByTimeframe);
+  const expiresAt = planExpiresAt(
+    validationCandles === "H4" ? h4Candles : h1Candles,
+    validationCandles,
+    generatedAt,
+  );
 
   if (trend.direction === "WAIT") {
     return {
@@ -268,7 +291,7 @@ export function buildTrendPullbackSignal({
       status: "Waiting",
       reason: trend.reason,
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: dailyCandles.at(-1)?.time ?? null,
       riskPercent: accountRiskPercent,
@@ -293,7 +316,7 @@ export function buildTrendPullbackSignal({
       status: "Waiting",
       reason: `At least 60 completed ${validationCandles} candles are required for a stable EMA20 pullback check.`,
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: dailyCandles.at(-1)?.time ?? null,
       riskPercent: accountRiskPercent,
@@ -321,7 +344,7 @@ export function buildTrendPullbackSignal({
       status: "Waiting",
       reason: "No completed intraday candles are available for the pullback check.",
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: dailyCandles.at(-1)?.time ?? null,
       riskPercent: accountRiskPercent,
@@ -369,7 +392,7 @@ export function buildTrendPullbackSignal({
         status: "Waiting",
         reason: `Bullish trend is present, but the pullback is not yet confirmed on the ${validationCandles} chart.`,
         generatedAt,
-        expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+        expiresAt,
         signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
         candleTime: lastCandle.time,
         riskPercent: accountRiskPercent,
@@ -406,7 +429,7 @@ export function buildTrendPullbackSignal({
             riskDistance / Math.max(atrValue, Number.EPSILON)
           ).toFixed(2)} ATR, above the configured ${maximumStopAtr ?? "valid"} ATR ${validationCandles} limit or has invalid risk. Wait for a tighter setup.`,
         generatedAt,
-        expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+        expiresAt,
         signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
         candleTime: lastCandle.time,
         riskPercent: accountRiskPercent,
@@ -436,7 +459,7 @@ export function buildTrendPullbackSignal({
         status: "Waiting",
         reason: targetPlan.reason,
         generatedAt,
-        expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+        expiresAt,
         signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
         candleTime: lastCandle.time,
         riskPercent: accountRiskPercent,
@@ -462,7 +485,7 @@ export function buildTrendPullbackSignal({
       status: "Waiting",
       reason: `Bullish daily trend confirmed. Price pulled back into support and the latest ${validationCandles} candle closed above the pullback zone and the short-term EMA.`,
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: lastCandle.time,
       riskPercent: accountRiskPercent,
@@ -491,7 +514,7 @@ export function buildTrendPullbackSignal({
       status: "Waiting",
       reason: `Bearish trend is present, but the pullback is not yet confirmed on the ${validationCandles} chart.`,
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: lastCandle.time,
       riskPercent: accountRiskPercent,
@@ -528,7 +551,7 @@ export function buildTrendPullbackSignal({
         2,
       )} ATR, above the configured ${maximumStopAtr ?? "valid"} ATR ${validationCandles} limit or has invalid risk. Wait for a tighter setup.`,
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: lastCandle.time,
       riskPercent: accountRiskPercent,
@@ -558,7 +581,7 @@ export function buildTrendPullbackSignal({
       status: "Waiting",
       reason: targetPlan.reason,
       generatedAt,
-      expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+      expiresAt,
       signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
       candleTime: lastCandle.time,
       riskPercent: accountRiskPercent,
@@ -584,7 +607,7 @@ export function buildTrendPullbackSignal({
     status: "Waiting",
     reason: `Bearish daily trend confirmed. Price retraced into resistance and the latest ${validationCandles} candle closed below the pullback zone and the short-term EMA.`,
     generatedAt,
-    expiresAt: new Date(Date.parse(generatedAt) + 1000 * 60 * 60 * 12).toISOString(),
+    expiresAt,
     signalId: `${symbol.toUpperCase()}-${Date.parse(generatedAt)}`,
     candleTime: lastCandle.time,
     riskPercent: accountRiskPercent,

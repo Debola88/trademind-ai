@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSignalEvidence } from "@trademind/api/lib/signal-log-store";
+import {
+  getLiveGoLiveStatus,
+  getSignalEvidence,
+} from "@trademind/api/lib/signal-log-store";
 import { requireUser } from "../../../../lib/server/http";
 
 export const runtime = "nodejs";
@@ -10,9 +13,12 @@ export async function GET(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    const groups = await getSignalEvidence();
+    const [groups, liveGate] = await Promise.all([
+      getSignalEvidence(),
+      getLiveGoLiveStatus(),
+    ]);
     return NextResponse.json(
-      { groups },
+      { groups, liveGate },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
