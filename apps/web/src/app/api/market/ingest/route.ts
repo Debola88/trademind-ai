@@ -93,6 +93,7 @@ export async function POST(request: NextRequest) {
       symbol: symbol as (typeof marketSymbols)[number],
       timeframe: timeframe as (typeof marketTimeframes)[number],
       count,
+      allowShortfall: mode === "backfill",
     });
     return NextResponse.json(result);
   } catch (error) {
