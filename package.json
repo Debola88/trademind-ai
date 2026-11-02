@@ -17,7 +17,8 @@
     "strategy:validate": "tsx scripts/validate-strategy.ts",
     "auth:create-user": "npm run auth:create-user --workspace @trademind/api",
     "market-data:backfill": "npm run market-data:backfill --workspace @trademind/api",
-    "market-data:refresh": "npm run market-data:refresh --workspace @trademind/api"
+    "market-data:refresh": "npm run market-data:refresh --workspace @trademind/api",
+    "strategy:test": "tsx scripts/validate-definition.ts"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

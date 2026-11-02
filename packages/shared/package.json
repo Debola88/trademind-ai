@@ -66,6 +66,10 @@
     "./strategy-dsl/presets": {
       "types": "./src/strategy-dsl/presets.d.mts",
       "import": "./src/strategy-dsl/presets.mjs"
+    },
+    "./backtest/report": {
+      "types": "./src/backtest/report.d.mts",
+      "import": "./src/backtest/report.mjs"
     }
   }
 }
