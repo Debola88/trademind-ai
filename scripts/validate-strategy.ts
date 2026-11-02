@@ -107,7 +107,10 @@ async function main() {
       `${symbol}: ${daily.candles.length} daily / ${hourly.candles.length} hourly candles, ${result.folds.length} folds (${((Date.now() - started) / 1000).toFixed(1)}s)`,
     );
     if (result.folds.length === 0) {
-      console.log("  Not enough history for a single train + test fold.\n");
+      console.log(
+        "  Not enough history for a single train + test fold. Needs 200+ daily candles and about 8 months of hourly candles after them.",
+      );
+      console.log("  Load history with: npm run market-data:backfill -- 10000\n");
       continue;
     }
     console.log(`  Out-of-sample: ${formatSummary(summary)}`);
