@@ -151,7 +151,9 @@ export async function fetchTiingoCandles({
   if (!Number.isFinite(endDate.getTime())) {
     throw new Error("The Tiingo request end time is invalid.");
   }
-  const calendarDays = Math.ceil((count / barsPerWeek[timeframe]) * 7) + 14;
+  // Pad the window by 10% plus two weeks: holidays and thin overnight hours
+  // mean fewer bars than a full trading week. Extra bars are trimmed below.
+  const calendarDays = Math.ceil((count / barsPerWeek[timeframe]) * 7 * 1.1) + 14;
   const startDate = new Date(endDate.getTime() - calendarDays * 86_400_000);
   const url = new URL(
     `https://api.tiingo.com/tiingo/fx/${toTiingoTicker(symbol)}/prices`,

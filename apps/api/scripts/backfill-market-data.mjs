@@ -8,7 +8,21 @@ const secret = process.env.MARKET_DATA_INGEST_SECRET;
 const count = Number(process.argv[2] ?? "5000");
 const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
 const symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
-const timeframes = ["15min", "1h", "4h", "1day"];
+const allTimeframes = ["15min", "1h", "4h", "1day"];
+// Never request more candles than the app keeps (marketCandleRetentionLimits
+// in src/lib/market-data-store.ts); anything beyond that is deleted again.
+// The ingest endpoint's backfill mode accepts 2,000 to 20,000 candles.
+const maxUsefulCount = { "15min": 3000, "1h": 10000, "4h": 2000, "1day": 2000 };
+const requestedTimeframes = process.env.MARKET_DATA_BACKFILL_TIMEFRAMES?.trim();
+const timeframes = requestedTimeframes
+  ? requestedTimeframes.split(",").map((value) => value.trim()).filter(Boolean)
+  : allTimeframes;
+const unknownTimeframes = timeframes.filter((value) => !allTimeframes.includes(value));
+if (unknownTimeframes.length > 0) {
+  throw new Error(
+    `MARKET_DATA_BACKFILL_TIMEFRAMES contains unknown interval(s): ${unknownTimeframes.join(", ")}. Valid values: ${allTimeframes.join(", ")}`,
+  );
+}
 
 if (!secret) {
   throw new Error("Set MARKET_DATA_INGEST_SECRET before running the backfill.");
@@ -51,7 +65,12 @@ for (const { symbol, timeframe } of jobs.slice(firstJob)) {
       authorization: `Bearer ${secret}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ symbol, timeframe, count }),
+    body: JSON.stringify({
+      symbol,
+      timeframe,
+      count: Math.min(count, maxUsefulCount[timeframe]),
+      mode: "backfill",
+    }),
     signal: AbortSignal.timeout(300_000),
   });
   const result = await response.json();

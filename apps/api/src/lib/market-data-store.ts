@@ -211,6 +211,9 @@ export async function ingestProviderCandles(options: {
   symbol: MarketSymbol;
   timeframe: MarketTimeframe;
   count: number;
+  /** Backfills store whatever history the provider has and report the gap;
+   *  routine refreshes still fail on a large shortfall. */
+  allowShortfall?: boolean;
 }) {
   const apiKey = process.env.TIINGO_API_KEY;
   if (!apiKey) {
@@ -219,17 +222,24 @@ export async function ingestProviderCandles(options: {
 
   const { candles, skippedInvalidCandleTimes } = await fetchTiingoCandles({
     apiKey,
-    ...options,
+    symbol: options.symbol,
+    timeframe: options.timeframe,
+    count: options.count,
   });
+  if (candles.length === 0) {
+    throw new Error(
+      `Tiingo returned no ${options.symbol} ${options.timeframe} candles. Check your FX data access.`,
+    );
+  }
   // A handful of missing candles (skipped bad bars, or a provider that stops
   // paging near the end of its history) should not discard thousands of good
   // ones. A large shortfall still fails, because that usually means a data plan
   // limit or too little history for the request.
   const shortfallCandles = options.count - candles.length;
   const allowedShortfall = Math.max(10, Math.ceil(options.count * 0.01));
-  if (shortfallCandles > allowedShortfall) {
+  if (shortfallCandles > allowedShortfall && !options.allowShortfall) {
     throw new Error(
-      `Tiingo returned only ${candles.length} of ${options.count} requested candles. Check your FX data access and requested history.`,
+      `Tiingo returned only ${candles.length} of ${options.count} requested candles (${candles[0].time} to ${candles[candles.length - 1].time}). Check your FX data access and requested history.`,
     );
   }
   if (shortfallCandles > 0) {
