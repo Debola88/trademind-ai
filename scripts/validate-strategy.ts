@@ -6,11 +6,8 @@
 // Reads DATABASE_URL (and optional FORWARD_TEST_* cost settings) from
 // .env.local / .env. Read-only: it never writes to the database.
 import { readFile, writeFile } from "node:fs/promises";
-import {
-  getCandles,
-  getPool,
-  marketSymbols,
-} from "../apps/api/src/lib/market-data-store";
+import pg from "pg";
+import { marketSymbols } from "../apps/api/src/lib/market-data-store";
 import {
   runTrendPullbackWalkForward,
   type WalkForwardResult,
@@ -88,12 +85,56 @@ async function main() {
   );
   console.log("Windows: 180-day training, 60-day unseen test, rolling forward.\n");
 
+  // Load every pair before the CPU-heavy walk-forward starts, so the database
+  // connection is not left idle (and timed out) between queries.
+  // The app's shared pool has a 5-second query timeout, which is right for web
+  // requests but too short to read years of candles, so use a dedicated
+  // read-only connection with a longer timeout.
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is not configured.");
+  const client = new pg.Client({ connectionString, query_timeout: 120_000 });
+  await client.connect();
+  const history = [];
+  try {
+    await client.query("BEGIN READ ONLY");
+    const load = async (symbol: string, timeframe: "1day" | "1h") => {
+      const rows = await client.query<{
+        candle_time: Date;
+        open: string;
+        high: string;
+        low: string;
+        close: string;
+      }>(
+        `SELECT candle_time, open::text, high::text, low::text, close::text
+         FROM market_candles
+         WHERE symbol = $1 AND timeframe = $2 AND source = 'Tiingo'
+         ORDER BY candle_time`,
+        [symbol, timeframe],
+      );
+      return {
+        candles: rows.rows.map((row) => ({
+          time: row.candle_time.toISOString(),
+          open: Number(row.open),
+          high: Number(row.high),
+          low: Number(row.low),
+          close: Number(row.close),
+        })),
+      };
+    };
+    for (const symbol of marketSymbols) {
+      history.push({
+        symbol,
+        daily: await load(symbol, "1day"),
+        hourly: await load(symbol, "1h"),
+      });
+    }
+    await client.query("ROLLBACK");
+  } finally {
+    await client.end();
+  }
+
   const results: WalkForwardResult[] = [];
-  for (const symbol of marketSymbols) {
-    const [daily, hourly] = await Promise.all([
-      getCandles({ symbol, timeframe: "1day", limit: 20_000 }),
-      getCandles({ symbol, timeframe: "1h", limit: 20_000 }),
-    ]);
+  for (const { symbol, daily, hourly } of history) {
     const started = Date.now();
     const result = runTrendPullbackWalkForward({
       symbol,
@@ -183,11 +224,4 @@ main()
           : error,
     );
     process.exitCode = 1;
-  })
-  .finally(async () => {
-    try {
-      await getPool().end();
-    } catch {
-      // No pool was created (for example DATABASE_URL is missing).
-    }
   });

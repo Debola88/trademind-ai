@@ -5,7 +5,7 @@ import { getSignalPlanExpiresAt } from "../trade-plan-window.mjs";
  * whenever any rule, period, buffer or threshold in this file changes, so
  * forward-test results from different rule sets are never mixed together.
  */
-export const TREND_PULLBACK_STRATEGY_VERSION = "trend-pullback@2026-11-02";
+export const TREND_PULLBACK_STRATEGY_VERSION = "trend-pullback@2026-11-02.2";
 
 // A trade plan is valid for two entry candles after the signal candle, the same
 // window the signal log uses to score outcomes.
@@ -402,7 +402,9 @@ export function buildTrendPullbackSignal({
     const entryMin = Math.max(lastCandle.low, recentLow);
     const entryMax = lastCandle.close;
     const stopLoss = recentLow - atrValue * 0.25;
-    const entry = (entryMin + entryMax) / 2;
+    // Measure risk and reward from the price a trade can actually get: the
+    // signal candle close (the next open), which is the top of the zone.
+    const entry = lastCandle.close;
     const riskDistance = Math.abs(entry - stopLoss);
     if (
       !Number.isFinite(riskDistance) ||
@@ -524,7 +526,8 @@ export function buildTrendPullbackSignal({
   const entryMin = lastCandle.close;
   const entryMax = Math.min(lastCandle.high, recentHigh);
   const stopLoss = recentHigh + atrValue * 0.25;
-  const entry = (entryMin + entryMax) / 2;
+  // Measure risk and reward from the executable price (the signal close).
+  const entry = lastCandle.close;
   const riskDistance = Math.abs(stopLoss - entry);
   if (
     !Number.isFinite(riskDistance) ||

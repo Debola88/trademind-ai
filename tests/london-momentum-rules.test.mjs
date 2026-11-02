@@ -377,7 +377,10 @@ test("trend-pullback emits directional plans only when a daily swing target is c
   assert.ok(bullishSignal.entryMin != null && bullishSignal.entryMax != null);
   assert.ok(bullishSignal.stopLoss != null && bullishSignal.takeProfit != null);
   assert.ok(bullishSignal.riskReward > 0);
-  const bullishEntry = (bullishSignal.entryMin + bullishSignal.entryMax) / 2;
+  // Reward-to-risk is measured from the executable price, the signal close
+  // (the top of a BUY zone), not the middle of the zone.
+  const bullishEntry = makeH1Candles("bullish").at(-1).close;
+  assert.equal(bullishSignal.entryMax, bullishEntry);
   assert.ok(
     Math.abs(
       bullishSignal.riskReward -
