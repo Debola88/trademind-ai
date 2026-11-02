@@ -25,7 +25,7 @@ const timeframeDurationMs = {
 };
 
 // Upper bound on follow-up requests for one fetch, to protect the API quota.
-const MAX_TIINGO_PAGES = 6;
+const MAX_TIINGO_PAGES = 8;
 // A range counts as complete once its newest candle is this close to the end
 // time; the FX market is closed for about two days every weekend.
 const RANGE_COMPLETE_TOLERANCE_MS = 4 * 24 * 60 * 60 * 1000;
