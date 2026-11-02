@@ -328,7 +328,7 @@ test("level targets must lie beyond price and rising/between conditions work", (
         ],
       },
     },
-    target: { type: "level", series: "high20" },
+    target: { type: "level", longSeries: "high20" },
   }));
   const prepared = compiled.prepare({ entryCandles: candles });
   const fired = candles.map((_, index) => prepared.entry(index)).filter(Boolean);

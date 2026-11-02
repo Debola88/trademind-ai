@@ -43,12 +43,12 @@ export type StrategyDefinition = {
   stop:
     | { type: "atr"; multiple: number; period?: number; maxStopAtr?: number }
     | { type: "signalCandle"; bufferAtr?: number; maxStopAtr?: number }
-    | { type: "swing"; series: string; bufferAtr?: number; maxStopAtr?: number }
+    | { type: "swing"; longSeries?: string; shortSeries?: string; bufferAtr?: number; maxStopAtr?: number }
     | { type: "pips"; pips: number; maxStopAtr?: number };
   target:
     | { type: "rr"; r: number }
     | { type: "atr"; multiple: number }
-    | { type: "level"; series: string }
+    | { type: "level"; longSeries?: string; shortSeries?: string }
     | { type: "none" };
   exits?: { long?: Condition[]; short?: Condition[] };
   timeStopCandles?: number;

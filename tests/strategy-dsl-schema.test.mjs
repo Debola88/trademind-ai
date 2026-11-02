@@ -152,16 +152,24 @@ test("too many series are rejected", () => {
 
 test("stop and target types are validated, including swing references", () => {
   const strategy = emaBreakout();
-  strategy.stop = { type: "swing", series: "ema50" };
+  strategy.stop = { type: "swing", longSeries: "ema50" };
   strategy.target = { type: "rr", r: 0 };
   const result = validateStrategy(strategy);
-  assert.ok(paths(result).includes("stop.series"));
+  assert.ok(paths(result).includes("stop.longSeries"));
+  assert.ok(paths(result).includes("stop.shortSeries"));
   assert.ok(paths(result).includes("target.r"));
 
   strategy.series.swingLow = { type: "swing", kind: "low", strength: 2, basis: "body" };
-  strategy.stop = { type: "swing", series: "swingLow", bufferAtr: 0.25 };
-  strategy.target = { type: "level", series: "swingLow" };
+  strategy.series.swingHigh = { type: "swing", kind: "high", strength: 2, basis: "body" };
+  strategy.stop = { type: "swing", longSeries: "swingLow", shortSeries: "swingHigh", bufferAtr: 0.25 };
+  strategy.target = { type: "level", longSeries: "swingHigh", shortSeries: "swingLow" };
   assert.equal(validateStrategy(strategy).valid, true);
+
+  // A high swing cannot protect a long, and each wanted side needs a series.
+  strategy.stop = { type: "swing", longSeries: "swingHigh", shortSeries: "swingHigh" };
+  assert.ok(paths(validateStrategy(strategy)).includes("stop.longSeries"));
+  strategy.target = { type: "level", longSeries: "swingHigh" };
+  assert.ok(paths(validateStrategy(strategy)).includes("target.shortSeries"));
 
   strategy.stop = { type: "magic" };
   assert.ok(paths(validateStrategy(strategy)).includes("stop.type"));

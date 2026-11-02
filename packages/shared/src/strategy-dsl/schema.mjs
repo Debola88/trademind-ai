@@ -12,7 +12,9 @@
 //     series: { <name>: { type, timeframe?, ...params } },
 //     entry: { long?: <condition>, short?: <condition> },
 //     stop: { type: "atr" | "signalCandle" | "swing" | "pips", ..., maxStopAtr? },
+//       (swing: longSeries = a swing LOW series, shortSeries = a swing HIGH series)
 //     target: { type: "rr" | "atr" | "level" | "none", ... },
+//       (level: longSeries / shortSeries = the price level to aim for)
 //     exits?: { long?: [<condition>], short?: [<condition>] },
 //     timeStopCandles?: number,
 //     filters?: { sessions?, days?, minRewardRisk? },
@@ -258,7 +260,7 @@ function validateCondition(condition, series, path, errors, state, depth = 1) {
   });
 }
 
-function validateStop(stop, series, errors) {
+function validateStop(stop, series, entry, errors) {
   if (!isObject(stop)) {
     errors.push({ path: "stop", message: "A stop is required." });
     return;
@@ -275,9 +277,15 @@ function validateStop(stop, series, errors) {
       if (stop.bufferAtr !== undefined) checkNumber(stop.bufferAtr, [0, 5], "stop.bufferAtr", errors, { integer: false });
       break;
     case "swing":
-      unknownKeys(stop, [...common, "series", "bufferAtr"], "stop", errors);
-      if (typeof stop.series !== "string" || series[stop.series]?.type !== "swing") {
-        errors.push({ path: "stop.series", message: "Must name a series of type swing." });
+      unknownKeys(stop, [...common, "longSeries", "shortSeries", "bufferAtr"], "stop", errors);
+      for (const [side, key, kind] of [["long", "longSeries", "low"], ["short", "shortSeries", "high"]]) {
+        const wanted = isObject(entry) && entry[side] !== undefined;
+        const name = stop[key];
+        if (name === undefined) {
+          if (wanted) errors.push({ path: `stop.${key}`, message: `Name a swing ${kind} series for the ${side} side.` });
+        } else if (typeof name !== "string" || series[name]?.type !== "swing" || series[name].kind !== kind) {
+          errors.push({ path: `stop.${key}`, message: `Must name a swing series with kind "${kind}".` });
+        }
       }
       if (stop.bufferAtr !== undefined) checkNumber(stop.bufferAtr, [0, 5], "stop.bufferAtr", errors, { integer: false });
       break;
@@ -291,7 +299,7 @@ function validateStop(stop, series, errors) {
   if (stop.maxStopAtr !== undefined) checkNumber(stop.maxStopAtr, [0.1, 20], "stop.maxStopAtr", errors, { integer: false });
 }
 
-function validateTarget(target, series, errors) {
+function validateTarget(target, series, entry, errors) {
   if (!isObject(target)) {
     errors.push({ path: "target", message: "A target is required (use { type: \"none\" } for exits only)." });
     return;
@@ -306,9 +314,15 @@ function validateTarget(target, series, errors) {
       checkNumber(target.multiple, [0.1, 50], "target.multiple", errors, { integer: false });
       break;
     case "level":
-      unknownKeys(target, ["type", "series"], "target", errors);
-      if (typeof target.series !== "string" || !Object.hasOwn(series, target.series)) {
-        errors.push({ path: "target.series", message: `Unknown series "${target.series}".` });
+      unknownKeys(target, ["type", "longSeries", "shortSeries"], "target", errors);
+      for (const [side, key] of [["long", "longSeries"], ["short", "shortSeries"]]) {
+        const wanted = isObject(entry) && entry[side] !== undefined;
+        const name = target[key];
+        if (name === undefined) {
+          if (wanted) errors.push({ path: `target.${key}`, message: `Name the level to aim for on the ${side} side.` });
+        } else if (typeof name !== "string" || !Object.hasOwn(series, name)) {
+          errors.push({ path: `target.${key}`, message: `Unknown series "${name}".` });
+        }
       }
       break;
     case "none":
@@ -410,8 +424,8 @@ export function validateStrategy(input) {
     }
   }
 
-  validateStop(input.stop, series, errors);
-  validateTarget(input.target, series, errors);
+  validateStop(input.stop, series, input.entry, errors);
+  validateTarget(input.target, series, input.entry, errors);
 
   if (input.exits !== undefined) {
     if (!isObject(input.exits)) {

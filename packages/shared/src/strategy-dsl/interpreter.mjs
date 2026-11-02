@@ -229,7 +229,8 @@ export function compileStrategy(input) {
         case "signalCandle":
           return isBuy ? candle.low - buffer : candle.high + buffer;
         case "swing": {
-          const level = seriesValue(stop.series, i);
+          const name = isBuy ? stop.longSeries : stop.shortSeries;
+          const level = name ? seriesValue(name, i) : null;
           if (level === null) return null;
           return isBuy ? level - buffer : level + buffer;
         }
@@ -246,8 +247,10 @@ export function compileStrategy(input) {
           return isBuy ? candle.close + target.r * risk : candle.close - target.r * risk;
         case "atr":
           return isBuy ? candle.close + target.multiple * atr14 : candle.close - target.multiple * atr14;
-        case "level":
-          return seriesValue(target.series, i);
+        case "level": {
+          const name = isBuy ? target.longSeries : target.shortSeries;
+          return name ? seriesValue(name, i) : null;
+        }
         default:
           return null;
       }

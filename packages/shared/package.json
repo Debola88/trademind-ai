@@ -62,6 +62,10 @@
     "./backtest/walk-forward": {
       "types": "./src/backtest/walk-forward.d.mts",
       "import": "./src/backtest/walk-forward.mjs"
+    },
+    "./strategy-dsl/presets": {
+      "types": "./src/strategy-dsl/presets.d.mts",
+      "import": "./src/strategy-dsl/presets.mjs"
     }
   }
 }
