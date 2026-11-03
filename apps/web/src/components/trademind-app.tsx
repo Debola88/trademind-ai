@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History, FlaskConical } from "lucide-react";
+import { Activity, AlertTriangle, Bell, CandlestickChart, Check, ChevronRight, FileChartColumn, LayoutDashboard, LogOut, Menu, Search, Settings, ShieldCheck, SlidersHorizontal, Wallet, X, CheckCircle2, RotateCcw, PanelLeftClose, PanelLeftOpen, BrainCircuit, History, FlaskConical, CreditCard } from "lucide-react";
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { useLocalStorageState } from "@/lib/use-local-storage-state";
 
@@ -14,6 +14,7 @@ import { SignalsPage } from "@/components/pages/signals-page";
 import { StrategyBuilder } from "@/components/pages/strategy-builder-page";
 import { Backtesting } from "@/components/pages/backtesting-page";
 import { TesterPage } from "@/components/pages/tester-page";
+import { BillingPage } from "@/components/pages/billing-page";
 import { PaperTrading } from "@/components/pages/paper-trading-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { SettingsPage } from "@/components/pages/settings-page";
@@ -439,7 +440,10 @@ const navGroups = [
   },
   {
     label: "PREFERENCES",
-    items: [{ id: "settings" as const, label: "Settings", icon: Settings }],
+    items: [
+      { id: "billing" as const, label: "Plan & Billing", icon: CreditCard },
+      { id: "settings" as const, label: "Settings", icon: Settings },
+    ],
   },
 ];
 
@@ -452,6 +456,7 @@ const pageRouteMap: Record<PageId, string> = {
   tester: "/tester",
   "paper-trading": "/paper-trading",
   "trade-history": "/trade-history",
+  billing: "/billing",
   settings: "/settings",
 };
 
@@ -1157,6 +1162,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
     tester: "Strategy Tester",
     "paper-trading": "Paper Trading",
     "trade-history": "Trade History",
+    billing: "Plan & Billing",
     settings: "Settings",
   };
 
@@ -1768,6 +1774,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
               onJournal={(id, journal) => void updatePaperTrade(id, "journal", journal)}
             />
           )}
+          {page === "billing" && <BillingPage />}
           {page === "settings" && <SettingsPage />}
         </main>
         <footer className="app-footer">
@@ -1817,6 +1824,7 @@ const pageDescriptions: Record<PageId, string> = {
     "Practice execution in a simulated environment. No real orders are sent.",
   "trade-history":
     "Review simulated outcomes and understand your decision patterns.",
+  billing: "Your plan, what it includes, and how you pay for it.",
   settings: "Configure your workspace preferences and safety defaults.",
 };
 

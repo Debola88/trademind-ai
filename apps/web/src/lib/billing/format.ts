@@ -1,0 +1,76 @@
+import { PLAN_LIMITS, type PlanLimits } from "@trademind/shared/tester/entitlements";
+
+// Wording for the Plan & billing page, kept as plain functions so it can be tested.
+
+export type SubscriptionView = {
+  provider: "stripe" | "paystack";
+  status: string;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  entitled: boolean;
+};
+
+export type BillingView = {
+  plan: "free" | "pro";
+  source: "subscription" | "granted" | null;
+  subscription: SubscriptionView | null;
+  providers: { stripe: boolean; paystack: boolean };
+};
+
+const PROVIDER_NAME = { stripe: "card (Stripe)", paystack: "Paystack" } as const;
+
+export function formatDate(iso: string | null) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime())
+    ? date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    : null;
+}
+
+/** One or two sentences about the user's current plan. */
+export function describePlan(view: BillingView): string[] {
+  if (view.plan === "free") {
+    const lapsed = view.subscription && !view.subscription.entitled;
+    return [
+      "You are on the Free plan.",
+      ...(lapsed ? ["Your previous subscription has ended."] : []),
+    ];
+  }
+  if (view.source === "granted") {
+    return ["You are on the Pro plan. It was added to your account directly, so there is nothing to pay or manage here."];
+  }
+  const subscription = view.subscription;
+  if (!subscription) return ["You are on the Pro plan."];
+  const via = PROVIDER_NAME[subscription.provider];
+  const end = formatDate(subscription.currentPeriodEnd);
+  const lines = [`You are on the Pro plan, paid by ${via}.`];
+  if (subscription.cancelAtPeriodEnd) {
+    lines.push(end ? `It will not renew. You keep Pro until ${end}.` : "It will not renew.");
+  } else if (subscription.status === "past_due") {
+    lines.push("Your last payment did not go through. Update your payment details to keep Pro.");
+  } else if (end) {
+    lines.push(`It renews on ${end}.`);
+  }
+  return lines;
+}
+
+const countText = (value: number | null) => (value === null ? "Unlimited" : String(value));
+
+const TIMEFRAME_WORDS: Record<string, string> = { M15: "15-minute", H1: "1-hour", H4: "4-hour" };
+
+export type ComparisonRow = { label: string; free: string; pro: string };
+
+/** The Free versus Pro table, generated from the same limits the server enforces. */
+export function comparisonRows(plans: { free: PlanLimits; pro: PlanLimits } = PLAN_LIMITS): ComparisonRow[] {
+  const pairs = (plan: PlanLimits) => (plan.pairs.length === 1 ? plan.pairs[0] : `${plan.pairs.length} pairs`);
+  const frames = (plan: PlanLimits) => plan.entryTimeframes.map((frame) => TIMEFRAME_WORDS[frame] ?? frame).join(", ");
+  const history = (plan: PlanLimits) =>
+    plan.historyDays >= 365 * 2 ? `${Math.round(plan.historyDays / 365)} years` : `${Math.round(plan.historyDays / 30)} months`;
+  return [
+    { label: "Currency pairs", free: pairs(plans.free), pro: pairs(plans.pro) },
+    { label: "Entry charts", free: frames(plans.free), pro: frames(plans.pro) },
+    { label: "History for entry charts", free: history(plans.free), pro: history(plans.pro) },
+    { label: "Tests per month", free: countText(plans.free.testsPerMonth), pro: countText(plans.pro.testsPerMonth) },
+    { label: "Saved strategies", free: String(plans.free.savedStrategies), pro: String(plans.pro.savedStrategies) },
+  ];
+}

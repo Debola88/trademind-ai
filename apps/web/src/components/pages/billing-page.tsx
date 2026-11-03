@@ -1,0 +1,216 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { billingApi } from "@/lib/billing/api";
+import { comparisonRows, describePlan, type BillingView } from "@/lib/billing/format";
+import { PanelTitle } from "./shared";
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : "Something went wrong.");
+
+// After paying, the provider confirms by webhook a few seconds later.
+const CONFIRM_POLL_MS = 3000;
+const CONFIRM_POLL_LIMIT = 20;
+
+export function BillingPage() {
+  const [view, setView] = useState<BillingView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"stripe" | "paystack" | "portal" | "cancel" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [waitingForPayment, setWaitingForPayment] = useState(false);
+  const polls = useRef(0);
+
+  async function load() {
+    try {
+      const next = await billingApi.get();
+      setView(next);
+      setError(null);
+      return next;
+    } catch (cause) {
+      setError(messageOf(cause));
+      return null;
+    }
+  }
+
+  useEffect(() => {
+    const checkout = new URLSearchParams(window.location.search).get("checkout");
+    void load().then((next) => {
+      if (checkout === "cancelled") setNotice("Checkout was cancelled. You have not been charged.");
+      if (checkout === "success" && next && next.plan !== "pro") setWaitingForPayment(true);
+      if (checkout === "success" && next?.plan === "pro") setNotice("Thank you. Your Pro plan is active.");
+    });
+    if (checkout) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  // Wait for the confirmation to arrive after a payment.
+  useEffect(() => {
+    if (!waitingForPayment) return;
+    const timer = setInterval(() => {
+      polls.current += 1;
+      void load().then((next) => {
+        if (next?.plan === "pro") {
+          setWaitingForPayment(false);
+          setNotice("Thank you. Your Pro plan is active.");
+        } else if (polls.current >= CONFIRM_POLL_LIMIT) {
+          setWaitingForPayment(false);
+          setNotice(
+            "Your payment is taking longer than usual to confirm. If you were charged, it will appear here shortly; refresh in a few minutes or contact support.",
+          );
+        }
+      });
+    }, CONFIRM_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waitingForPayment]);
+
+  async function goTo(kind: "stripe" | "paystack" | "portal") {
+    setBusy(kind);
+    setError(null);
+    try {
+      const { url } = kind === "portal" ? await billingApi.portal() : await billingApi.checkout(kind);
+      window.location.assign(url);
+    } catch (cause) {
+      setError(messageOf(cause));
+      setBusy(null);
+    }
+  }
+
+  async function cancel() {
+    setBusy("cancel");
+    setError(null);
+    try {
+      const result = await billingApi.cancel();
+      setNotice(result.message ?? "Your subscription will not renew.");
+      setConfirmingCancel(false);
+      await load();
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const subscription = view?.subscription;
+  const paying = view?.source === "subscription" && subscription?.entitled === true;
+  const canUpgrade = view?.plan === "free";
+  const anyProvider = view ? view.providers.stripe || view.providers.paystack : false;
+
+  return (
+    <div className="dashboard-stack">
+      <section className="panel">
+        <PanelTitle title="Plan & billing" subtitle="Your plan decides which pairs, charts, history and tests you can use." />
+        {error && (
+          <p role="alert" className="micro-disclaimer red">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="micro-disclaimer green">
+            {notice}
+          </p>
+        )}
+        {view === null && !error && <p className="micro-disclaimer">Loading…</p>}
+        {waitingForPayment && (
+          <p role="status" className="micro-disclaimer">
+            <LoaderCircle className="mr-1 inline h-3.5 w-3.5 animate-spin align-[-2px]" aria-hidden="true" />
+            Confirming your payment…
+          </p>
+        )}
+        {view && (
+          <div className="mt-2 space-y-1 text-sm text-slate-200">
+            <p className="text-lg font-semibold text-slate-100">{view.plan === "pro" ? "Pro" : "Free"} plan</p>
+            {describePlan(view).map((line) => (
+              <p key={line} className="text-xs text-slate-400">
+                {line}
+              </p>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {view && canUpgrade && (
+        <section className="panel">
+          <PanelTitle title="Upgrade to Pro" subtitle="Cancel any time. You keep Pro until the period you paid for ends." />
+          {anyProvider ? (
+            <div className="flex flex-wrap gap-3">
+              {view.providers.stripe && (
+                <Button onClick={() => void goTo("stripe")} disabled={busy !== null}>
+                  {busy === "stripe" ? "Opening…" : "Pay by card"}
+                </Button>
+              )}
+              {view.providers.paystack && (
+                <Button variant={view.providers.stripe ? "outline" : "default"} onClick={() => void goTo("paystack")} disabled={busy !== null}>
+                  {busy === "paystack" ? "Opening…" : "Pay with Paystack"}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="micro-disclaimer">Paid plans are not available yet.</p>
+          )}
+          <p className="micro-disclaimer">
+            Payments are handled by Stripe and Paystack; TradeMind never sees your card details. The price is shown at
+            checkout.
+          </p>
+        </section>
+      )}
+
+      {view && paying && subscription && (
+        <section className="panel">
+          <PanelTitle title="Manage your subscription" />
+          <div className="flex flex-wrap items-center gap-3">
+            {subscription.provider === "stripe" && (
+              <Button variant="outline" onClick={() => void goTo("portal")} disabled={busy !== null}>
+                {busy === "portal" ? "Opening…" : "Update card, invoices or cancel"}
+              </Button>
+            )}
+            {subscription.provider === "paystack" &&
+              !subscription.cancelAtPeriodEnd &&
+              (confirmingCancel ? (
+                <>
+                  <span className="text-xs text-slate-300">Stop renewing? You keep Pro until the paid period ends.</span>
+                  <Button variant="destructive" size="sm" onClick={() => void cancel()} disabled={busy !== null}>
+                    {busy === "cancel" ? "Cancelling…" : "Yes, cancel"}
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setConfirmingCancel(false)}>
+                    Keep subscription
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" onClick={() => setConfirmingCancel(true)}>
+                  Cancel subscription
+                </Button>
+              ))}
+          </div>
+        </section>
+      )}
+
+      <section className="panel">
+        <PanelTitle title="What each plan includes" />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[420px] text-left text-xs text-slate-300">
+            <thead className="text-slate-500">
+              <tr>
+                <th className="py-2 pr-3 font-medium" />
+                <th className="py-2 pr-3 font-medium">Free</th>
+                <th className="py-2 font-medium">Pro</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparisonRows().map((row) => (
+                <tr key={row.label} className="border-t border-slate-800">
+                  <td className="py-2 pr-3 text-slate-100">{row.label}</td>
+                  <td className="py-2 pr-3">{row.free}</td>
+                  <td className="py-2">{row.pro}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="micro-disclaimer">
+          TradeMind is an educational tool. Test results describe the past and are not predictions or financial advice.
+        </p>
+      </section>
+    </div>
+  );
+}

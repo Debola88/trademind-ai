@@ -7,6 +7,7 @@ export type PageId =
   | "tester"
   | "paper-trading"
   | "trade-history"
+  | "billing"
   | "settings";
 
 import type { AiSignalAnalysis } from "./ai-signal-analysis";
