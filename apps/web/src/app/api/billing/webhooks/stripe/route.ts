@@ -1,0 +1,18 @@
+import { NextRequest, NextResponse } from "next/server";
+import { handleStripeWebhook } from "@trademind/api/lib/billing/webhooks";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * Stripe's webhook endpoint. It uses no session: the request is trusted only
+ * if its signature checks out against the raw body, so the body is read as
+ * text, never parsed first.
+ */
+export async function POST(request: NextRequest) {
+  const rawBody = await request.text();
+  const result = await handleStripeWebhook(rawBody, request.headers.get("stripe-signature"), {
+    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || undefined,
+  });
+  return NextResponse.json(result.body, { status: result.status });
+}

@@ -13,7 +13,13 @@
     "./lib/entitlements": "./src/lib/entitlements.ts",
     "./lib/tester-store": "./src/lib/tester-store.ts",
     "./lib/account-store": "./src/lib/account-store.ts",
-    "./lib/email": "./src/lib/email.ts"
+    "./lib/email": "./src/lib/email.ts",
+    "./lib/billing/store": "./src/lib/billing/store.ts",
+    "./lib/billing/stripe": "./src/lib/billing/stripe.ts",
+    "./lib/billing/paystack": "./src/lib/billing/paystack.ts",
+    "./lib/billing/webhooks": "./src/lib/billing/webhooks.ts",
+    "./lib/billing/config": "./src/lib/billing/config.ts",
+    "./lib/billing/entitlement": "./src/lib/billing/entitlement.ts"
   },
   "scripts": {
     "auth:create-user": "node scripts/create-auth-user.mjs",

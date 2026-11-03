@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { authCookieName } from "@trademind/shared/auth-constants";
+import { ENTITLED_SQL } from "./billing/entitlement";
 import { getPool } from "./market-data-store";
 
 export { authCookieName };
@@ -90,7 +91,12 @@ export async function getAuthenticatedUser(
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 
   const result = await getPool().query<AuthUser>(
-    `SELECT users.id, users.email, users.role, users.plan
+    `SELECT users.id, users.email, users.role,
+            -- Pro if the account was upgraded by hand or holds a paid subscription.
+            CASE WHEN users.plan = 'pro' OR EXISTS (
+              SELECT 1 FROM billing_subscriptions AS s
+              WHERE s.user_id = users.id AND ${ENTITLED_SQL}
+            ) THEN 'pro' ELSE 'free' END AS plan
      FROM auth_sessions AS sessions
      JOIN auth_users AS users ON users.id = sessions.user_id
      WHERE sessions.token_hash = $1
