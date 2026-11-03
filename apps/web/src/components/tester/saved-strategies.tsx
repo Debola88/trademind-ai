@@ -1,0 +1,105 @@
+"use client";
+
+import { useState } from "react";
+import type { SavedStrategy } from "@/lib/tester/api";
+import { SmallButton } from "../builder/controls";
+import { PanelTitle } from "../pages/shared";
+
+export function SavedStrategies({
+  strategies,
+  limit,
+  currentId,
+  busy,
+  error,
+  canSave,
+  onSave,
+  onSaveAsNew,
+  onLoad,
+  onDelete,
+}: {
+  strategies: SavedStrategy[] | null;
+  limit: number | null;
+  /** The saved strategy the editor is currently working on, if any. */
+  currentId: string | null;
+  busy: boolean;
+  error: string | null;
+  /** False while the strategy in the editor is invalid. */
+  canSave: boolean;
+  onSave: () => void;
+  onSaveAsNew: () => void;
+  onLoad: (strategy: SavedStrategy) => void;
+  onDelete: (strategy: SavedStrategy) => void;
+}) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const atLimit = limit !== null && strategies !== null && strategies.length >= limit;
+
+  return (
+    <section className="panel">
+      <PanelTitle
+        title="Saved strategies"
+        subtitle={
+          limit === null
+            ? "Keep your strategies here and come back to them."
+            : `Your plan keeps up to ${limit} saved strategies${strategies ? ` (${strategies.length} used)` : ""}.`
+        }
+        action={
+          <div className="flex gap-2">
+            {currentId && (
+              <SmallButton onClick={onSave} disabled={busy || !canSave}>
+                Save changes
+              </SmallButton>
+            )}
+            <SmallButton onClick={onSaveAsNew} disabled={busy || !canSave || atLimit}>
+              {currentId ? "Save as new" : "Save strategy"}
+            </SmallButton>
+          </div>
+        }
+      />
+      {!canSave && <p className="micro-disclaimer">Fix the errors above before saving.</p>}
+      {atLimit && <p className="micro-disclaimer">You have reached your plan&apos;s limit. Delete one to save another.</p>}
+      {error && (
+        <p role="alert" className="micro-disclaimer red">
+          {error}
+        </p>
+      )}
+      {strategies === null ? (
+        <p className="micro-disclaimer">Loading…</p>
+      ) : strategies.length === 0 ? (
+        <p className="micro-disclaimer">Nothing saved yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-800 text-xs">
+          {strategies.map((strategy) => (
+            <li key={strategy.id} className="flex flex-wrap items-center gap-3 py-2">
+              <span className="min-w-0 flex-1 truncate text-slate-100">
+                {strategy.name}
+                {strategy.id === currentId && <span className="ml-2 text-cyan-300">(open)</span>}
+              </span>
+              <span className="text-slate-500">updated {strategy.updatedAt.slice(0, 10)}</span>
+              <SmallButton onClick={() => onLoad(strategy)} disabled={busy}>
+                Open
+              </SmallButton>
+              {confirming === strategy.id ? (
+                <>
+                  <SmallButton
+                    danger
+                    onClick={() => {
+                      setConfirming(null);
+                      onDelete(strategy);
+                    }}
+                  >
+                    Yes, delete
+                  </SmallButton>
+                  <SmallButton onClick={() => setConfirming(null)}>Keep</SmallButton>
+                </>
+              ) : (
+                <SmallButton danger label={`Delete ${strategy.name}`} onClick={() => setConfirming(strategy.id)} disabled={busy}>
+                  Delete
+                </SmallButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

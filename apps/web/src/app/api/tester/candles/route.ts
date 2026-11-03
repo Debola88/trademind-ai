@@ -6,9 +6,11 @@ import {
   type MarketSymbol,
   type MarketTimeframe,
 } from "@trademind/api/lib/market-data-store";
+import { authorizeRunDownload, getRunForDownload } from "@trademind/api/lib/tester-store";
 import { encodeCandles } from "@trademind/shared/tester/candle-codec";
 import { authorizeCandleRequest } from "@trademind/shared/tester/entitlements";
 import { requireUser } from "../../../../lib/server/http";
+import { isUuid } from "../../../../lib/server/tester-http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +24,8 @@ const storedTimeframe: Record<string, MarketTimeframe> = {
 
 /**
  * Candles for the strategy tester, in a compact columnar format. The user's
- * plan decides which pairs and timeframes they may download and how far back.
+ * plan decides which pairs and timeframes they may download and how far back,
+ * and a registered, active test run (the `run` parameter) must exist.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireUser(request);
@@ -41,6 +44,14 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const runId = searchParams.get("run");
+  if (!isUuid(runId)) {
+    return NextResponse.json(
+      { error: "Candles are only served to a registered test. Start a test first." },
+      { status: 400 },
+    );
+  }
+
   const { limits } = getEntitlements(auth.user);
   const decision = authorizeCandleRequest(limits, {
     symbol,
@@ -51,6 +62,13 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Downloads are tied to a registered test so the monthly limit cannot be
+    // skipped by calling this endpoint directly.
+    const run = await getRunForDownload(auth.user.id, runId);
+    const allowed = authorizeRunDownload(run, { symbol, timeframe });
+    if (!allowed.ok) {
+      return NextResponse.json({ error: allowed.message }, { status: allowed.status });
+    }
     const candles = await getCandlesForTester({
       symbol: symbol as MarketSymbol,
       timeframe: storedTimeframe[timeframe],

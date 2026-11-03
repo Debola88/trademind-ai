@@ -4,7 +4,7 @@
 import { decodeCandles } from "@trademind/shared/tester/candle-codec";
 import { runStrategyTest, type CandleLoader, type TestRequest } from "./run-test";
 
-export type WorkerRequest = { type: "run"; id: number; request: TestRequest };
+export type WorkerRequest = { type: "run"; id: number; runId: string; request: TestRequest };
 export type WorkerMessage =
   | { type: "progress"; id: number; progress: Parameters<NonNullable<Parameters<typeof runStrategyTest>[0]["onProgress"]>>[0] }
   | { type: "result"; id: number; outcome: Awaited<ReturnType<typeof runStrategyTest>> }
@@ -12,12 +12,14 @@ export type WorkerMessage =
 
 const cache = new Map<string, ReturnType<typeof decodeCandles>>();
 
-const loadCandles: CandleLoader = async (symbol, timeframe) => {
+// Every download names the registered test it belongs to; the server refuses
+// candles to anything else.
+const candleLoader = (runId: string): CandleLoader => async (symbol, timeframe) => {
   const key = `${symbol}|${timeframe}`;
   const cached = cache.get(key);
   if (cached) return cached;
   const response = await fetch(
-    `/api/tester/candles?${new URLSearchParams({ symbol, timeframe })}`,
+    `/api/tester/candles?${new URLSearchParams({ symbol, timeframe, run: runId })}`,
     { credentials: "same-origin" },
   );
   const body: unknown = await response.json().catch(() => null);
@@ -40,7 +42,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     const outcome = await runStrategyTest({
       request: message.request,
-      loadCandles,
+      loadCandles: candleLoader(message.runId),
       onProgress: (progress) => post({ type: "progress", id: message.id, progress }),
     });
     post({ type: "result", id: message.id, outcome });

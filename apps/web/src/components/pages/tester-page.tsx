@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { STRATEGY_PRESETS, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
 import { PAIRS, validateStrategy } from "@trademind/shared/strategy-dsl/schema";
@@ -8,11 +8,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { newStrategy } from "@/lib/builder/definition";
+import {
+  testerApi,
+  type RunSummary,
+  type SavedStrategy,
+  type StoredReport,
+  type StoredRun,
+  type Usage,
+} from "@/lib/tester/api";
 import { startStrategyTest } from "@/lib/tester/client";
+import { cumulativeR, downsampleCurve, formatR } from "@/lib/tester/format";
 import type { TestOutcome, TestProgress } from "@/lib/tester/run-test";
-import { formatR } from "@/lib/tester/format";
 import { StrategyBuilder, isBuildable } from "../builder/strategy-builder";
 import { ReportView } from "../tester/report-view";
+import { RunHistory } from "../tester/run-history";
+import { SavedStrategies } from "../tester/saved-strategies";
 import { PanelTitle, cx } from "./shared";
 
 function presetResultLine(preset: StrategyPreset) {
@@ -29,6 +39,14 @@ function progressLabel(progress: TestProgress | null) {
 }
 
 const toJson = (preset: StrategyPreset) => JSON.stringify(preset.definition, null, 2);
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : "Something went wrong.");
+
+function usageLine(usage: Usage | null) {
+  if (!usage) return null;
+  if (usage.limit === null) return `${usage.used} tests run this month (${usage.planLabel} plan, no limit).`;
+  const left = Math.max(usage.limit - usage.used, 0);
+  return `${usage.used} of ${usage.limit} tests used this month, ${left} left (${usage.planLabel} plan).`;
+}
 
 export function TesterPage() {
   const [presetId, setPresetId] = useState<string | null>(STRATEGY_PRESETS[0].id);
@@ -47,16 +65,64 @@ export function TesterPage() {
   const [reportRules, setReportRules] = useState<string | null>(null);
   const [testedVersions, setTestedVersions] = useState<string[]>([]);
   const handle = useRef<{ cancel: () => void } | null>(null);
+  // The registered test that is currently running, so it can be closed out.
+  const activeRun = useRef<string | null>(null);
 
-  // Stop any running test if the page is closed.
-  useEffect(() => () => handle.current?.cancel(), []);
+  const [strategies, setStrategies] = useState<SavedStrategy[] | null>(null);
+  const [strategyLimit, setStrategyLimit] = useState<number | null>(null);
+  const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(null);
+  const [strategyBusy, setStrategyBusy] = useState(false);
+  const [strategyError, setStrategyError] = useState<string | null>(null);
+
+  const [runs, setRuns] = useState<RunSummary[] | null>(null);
+  const [usage, setUsage] = useState<Usage | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<StoredRun | null>(null);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const result = await testerApi.listRuns();
+      setRuns(result.runs);
+      setUsage(result.usage);
+      setHistoryError(null);
+    } catch (cause) {
+      setHistoryError(messageOf(cause));
+      setRuns((current) => current ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHistory();
+    testerApi
+      .listStrategies()
+      .then((result) => {
+        setStrategies(result.strategies);
+        setStrategyLimit(result.limit);
+      })
+      .catch((cause) => {
+        setStrategyError(messageOf(cause));
+        setStrategies((current) => current ?? []);
+      });
+  }, [refreshHistory]);
+
+  // Stop a running test, and close out its record, if the page is left.
+  useEffect(
+    () => () => {
+      handle.current?.cancel();
+      if (activeRun.current) {
+        void testerApi.completeRun(activeRun.current, { error: "The page was closed." }).catch(() => undefined);
+      }
+    },
+    [],
+  );
 
   const validation = useMemo(() => validateStrategy(definition), [definition]);
   const currentRules = useMemo(() => JSON.stringify(definition), [definition]);
   const days = Number(testDays);
   const daysValid = Number.isInteger(days) && days >= 7 && days <= 365;
-  const canRun =
-    !running && syntaxError === null && validation.valid && pairs.length > 0 && daysValid;
+  const canRun = !running && syntaxError === null && validation.valid && pairs.length > 0 && daysValid;
+  const canSave = syntaxError === null && validation.valid;
 
   function applyDefinition(next: unknown) {
     setDefinition(next);
@@ -71,36 +137,62 @@ export function TesterPage() {
       setDefinition(JSON.parse(text) as unknown);
       setSyntaxError(null);
     } catch (cause) {
-      setSyntaxError(cause instanceof Error ? cause.message : "Invalid JSON.");
+      setSyntaxError(messageOf(cause));
     }
   }
 
   function choosePreset(preset: StrategyPreset) {
     setPresetId(preset.id);
+    setCurrentStrategyId(null);
     applyDefinition(structuredClone(preset.definition));
     setOutcome(null);
+    setViewing(null);
   }
 
   function startBlank() {
     setPresetId(null);
+    setCurrentStrategyId(null);
     applyDefinition(newStrategy());
     setOutcome(null);
+    setViewing(null);
   }
 
   function togglePair(pair: string) {
-    setPairs((current) =>
-      current.includes(pair) ? current.filter((item) => item !== pair) : [...current, pair],
-    );
+    setPairs((current) => (current.includes(pair) ? current.filter((item) => item !== pair) : [...current, pair]));
   }
 
-  function run() {
+  async function closeRun(runId: string, result: { report: StoredReport } | { error: string }) {
+    activeRun.current = null;
+    try {
+      await testerApi.completeRun(runId, result);
+    } catch (cause) {
+      setHistoryError(`The result could not be saved to your history: ${messageOf(cause)}`);
+    }
+    await refreshHistory();
+  }
+
+  async function run() {
     if (!canRun) return;
     setRunning(true);
     setError(null);
     setOutcome(null);
+    setViewing(null);
     setProgress(null);
+
+    // Register the test first: this is where the plan and monthly limit are
+    // checked, and it returns the id the candle downloads must carry.
+    let started: { runId: string };
+    try {
+      started = await testerApi.startRun({ definition, pairs, testDays: days, strategyId: currentStrategyId });
+    } catch (cause) {
+      setError(messageOf(cause));
+      setRunning(false);
+      return;
+    }
+    activeRun.current = started.runId;
     setReportRules(currentRules);
     setTestedVersions((current) => (current.includes(currentRules) ? current : [...current, currentRules]));
+
     handle.current = startStrategyTest(
       { definition, pairs, testDays: days },
       {
@@ -108,12 +200,19 @@ export function TesterPage() {
         onResult: (result) => {
           setOutcome(result);
           setRunning(false);
+          const stored: StoredReport = {
+            ...result.report,
+            curve: downsampleCurve(cumulativeR(result.results)),
+          };
+          void closeRun(started.runId, { report: stored });
         },
         onError: (message) => {
           setError(message);
           setRunning(false);
+          void closeRun(started.runId, { error: message });
         },
       },
+      { runId: started.runId },
     );
   }
 
@@ -121,6 +220,85 @@ export function TesterPage() {
     handle.current?.cancel();
     setRunning(false);
     setProgress(null);
+    if (activeRun.current) void closeRun(activeRun.current, { error: "Cancelled by the user." });
+  }
+
+  // ---- Saved strategies ----
+
+  async function withStrategyBusy(action: () => Promise<void>) {
+    setStrategyBusy(true);
+    setStrategyError(null);
+    try {
+      await action();
+    } catch (cause) {
+      setStrategyError(messageOf(cause));
+    } finally {
+      setStrategyBusy(false);
+    }
+  }
+
+  const saveAsNew = () =>
+    withStrategyBusy(async () => {
+      const { strategy } = await testerApi.saveStrategy(definition);
+      setStrategies((current) => [strategy, ...(current ?? [])]);
+      setCurrentStrategyId(strategy.id);
+    });
+
+  const saveChanges = () =>
+    withStrategyBusy(async () => {
+      if (!currentStrategyId) return;
+      const { strategy } = await testerApi.updateStrategy(currentStrategyId, definition);
+      setStrategies((current) => [strategy, ...(current ?? []).filter((item) => item.id !== strategy.id)]);
+    });
+
+  function openStrategy(strategy: SavedStrategy) {
+    setPresetId(null);
+    setCurrentStrategyId(strategy.id);
+    applyDefinition(structuredClone(strategy.definition));
+    setOutcome(null);
+    setViewing(null);
+    setStrategyError(null);
+  }
+
+  const removeStrategy = (strategy: SavedStrategy) =>
+    withStrategyBusy(async () => {
+      await testerApi.deleteStrategy(strategy.id);
+      setStrategies((current) => (current ?? []).filter((item) => item.id !== strategy.id));
+      if (strategy.id === currentStrategyId) setCurrentStrategyId(null);
+    });
+
+  // ---- Past tests ----
+
+  async function viewRun(summary: RunSummary) {
+    setHistoryBusy(true);
+    setHistoryError(null);
+    try {
+      const { run: stored } = await testerApi.getRun(summary.id);
+      if (!stored.report) throw new Error("This test has no stored report.");
+      setOutcome(null);
+      setViewing(stored);
+    } catch (cause) {
+      setHistoryError(messageOf(cause));
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  async function reuseRules(summary: RunSummary) {
+    setHistoryBusy(true);
+    setHistoryError(null);
+    try {
+      const { run: stored } = await testerApi.getRun(summary.id);
+      setPresetId(null);
+      setCurrentStrategyId(null);
+      applyDefinition(structuredClone(stored.definition));
+      setOutcome(null);
+      setViewing(null);
+    } catch (cause) {
+      setHistoryError(messageOf(cause));
+    } finally {
+      setHistoryBusy(false);
+    }
   }
 
   return (
@@ -139,18 +317,13 @@ export function TesterPage() {
               aria-pressed={preset.id === presetId}
               className={cx(
                 "rounded-md border p-3 text-left text-xs transition-colors",
-                preset.id === presetId
-                  ? "border-cyan-400 bg-cyan-400/10"
-                  : "border-slate-700 hover:border-slate-500",
+                preset.id === presetId ? "border-cyan-400 bg-cyan-400/10" : "border-slate-700 hover:border-slate-500",
               )}
             >
               <strong className="block text-sm text-slate-100">{preset.name}</strong>
               <span className="mt-1 block text-slate-400">{preset.summary}</span>
               <span
-                className={cx(
-                  "mt-2 block font-medium",
-                  preset.historicalResult.tested ? "red" : "text-slate-500",
-                )}
+                className={cx("mt-2 block font-medium", preset.historicalResult.tested ? "red" : "text-slate-500")}
               >
                 {presetResultLine(preset)}
               </span>
@@ -158,6 +331,19 @@ export function TesterPage() {
           ))}
         </div>
       </section>
+
+      <SavedStrategies
+        strategies={strategies}
+        limit={strategyLimit}
+        currentId={currentStrategyId}
+        busy={strategyBusy}
+        error={strategyError}
+        canSave={canSave}
+        onSave={() => void saveChanges()}
+        onSaveAsNew={() => void saveAsNew()}
+        onLoad={openStrategy}
+        onDelete={(strategy) => void removeStrategy(strategy)}
+      />
 
       <section className="panel">
         <PanelTitle
@@ -168,10 +354,20 @@ export function TesterPage() {
               <Button size="sm" variant="outline" onClick={startBlank}>
                 Start blank
               </Button>
-              <Button size="sm" variant={tab === "builder" ? "default" : "outline"} onClick={() => setTab("builder")} aria-pressed={tab === "builder"}>
+              <Button
+                size="sm"
+                variant={tab === "builder" ? "default" : "outline"}
+                onClick={() => setTab("builder")}
+                aria-pressed={tab === "builder"}
+              >
                 Builder
               </Button>
-              <Button size="sm" variant={tab === "json" ? "default" : "outline"} onClick={() => setTab("json")} aria-pressed={tab === "json"}>
+              <Button
+                size="sm"
+                variant={tab === "json" ? "default" : "outline"}
+                onClick={() => setTab("json")}
+                aria-pressed={tab === "json"}
+              >
                 JSON
               </Button>
             </div>
@@ -221,18 +417,13 @@ export function TesterPage() {
       )}
 
       <section className="panel">
-        <PanelTitle title="Run" subtitle="Each run uses unseen 60-day windows by default; nothing is tuned." />
+        <PanelTitle title="Run" subtitle="Each run uses unseen windows of the length below; nothing is tuned." />
         <div className="flex flex-wrap items-end gap-6">
           <fieldset className="flex flex-wrap gap-4 text-xs text-slate-200">
             <legend className="mb-1 text-slate-400">Pairs</legend>
             {PAIRS.map((pair) => (
               <label key={pair} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={pairs.includes(pair)}
-                  onChange={() => togglePair(pair)}
-                  disabled={running}
-                />
+                <input type="checkbox" checked={pairs.includes(pair)} onChange={() => togglePair(pair)} disabled={running} />
                 {pair}
               </label>
             ))}
@@ -249,7 +440,7 @@ export function TesterPage() {
             />
           </label>
           {!running ? (
-            <Button onClick={run} disabled={!canRun}>
+            <Button onClick={() => void run()} disabled={!canRun}>
               Run test
             </Button>
           ) : (
@@ -258,6 +449,7 @@ export function TesterPage() {
             </Button>
           )}
         </div>
+        {usage && <p className="micro-disclaimer">{usageLine(usage)}</p>}
         {!daysValid && <p className="micro-disclaimer red">Use a whole number of days from 7 to 365.</p>}
         {running && (
           <p role="status" className="micro-disclaimer">
@@ -285,6 +477,31 @@ export function TesterPage() {
         </p>
       )}
       {outcome && <ReportView report={outcome.report} results={outcome.results} />}
+      {viewing?.report && (
+        <>
+          <section className="panel">
+            <PanelTitle
+              title="Past report"
+              subtitle={`Run on ${viewing.createdAt.slice(0, 10)} for ${viewing.pairs.join(", ")}. Use these rules to load the exact strategy it tested.`}
+              action={
+                <Button size="sm" variant="outline" onClick={() => setViewing(null)}>
+                  Close report
+                </Button>
+              }
+            />
+          </section>
+          <ReportView report={viewing.report} curve={viewing.report.curve} />
+        </>
+      )}
+
+      <RunHistory
+        runs={runs}
+        viewingId={viewing?.id ?? null}
+        busy={historyBusy}
+        error={historyError}
+        onView={(summary) => void viewRun(summary)}
+        onReuseRules={(summary) => void reuseRules(summary)}
+      />
     </div>
   );
 }

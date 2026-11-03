@@ -1,0 +1,78 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getEntitlements } from "@trademind/api/lib/entitlements";
+import { listRuns, monthlyRunCount, startRun } from "@trademind/api/lib/tester-store";
+import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { authorizeStrategy } from "@trademind/shared/tester/entitlements";
+import { readJson, requireUser } from "../../../../lib/server/http";
+import { isUuid, testerErrorResponse } from "../../../../lib/server/tester-http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** Run history plus this month's test usage. */
+export async function GET(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (auth.response) return auth.response;
+  try {
+    const { limits, planId } = getEntitlements(auth.user);
+    const [runs, used] = await Promise.all([listRuns(auth.user.id, 50), monthlyRunCount(auth.user.id)]);
+    return NextResponse.json(
+      { runs, usage: { used, limit: limits.testsPerMonth, planId, planLabel: limits.label } },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch (error) {
+    return testerErrorResponse(error, "Test history is temporarily unavailable.");
+  }
+}
+
+/**
+ * Registers a test. Nothing is computed here: this checks the rules, the plan
+ * and the monthly limit, and returns the run id the browser needs to download
+ * candles.
+ */
+export async function POST(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (auth.response) return auth.response;
+  const parsed = await readJson(request);
+  if (parsed.response) return parsed.response;
+  const body = parsed.body as {
+    definition?: unknown;
+    pairs?: unknown;
+    testDays?: unknown;
+    strategyId?: unknown;
+  } | null;
+  if (!body || typeof body !== "object" || !Array.isArray(body.pairs) || typeof body.testDays !== "number") {
+    return NextResponse.json({ error: "definition, pairs and testDays are required." }, { status: 400 });
+  }
+  const pairs = body.pairs.filter((pair): pair is string => typeof pair === "string");
+  if (pairs.length !== body.pairs.length) {
+    return NextResponse.json({ error: "pairs must be a list of pair names." }, { status: 400 });
+  }
+  const strategyId = body.strategyId === undefined || body.strategyId === null ? null : String(body.strategyId);
+  if (strategyId !== null && !isUuid(strategyId)) {
+    return NextResponse.json({ error: "That strategy id is not valid." }, { status: 400 });
+  }
+
+  const checked = validateStrategy(body.definition);
+  if (!checked.valid) {
+    const first = checked.errors.slice(0, 3).map((item) => `${item.path || "strategy"}: ${item.message}`);
+    return NextResponse.json({ error: `Invalid strategy definition. ${first.join(" ")}` }, { status: 400 });
+  }
+  const { limits } = getEntitlements(auth.user);
+  const allowed = authorizeStrategy(limits, checked.definition, pairs);
+  if (!allowed.ok) return NextResponse.json({ error: allowed.message }, { status: allowed.status });
+
+  try {
+    const started = await startRun({
+      userId: auth.user.id,
+      definition: checked.definition,
+      pairs,
+      settings: { testDays: body.testDays },
+      testsPerMonth: limits.testsPerMonth,
+      strategyId,
+    });
+    return NextResponse.json(started, { status: 201 });
+  } catch (error) {
+    return testerErrorResponse(error, "The test could not be started.");
+  }
+}

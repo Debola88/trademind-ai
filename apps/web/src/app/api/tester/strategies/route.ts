@@ -1,0 +1,41 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getEntitlements } from "@trademind/api/lib/entitlements";
+import { createStrategy, listStrategies } from "@trademind/api/lib/tester-store";
+import { readJson, requireUser } from "../../../../lib/server/http";
+import { testerErrorResponse } from "../../../../lib/server/tester-http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (auth.response) return auth.response;
+  try {
+    const { limits } = getEntitlements(auth.user);
+    const strategies = await listStrategies(auth.user.id);
+    return NextResponse.json(
+      { strategies, limit: limits.savedStrategies },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch (error) {
+    return testerErrorResponse(error, "Saved strategies are temporarily unavailable.");
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (auth.response) return auth.response;
+  const parsed = await readJson(request);
+  if (parsed.response) return parsed.response;
+  const body = parsed.body as { definition?: unknown } | null;
+  if (!body || typeof body !== "object" || !("definition" in body)) {
+    return NextResponse.json({ error: "A strategy definition is required." }, { status: 400 });
+  }
+  try {
+    const { limits } = getEntitlements(auth.user);
+    const strategy = await createStrategy(auth.user.id, body.definition, limits.savedStrategies);
+    return NextResponse.json({ strategy }, { status: 201 });
+  } catch (error) {
+    return testerErrorResponse(error, "The strategy could not be saved.");
+  }
+}

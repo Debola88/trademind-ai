@@ -14,7 +14,11 @@ let nextId = 1;
  * test immediately by terminating the worker (a running test cannot be
  * interrupted any other way, because it is busy computing).
  */
-export function startStrategyTest(request: TestRequest, handlers: TestHandlers) {
+export function startStrategyTest(
+  request: TestRequest,
+  handlers: TestHandlers,
+  options: { runId: string },
+) {
   const id = nextId++;
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   let finished = false;
@@ -42,7 +46,7 @@ export function startStrategyTest(request: TestRequest, handlers: TestHandlers) 
     handlers.onError(event.message || "The test worker stopped unexpectedly.");
   };
 
-  const message: WorkerRequest = { type: "run", id, request };
+  const message: WorkerRequest = { type: "run", id, runId: options.runId, request };
   worker.postMessage(message);
 
   return {

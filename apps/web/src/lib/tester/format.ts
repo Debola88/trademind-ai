@@ -16,3 +16,20 @@ export function cumulativeR(results: StrategyWalkForwardResult[]) {
     return { trade: index + 1, time: trade.entryTime.slice(0, 10), total: Number(total.toFixed(3)) };
   });
 }
+
+export type CurvePoint = { trade: number; time: string; total: number };
+
+/**
+ * Keeps at most `max` points of a curve, always including the first and last,
+ * so a stored report stays small while the chart keeps its shape.
+ */
+export function downsampleCurve(points: CurvePoint[], max = 300): CurvePoint[] {
+  if (max < 2) throw new Error("A curve needs room for at least two points.");
+  if (points.length <= max) return points;
+  const picked: CurvePoint[] = [];
+  const step = (points.length - 1) / (max - 1);
+  for (let index = 0; index < max; index += 1) {
+    picked.push(points[Math.round(index * step)]);
+  }
+  return picked;
+}

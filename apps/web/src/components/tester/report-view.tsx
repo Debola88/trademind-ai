@@ -5,7 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import type { StrategyReport } from "@trademind/shared/backtest/report";
 import type { StrategyWalkForwardResult } from "@trademind/shared/backtest/walk-forward";
 import type { RSummary } from "@trademind/shared/strategy-validation";
-import { cumulativeR, formatR } from "@/lib/tester/format";
+import { cumulativeR, formatR, type CurvePoint } from "@/lib/tester/format";
 import { MetricCard, PanelTitle, cx } from "../pages/shared";
 
 function formatRange(summary: RSummary) {
@@ -69,14 +69,20 @@ function BreakdownTable({
   );
 }
 
+/**
+ * A fresh run passes its `results` (the curve is computed from every trade);
+ * a past run passes the `curve` that was stored with its report.
+ */
 export function ReportView({
   report,
   results,
+  curve: storedCurve,
 }: {
   report: StrategyReport;
-  results: StrategyWalkForwardResult[];
+  results?: StrategyWalkForwardResult[];
+  curve?: CurvePoint[];
 }) {
-  const curve = cumulativeR(results);
+  const curve = storedCurve ?? cumulativeR(results ?? []);
   const { pooled, gate, monteCarlo } = report;
 
   if (report.tradeCount === 0) {

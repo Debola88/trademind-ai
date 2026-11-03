@@ -20,6 +20,15 @@ export class TesterError extends Error {
   }
 }
 
+/** Validates a definition, turning failures into a 400 the API can show. */
+function parseDefinition(input: unknown) {
+  try {
+    return assertValidStrategy(input);
+  } catch (error) {
+    throw new TesterError(error instanceof Error ? error.message : "Invalid strategy definition.", 400);
+  }
+}
+
 export const MAX_REPORT_BYTES = 300_000;
 /** A registered run may download candles for this long, and holds a test credit while it runs. */
 export const RUN_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -76,7 +85,7 @@ export async function createStrategy(
   limit: number | null,
   db: Db = getPool(),
 ) {
-  const definition = assertValidStrategy(input);
+  const definition = parseDefinition(input);
   // The limit check and the insert are one statement, so two simultaneous
   // saves cannot both slip under the cap.
   const result = await db.query<StrategyRow>(
@@ -102,7 +111,7 @@ export async function updateStrategy(
   input: unknown,
   db: Db = getPool(),
 ) {
-  const definition = assertValidStrategy(input);
+  const definition = parseDefinition(input);
   const result = await db.query<StrategyRow>(
     `UPDATE tester_strategies
      SET name = $3, definition = $4::jsonb, updated_at = now()
@@ -163,7 +172,7 @@ export async function startRun(
   },
   client?: Db,
 ): Promise<StartedRun> {
-  const definition = assertValidStrategy(input.definition);
+  const definition = parseDefinition(input.definition);
   const pairs = input.pairs;
   if (
     pairs.length === 0 ||
