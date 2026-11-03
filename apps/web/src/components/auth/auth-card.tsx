@@ -1,5 +1,6 @@
 "use client";
 
+import { LegalLinks } from "@/components/marketing/site-footer";
 import { BRAND_NAME } from "@trademind/shared/brand";
 import { useState, type ReactNode } from "react";
 import { Activity, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
@@ -36,6 +37,7 @@ export function AuthCard({
         {subtitle && <p className="mt-2 text-sm leading-6 text-slate-400">{subtitle}</p>}
         <div className="mt-6">{children}</div>
         {footer && <div className="mt-7 text-center text-xs leading-5 text-slate-400">{footer}</div>}
+        <LegalLinks className="mt-5 text-center" />
       </section>
     </main>
   );

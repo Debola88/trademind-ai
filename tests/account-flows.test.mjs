@@ -13,6 +13,10 @@ import {
 
 const GOOD_PASSWORD = "correct horse battery";
 
+// The sign-up form always sends the acceptance of the terms.
+const signup = (body, ip, deps) =>
+  signupFlow(body !== null && typeof body === "object" ? { acceptTerms: true, ...body } : body, ip, deps);
+
 function makeDeps(overrides = {}) {
   const state = {
     sent: [],
@@ -66,13 +70,25 @@ const addAccount = (state, email, changes = {}) =>
 
 test("signup is refused, with no side effects, while it is closed", async () => {
   const { deps, state } = makeDeps({ signupEnabled: () => false });
-  const result = await signupFlow({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", deps);
+  const result = await signup({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", deps);
   assert.equal(result.status, 403);
   assert.match(result.body.error, /not open yet/);
   assert.equal(state.accounts.size, 0);
   assert.equal(state.sent.length, 0);
   assert.equal(state.hashes, 0);
   assert.equal(state.attempts.size, 0);
+});
+
+test("signup needs the terms accepted, and does nothing without it", async () => {
+  for (const acceptTerms of [undefined, false, "true", 1, null]) {
+    const { deps, state } = makeDeps();
+    const result = await signupFlow({ email: "ada@example.com", password: GOOD_PASSWORD, acceptTerms }, "1.1.1.1", deps);
+    assert.equal(result.status, 400, String(acceptTerms));
+    assert.match(result.body.error, /Accept the Terms/);
+    assert.equal(state.accounts.size, 0);
+    assert.equal(state.hashes, 0);
+    assert.equal(state.attempts.size, 0, "a refused request does not use up rate-limit attempts");
+  }
 });
 
 test("signup validates the email and password before doing any work", async () => {
@@ -85,7 +101,7 @@ test("signup validates the email and password before doing any work", async () =
     ["text", /valid email/],
   ]) {
     const { deps, state } = makeDeps();
-    const result = await signupFlow(body, "1.1.1.1", deps);
+    const result = await signup(body, "1.1.1.1", deps);
     assert.equal(result.status, 400, JSON.stringify(body));
     assert.match(result.body.error, pattern);
     assert.equal(state.accounts.size, 0);
@@ -95,7 +111,7 @@ test("signup validates the email and password before doing any work", async () =
 
 test("a successful signup creates an unverified account and emails a confirmation link", async () => {
   const { deps, state } = makeDeps();
-  const result = await signupFlow({ email: "  Ada@Example.com ", password: GOOD_PASSWORD }, "1.1.1.1", deps);
+  const result = await signup({ email: "  Ada@Example.com ", password: GOOD_PASSWORD }, "1.1.1.1", deps);
   assert.equal(result.status, 200);
   assert.equal(result.body.success, true);
   assert.equal(state.accounts.get("ada@example.com").hash, `hash:${GOOD_PASSWORD}`);
@@ -107,11 +123,11 @@ test("a successful signup creates an unverified account and emails a confirmatio
 
 test("signup answers identically whether or not the address is already registered", async () => {
   const fresh = makeDeps();
-  const freshResult = await signupFlow({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", fresh.deps);
+  const freshResult = await signup({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", fresh.deps);
 
   const taken = makeDeps();
   addAccount(taken.state, "ada@example.com", { emailVerifiedAt: new Date() });
-  const takenResult = await signupFlow({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", taken.deps);
+  const takenResult = await signup({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", taken.deps);
 
   assert.deepEqual(takenResult, freshResult);
   assert.equal(taken.state.sent.length, 0);
@@ -127,7 +143,7 @@ test("a failure to send the email is logged, not reported, so the answer never c
       throw new Error("provider down");
     },
   });
-  const result = await signupFlow({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", deps);
+  const result = await signup({ email: "ada@example.com", password: GOOD_PASSWORD }, "1.1.1.1", deps);
   assert.equal(result.status, 200);
   assert.deepEqual(state.errors, ["Account email could not be sent."]);
   assert.equal(state.accounts.size, 1);
@@ -136,13 +152,13 @@ test("a failure to send the email is logged, not reported, so the answer never c
 test("signup is limited per caller address", async () => {
   const { deps, state } = makeDeps();
   for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const result = await signupFlow({ email: `user${attempt}@example.com`, password: GOOD_PASSWORD }, "9.9.9.9", deps);
+    const result = await signup({ email: `user${attempt}@example.com`, password: GOOD_PASSWORD }, "9.9.9.9", deps);
     assert.equal(result.status, 200);
   }
-  const blocked = await signupFlow({ email: "user6@example.com", password: GOOD_PASSWORD }, "9.9.9.9", deps);
+  const blocked = await signup({ email: "user6@example.com", password: GOOD_PASSWORD }, "9.9.9.9", deps);
   assert.equal(blocked.status, 429);
   assert.equal(state.accounts.has("user6@example.com"), false);
-  const elsewhere = await signupFlow({ email: "user7@example.com", password: GOOD_PASSWORD }, "8.8.8.8", deps);
+  const elsewhere = await signup({ email: "user7@example.com", password: GOOD_PASSWORD }, "8.8.8.8", deps);
   assert.equal(elsewhere.status, 200);
 });
 

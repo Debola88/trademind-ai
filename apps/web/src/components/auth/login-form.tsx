@@ -1,5 +1,6 @@
 "use client";
 
+import { LegalLinks } from "@/components/marketing/site-footer";
 import { BRAND_NAME } from "@trademind/shared/brand";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -239,6 +240,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
                 "Accounts are provisioned by your workspace administrator."
               )}
             </p>
+            <LegalLinks className="mt-4 text-center" />
           </div>
         </section>
       </div>

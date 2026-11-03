@@ -20,12 +20,17 @@ export default function SignupForm({ open }: { open: boolean }) {
       setError(problem);
       return;
     }
+    if (form.get("terms") !== "on") {
+      setError("Tick the box to accept the Terms of Service and Privacy Policy.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const result = await postJson<{ message?: string }>("/api/auth/signup", {
         email,
         password: form.get("password"),
+        acceptTerms: true,
       });
       setSentMessage(result.message ?? "Check your inbox for a confirmation email.");
     } catch (cause) {
@@ -86,6 +91,20 @@ export default function SignupForm({ open }: { open: boolean }) {
         <EmailField id="signup-email" />
         <PasswordField id="signup-password" name="password" label="Password" autoComplete="new-password" placeholder="At least 12 characters" />
         <PasswordField id="signup-confirm" name="confirm" label="Confirm password" autoComplete="new-password" />
+        <label className="flex items-start gap-3 text-xs leading-5 text-slate-300">
+          <input type="checkbox" name="terms" required className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-300" />
+          <span>
+            I am 18 or over and agree to the{" "}
+            <Link href="/terms" target="_blank" className="text-cyan-300 hover:underline">
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" target="_blank" className="text-cyan-300 hover:underline">
+              Privacy Policy
+            </Link>
+            .
+          </span>
+        </label>
         {error && <Notice kind="error">{error}</Notice>}
         <SubmitButton busy={busy} busyText="Creating account…">
           Create account

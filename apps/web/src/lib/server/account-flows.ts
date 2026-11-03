@@ -94,6 +94,9 @@ export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = 
   if (!email) return { status: 400, body: { error: "Enter a valid email address." } };
   const passwordProblem = checkPassword(input.password, email);
   if (passwordProblem) return { status: 400, body: { error: passwordProblem } };
+  if (input.acceptTerms !== true) {
+    return { status: 400, body: { error: "Accept the Terms of Service and Privacy Policy to create an account." } };
+  }
   if ((await deps.recordAttempt(rateLimitKey("signup", ip))) > 5) return tooMany();
 
   // Hash first so the work done is the same whether or not the email is taken.

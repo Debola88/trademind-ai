@@ -2,7 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { authCookieName } from "@trademind/shared/auth-constants";
 
 // Pages reachable without signing in.
-const publicPages = new Set(["/login", "/signup", "/verify-email", "/forgot-password", "/reset-password"]);
+const publicPages = new Set([
+  "/login",
+  "/signup",
+  "/verify-email",
+  "/forgot-password",
+  "/reset-password",
+  "/terms",
+  "/privacy",
+  // Search-engine files must be readable without signing in.
+  "/robots.txt",
+  "/sitemap.xml",
+]);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -11,6 +22,12 @@ export function proxy(request: NextRequest) {
   }
   if (publicPages.has(pathname)) {
     return NextResponse.next();
+  }
+  // The landing page is for visitors; people with a session go straight to the app.
+  if (pathname === "/") {
+    return request.cookies.has(authCookieName)
+      ? NextResponse.redirect(new URL("/overview", request.url))
+      : NextResponse.next();
   }
   if (!request.cookies.has(authCookieName)) {
     return NextResponse.redirect(

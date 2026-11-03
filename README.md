@@ -131,6 +131,22 @@ To enable GitHub Actions refreshes, configure the repository variable `MARKET_DA
 
 Migration `008` adds the Strategy Tester tables: saved strategies, an immutable record of every set of rules that was tested, and test runs. A test must be registered before any candle data is served, which is how the monthly test limit is enforced; reports are computed in the user's browser and stored as reported, not independently verified. Apply 008 before deploying the code that uses it, or the Strategy Tester page cannot start tests.
 
+## Launch checklist
+
+Public pages: `/` (landing page for visitors; signed-in users go to the app), `/terms`, `/privacy`, plus the account pages. `/api/health` returns 200 when the app can reach its database and 503 when it cannot, for an uptime monitor; it needs no sign-in.
+
+Before opening sign-ups (`PUBLIC_SIGNUP_ENABLED=true`), work through these:
+
+- **Have a lawyer review the Terms and Privacy pages** (`apps/web/src/components/marketing/terms.tsx` and `privacy.tsx`) for the countries you will serve. They are a plain-language starting draft written to match how the product works, not legal advice. Update `LEGAL_UPDATED` in `legal-layout.tsx` whenever either changes.
+- **Set `NEXT_PUBLIC_CONTACT_EMAIL`** so the pages show a contact address (the privacy policy promises a way to ask about or delete data).
+- **Get Tiingo's written permission** to show its data to your users, or switch to a licensed provider.
+- **Verify a sending domain in Resend** and set `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_SITE_URL`.
+- **Rotate `MARKET_DATA_INGEST_SECRET`** if it was ever shared outside Vercel and GitHub.
+- Account deletion is not self-service yet: the policy asks people to write to you, so be ready to delete an account on request.
+- Sign-up requires ticking the Terms and Privacy box, but the acceptance is not stored yet. If you need a record of who accepted which version, add a column in the next migration.
+
+Paid plans stay hidden until `NEXT_PUBLIC_BILLING_ENABLED=true` (see Billing).
+
 ## Strategy validation
 
 Run walk-forward validation of the Trend Pullback strategy on the stored Tiingo candles (read-only):
