@@ -8,6 +8,7 @@ const publicPages = new Set([
   "/verify-email",
   "/forgot-password",
   "/reset-password",
+  "/reactivate",
   "/terms",
   "/privacy",
   // Search-engine files must be readable without signing in.

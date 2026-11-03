@@ -84,6 +84,17 @@ export function passwordResetEmail(to: string, link: string): EmailMessage {
   return { to, subject: `Reset your ${BRAND_NAME} password`, text, html };
 }
 
+export function reactivationEmail(to: string, link: string): EmailMessage {
+  const { html, text } = layout(
+    "Reactivate your account",
+    `You deactivated your ${BRAND_NAME} account. Reactivating it restores your access, with your saved strategies and test history exactly as you left them. This link works once and expires in 24 hours.`,
+    "Reactivate my account",
+    link,
+    "If you did not ask for this, ignore this email. Your account stays deactivated.",
+  );
+  return { to, subject: `Reactivate your ${BRAND_NAME} account`, text, html };
+}
+
 /**
  * Sends one email. Returns whether it was actually delivered to the provider
  * (false only in development, where it is logged instead).

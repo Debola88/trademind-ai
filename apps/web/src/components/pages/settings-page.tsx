@@ -1,6 +1,7 @@
 "use client";
 
 import { ShieldCheck } from "lucide-react";
+import { DeactivateSection } from "../account/deactivate-section";
 import { PanelTitle } from "./shared";
 
 export function SettingsPage() {
@@ -39,6 +40,7 @@ export function SettingsPage() {
           </p>
         </div>
       </section>
+      <DeactivateSection />
     </div>
   );
 }

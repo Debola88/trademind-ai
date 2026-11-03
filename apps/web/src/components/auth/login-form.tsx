@@ -19,6 +19,8 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
   // Set when the password was right but the email is not confirmed yet.
   const [unconfirmedEmail, setUnconfirmedEmail] = useState("");
   const [resendNote, setResendNote] = useState("");
+  // Set when the password was right but the account was deactivated by its owner.
+  const [deactivatedEmail, setDeactivatedEmail] = useState("");
 
   async function resendConfirmation() {
     setResendNote("");
@@ -35,11 +37,27 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
     }
   }
 
+  async function requestReactivation() {
+    setResendNote("");
+    try {
+      const response = await fetch("/api/auth/request-reactivation", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: deactivatedEmail }),
+      });
+      const result: { message?: string; error?: string } = await response.json();
+      setResendNote(result.message ?? result.error ?? "Please try again in a moment.");
+    } catch {
+      setResendNote("Could not reach the server. Check your connection and try again.");
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
     setUnconfirmedEmail("");
+    setDeactivatedEmail("");
     setResendNote("");
     const formData = new FormData(event.currentTarget);
 
@@ -57,6 +75,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
       if (!response.ok) {
         setError(result.error ?? "Sign-in failed. Please try again.");
         if (result.code === "EMAIL_NOT_VERIFIED") setUnconfirmedEmail(String(formData.get("email") ?? ""));
+        if (result.code === "ACCOUNT_DEACTIVATED") setDeactivatedEmail(String(formData.get("email") ?? ""));
         return;
       }
 
@@ -213,6 +232,14 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
               </div>
 
               {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/[0.07] px-3 py-2.5 text-xs leading-5 text-rose-200" role="alert">{error}</p>}
+              {deactivatedEmail && (
+                <div className="text-xs leading-5 text-slate-300">
+                  <button type="button" onClick={() => void requestReactivation()} className="text-cyan-300 hover:underline">
+                    Email me a link to reactivate my account
+                  </button>
+                  {resendNote && <p className="mt-2 text-slate-400" role="status">{resendNote}</p>}
+                </div>
+              )}
               {unconfirmedEmail && (
                 <div className="text-xs leading-5 text-slate-300">
                   <button type="button" onClick={() => void resendConfirmation()} className="text-cyan-300 hover:underline">

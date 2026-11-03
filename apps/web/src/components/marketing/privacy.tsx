@@ -19,6 +19,9 @@ export function Privacy() {
             <strong>Your work:</strong> the strategies you save, and a record of the tests you run and their results.
           </li>
           <li>
+            <strong>Your agreement:</strong> when you accepted these documents, and which version.
+          </li>
+          <li>
             <strong>Usage and security data:</strong> counts of the tests you run (to apply plan limits), sign-in
             attempts, and a one-way fingerprint made from your network address and email, used only to limit repeated
             attempts and abuse.
@@ -66,8 +69,10 @@ export function Privacy() {
 
       <Section title="6. Your rights">
         <p>
-          You can ask to see the personal information we hold about you, to correct it, or to have your account and data
-          deleted. Contact us and we will respond within a reasonable time.
+          You can deactivate your account yourself at any time in Settings. You are signed out and can no longer sign
+          in, your data is kept, and you can reactivate the account later from a link we email you. You can also ask to
+          see the personal information we hold about you, to correct it, or to have your account and data deleted.
+          Contact us and we will respond within a reasonable time.
         </p>
         <ContactLine lead="Write to" />
       </Section>

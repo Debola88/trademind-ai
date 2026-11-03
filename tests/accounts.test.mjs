@@ -88,15 +88,15 @@ test("rate limit keys differ by scope and by who is asking, and tokens hash cons
 
 test("creating an account reports an existing email as null instead of failing", async () => {
   const created = fakeDb([[/INSERT INTO auth_users/, { rows: [{ id: "u1" }] }]]);
-  assert.deepEqual(await createAccount("a@b.com", "hash", created), { id: "u1" });
+  assert.deepEqual(await createAccount("a@b.com", "hash", "2026-11-03", created), { id: "u1" });
   assert.match(created.calls[0].sql, /ON CONFLICT \(email\) DO NOTHING/);
-  assert.equal(await createAccount("a@b.com", "hash", fakeDb()), null);
+  assert.equal(await createAccount("a@b.com", "hash", "2026-11-03", fakeDb()), null);
 });
 
 test("finding an account maps the row", async () => {
   const when = new Date("2026-11-03T00:00:00Z");
-  const db = fakeDb([[/FROM auth_users/, { rows: [{ id: "u1", email: "a@b.com", email_verified_at: when, is_active: true }] }]]);
-  assert.deepEqual(await findAccountByEmail("a@b.com", db), { id: "u1", email: "a@b.com", emailVerifiedAt: when, isActive: true });
+  const db = fakeDb([[/FROM auth_users/, { rows: [{ id: "u1", email: "a@b.com", email_verified_at: when, is_active: true, deactivated_at: null }] }]]);
+  assert.deepEqual(await findAccountByEmail("a@b.com", db), { id: "u1", email: "a@b.com", emailVerifiedAt: when, isActive: true, deactivatedAt: null });
   assert.equal(await findAccountByEmail("x@y.com", fakeDb()), null);
 });
 

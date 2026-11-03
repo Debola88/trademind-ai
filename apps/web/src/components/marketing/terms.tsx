@@ -97,7 +97,7 @@ export function Terms() {
 
       <Section title="10. Ending your use">
         <p>
-          You can stop using the service at any time and ask us to delete your account. We may suspend or close accounts
+          You can stop using the service at any time: deactivate your account in Settings, or ask us to delete it. We may suspend or close accounts
           that break these terms or put the service or other users at risk.
         </p>
       </Section>

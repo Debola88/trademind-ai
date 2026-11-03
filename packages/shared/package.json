@@ -82,6 +82,10 @@
     "./brand": {
       "types": "./src/brand.d.mts",
       "import": "./src/brand.mjs"
+    },
+    "./legal": {
+      "types": "./src/legal.d.mts",
+      "import": "./src/legal.mjs"
     }
   }
 }

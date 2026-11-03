@@ -33,10 +33,11 @@ function makeDeps(overrides = {}) {
       state.hashes += 1;
       return `hash:${password}`;
     },
-    createAccount: async (email, hash) => {
+    createAccount: async (email, hash, termsVersion) => {
+      state.termsVersion = termsVersion;
       if (state.accounts.has(email)) return null;
       const id = `u${state.accounts.size + 1}`;
-      state.accounts.set(email, { id, email, emailVerifiedAt: null, isActive: true, hash });
+      state.accounts.set(email, { id, email, emailVerifiedAt: null, isActive: true, deactivatedAt: null, hash });
       return { id };
     },
     findAccountByEmail: async (email) => state.accounts.get(email) ?? null,
@@ -45,6 +46,7 @@ function makeDeps(overrides = {}) {
       state.tokens.push({ userId, purpose, token });
       return token;
     },
+    reactivateAccount: async (token) => token === "good-token",
     verifyEmail: async (token) => token === "good-token",
     resetPassword: async (token, hash) => {
       state.reset = { token, hash };

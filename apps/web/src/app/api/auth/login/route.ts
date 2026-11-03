@@ -12,7 +12,7 @@ import {
   hashPassword,
   verifyPassword,
 } from "@trademind/api/lib/auth-password.mjs";
-import { loginBlockReason } from "@trademind/api/lib/account-store";
+import { inactiveReason, loginBlockReason } from "@trademind/api/lib/account-store";
 import { clearCookie, clientIp, readJson } from "../../../../lib/server/http";
 
 export const runtime = "nodejs";
@@ -64,10 +64,12 @@ export async function POST(request: NextRequest) {
       email: string;
       password_hash: string;
       email_verified_at: Date | null;
+      is_active: boolean;
+      deactivated_at: Date | null;
     }>(
-      `SELECT id, email, password_hash, email_verified_at
+      `SELECT id, email, password_hash, email_verified_at, is_active, deactivated_at
        FROM auth_users
-       WHERE email = $1 AND is_active = true
+       WHERE email = $1
        LIMIT 1`,
       [email],
     );
@@ -80,6 +82,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Email or password is incorrect." },
         { status: 401 },
+      );
+    }
+
+    // The password was right, but the account is switched off. One the owner
+    // deactivated can be brought back by them; one the workspace owner disabled
+    // looks exactly like a wrong password, so it reveals nothing.
+    const inactive = inactiveReason(user);
+    if (inactive === "ACCOUNT_DISABLED") {
+      return NextResponse.json({ error: "Email or password is incorrect." }, { status: 401 });
+    }
+    if (inactive === "ACCOUNT_DEACTIVATED") {
+      return NextResponse.json(
+        {
+          error: "This account is deactivated. You can reactivate it from a link we email you.",
+          code: "ACCOUNT_DEACTIVATED",
+        },
+        { status: 403 },
       );
     }
 

@@ -18,7 +18,8 @@
     "auth:create-user": "npm run auth:create-user --workspace @trademind/api",
     "market-data:backfill": "npm run market-data:backfill --workspace @trademind/api",
     "market-data:refresh": "npm run market-data:refresh --workspace @trademind/api",
-    "strategy:test": "tsx scripts/validate-definition.ts"
+    "strategy:test": "tsx scripts/validate-definition.ts",
+    "db:migrate": "node scripts/migrate.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

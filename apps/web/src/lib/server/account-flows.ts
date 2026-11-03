@@ -7,12 +7,15 @@ import {
   issueToken,
   normalizeEmail,
   rateLimitKey,
+  reactivateAccount,
   resetPassword,
   verifyEmail,
 } from "@trademind/api/lib/account-store";
+import { TERMS_VERSION } from "@trademind/shared/legal";
 import {
   buildLink,
   passwordResetEmail,
+  reactivationEmail,
   sendEmail,
   verificationEmail,
   type EmailMessage,
@@ -40,6 +43,7 @@ export type AccountDeps = {
   issueToken: typeof issueToken;
   verifyEmail: typeof verifyEmail;
   resetPassword: typeof resetPassword;
+  reactivateAccount: typeof reactivateAccount;
   recordAttempt: (key: string) => Promise<number>;
   sendEmail: (message: EmailMessage) => Promise<unknown>;
   buildLink: (path: string, token: string) => string;
@@ -54,6 +58,7 @@ export const realAccountDeps: AccountDeps = {
   issueToken,
   verifyEmail,
   resetPassword,
+  reactivateAccount,
   recordAttempt: recordLoginAttempt,
   sendEmail,
   buildLink,
@@ -64,6 +69,8 @@ const GENERIC_SIGNUP =
   "If that address can be registered, a confirmation email is on its way. Check your inbox and spam folder.";
 const GENERIC_RESEND =
   "If that address has an account waiting for confirmation, a new email is on its way.";
+const GENERIC_REACTIVATE =
+  "If that address belongs to a deactivated account, an email to reactivate it is on its way.";
 const GENERIC_FORGOT =
   "If that address has an account, a password reset email is on its way.";
 const BAD_LINK = "This link is invalid or has expired. Request a new one.";
@@ -101,7 +108,8 @@ export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = 
 
   // Hash first so the work done is the same whether or not the email is taken.
   const passwordHash = await deps.hashPassword(input.password as string);
-  const created = await deps.createAccount(email, passwordHash);
+  // Record which version of the Terms and Privacy Policy was accepted.
+  const created = await deps.createAccount(email, passwordHash, TERMS_VERSION);
   if (created) {
     const token = await deps.issueToken(created.id, "verify_email");
     await sendQuietly(deps, verificationEmail(email, deps.buildLink("/verify-email", token)));
@@ -119,13 +127,13 @@ export async function verifyEmailFlow(body: unknown, ip: string, deps: AccountDe
 
 /** Shared by "resend confirmation" and "forgot password": both mail a link to a known account. */
 async function mailLinkFlow(
-  scope: "resend" | "forgot",
+  scope: "resend" | "forgot" | "reactivate",
   body: unknown,
   ip: string,
   deps: AccountDeps,
-  wants: (account: { emailVerifiedAt: Date | null; isActive: boolean }) => boolean,
+  wants: (account: { emailVerifiedAt: Date | null; isActive: boolean; deactivatedAt: Date | null }) => boolean,
   send: (email: string, token: string) => EmailMessage,
-  purpose: "verify_email" | "reset_password",
+  purpose: "verify_email" | "reset_password" | "reactivate_account",
   generic: string,
 ): Promise<FlowResult> {
   const email = normalizeEmail(asObject(body).email);
@@ -177,6 +185,31 @@ export async function resetPasswordFlow(body: unknown, ip: string, deps: Account
   if ((await deps.recordAttempt(rateLimitKey("reset", ip))) > 20) return tooMany();
   const passwordHash = await deps.hashPassword(input.password as string);
   const ok = await deps.resetPassword(input.token, passwordHash);
+  return ok
+    ? { status: 200, body: { success: true } }
+    : { status: 400, body: { error: BAD_LINK } };
+}
+
+/**
+ * Mails a reactivation link to an account its owner deactivated. Accounts the
+ * workspace owner disabled get nothing, and the answer is the same either way.
+ */
+export function requestReactivationFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps) {
+  return mailLinkFlow(
+    "reactivate",
+    body,
+    ip,
+    deps,
+    (account) => !account.isActive && account.deactivatedAt !== null,
+    (email, token) => reactivationEmail(email, deps.buildLink("/reactivate", token)),
+    "reactivate_account",
+    GENERIC_REACTIVATE,
+  );
+}
+
+export async function reactivateFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps): Promise<FlowResult> {
+  if ((await deps.recordAttempt(rateLimitKey("reactivate", ip))) > 20) return tooMany();
+  const ok = await deps.reactivateAccount(asObject(body).token);
   return ok
     ? { status: 200, body: { success: true } }
     : { status: 400, body: { error: BAD_LINK } };
