@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@trademind/shared/brand";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -149,7 +150,7 @@ export function BillingPage() {
             <p className="micro-disclaimer">Paid plans are not available yet.</p>
           )}
           <p className="micro-disclaimer">
-            Payments are handled by Stripe and Paystack; TradeMind never sees your card details. The price is shown at
+            Payments are handled by Stripe and Paystack; {BRAND_NAME} never sees your card details. The price is shown at
             checkout.
           </p>
         </section>
@@ -208,7 +209,7 @@ export function BillingPage() {
           </table>
         </div>
         <p className="micro-disclaimer">
-          TradeMind is an educational tool. Test results describe the past and are not predictions or financial advice.
+          {BRAND_NAME} is an educational tool. Test results describe the past and are not predictions or financial advice.
         </p>
       </section>
     </div>

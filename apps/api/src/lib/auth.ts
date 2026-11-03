@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { authCookieName } from "@trademind/shared/auth-constants";
+import { billingEnabled } from "./billing/config";
 import { ENTITLED_SQL } from "./billing/entitlement";
 import { getPool } from "./market-data-store";
 
@@ -85,24 +86,35 @@ export async function createAuthSession(userId: string, remember: boolean) {
   return { token, maxAgeSeconds };
 }
 
+/**
+ * The query that turns a session token into a user. With billing on, a user is
+ * Pro if their account was upgraded by hand or they hold a paid subscription;
+ * with billing off, only the account's own plan counts and the billing tables
+ * are never read.
+ */
+export function sessionUserSql(billingOn: boolean) {
+  const plan = billingOn
+    ? `CASE WHEN users.plan = 'pro' OR EXISTS (
+              SELECT 1 FROM billing_subscriptions AS s
+              WHERE s.user_id = users.id AND ${ENTITLED_SQL}
+            ) THEN 'pro' ELSE 'free' END`
+    : "users.plan";
+  return `SELECT users.id, users.email, users.role, ${plan} AS plan
+     FROM auth_sessions AS sessions
+     JOIN auth_users AS users ON users.id = sessions.user_id
+     WHERE sessions.token_hash = $1
+       AND sessions.expires_at > now()
+       AND users.is_active = true
+       AND users.email_verified_at IS NOT NULL`;
+}
+
 export async function getAuthenticatedUser(
   token: string | undefined,
 ): Promise<AuthUser | null> {
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 
   const result = await getPool().query<AuthUser>(
-    `SELECT users.id, users.email, users.role,
-            -- Pro if the account was upgraded by hand or holds a paid subscription.
-            CASE WHEN users.plan = 'pro' OR EXISTS (
-              SELECT 1 FROM billing_subscriptions AS s
-              WHERE s.user_id = users.id AND ${ENTITLED_SQL}
-            ) THEN 'pro' ELSE 'free' END AS plan
-     FROM auth_sessions AS sessions
-     JOIN auth_users AS users ON users.id = sessions.user_id
-     WHERE sessions.token_hash = $1
-       AND sessions.expires_at > now()
-       AND users.is_active = true
-       AND users.email_verified_at IS NOT NULL`,
+    sessionUserSql(billingEnabled()),
     [tokenHash(token)],
   );
   return result.rows[0] ?? null;

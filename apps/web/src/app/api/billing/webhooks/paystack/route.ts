@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { billingEnabled } from "@trademind/api/lib/billing/config";
 import { handlePaystackWebhook } from "@trademind/api/lib/billing/webhooks";
 
 export const runtime = "nodejs";
@@ -12,8 +13,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
   const result = await handlePaystackWebhook(rawBody, request.headers.get("x-paystack-signature"), {
-    secretKey: process.env.PAYSTACK_SECRET_KEY?.trim() || undefined,
-    planCode: process.env.PAYSTACK_PLAN_PRO?.trim() || undefined,
+    secretKey: billingEnabled() ? (process.env.PAYSTACK_SECRET_KEY?.trim() || undefined) : undefined,
+    planCode: billingEnabled() ? (process.env.PAYSTACK_PLAN_PRO?.trim() || undefined) : undefined,
   });
   return NextResponse.json(result.body, { status: result.status });
 }

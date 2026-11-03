@@ -1,3 +1,4 @@
+import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from "@trademind/shared/brand";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
@@ -6,23 +7,23 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "TradeMind AI — Forex Intelligence",
-    template: "%s | TradeMind AI",
+    default: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
+    template: `%s | ${BRAND_NAME}`,
   },
-  description: "AI market analytics, human-defined strategies, and simulated forex trading.",
-  applicationName: "TradeMind AI",
-  keywords: ["forex", "market analysis", "signal engine", "strategy builder", "paper trading"],
+  description: BRAND_DESCRIPTION,
+  applicationName: BRAND_NAME,
+  keywords: ["forex", "strategy testing", "backtesting", "walk-forward", "paper trading"],
   openGraph: {
-    title: "TradeMind AI",
-    description: "Forex intelligence and strategy decision support for historical market review.",
+    title: BRAND_NAME,
+    description: BRAND_DESCRIPTION,
     url: siteUrl,
-    siteName: "TradeMind AI",
+    siteName: BRAND_NAME,
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "TradeMind AI",
-    description: "Forex intelligence and strategy decision support for historical market review.",
+    title: BRAND_NAME,
+    description: BRAND_DESCRIPTION,
   },
 };
 

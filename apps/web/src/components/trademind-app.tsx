@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME, BRAND_TAGLINE } from "@trademind/shared/brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -441,7 +442,10 @@ const navGroups = [
   {
     label: "PREFERENCES",
     items: [
-      { id: "billing" as const, label: "Plan & Billing", icon: CreditCard },
+      // The paid page stays hidden until NEXT_PUBLIC_BILLING_ENABLED=true.
+      ...(process.env.NEXT_PUBLIC_BILLING_ENABLED === "true"
+        ? [{ id: "billing" as const, label: "Plan & Billing", icon: CreditCard }]
+        : []),
       { id: "settings" as const, label: "Settings", icon: Settings },
     ],
   },
@@ -1424,9 +1428,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
           {(!collapsed || mobileNav) && (
             <div className="brand-copy">
               <strong>
-                TradeMind <span>AI</span>
+                {BRAND_NAME}
               </strong>
-              <small>FOREX INTELLIGENCE</small>
+              <small>{BRAND_TAGLINE.toUpperCase()}</small>
             </div>
           )}
           <Button
@@ -1600,7 +1604,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 <span className="eyebrow-line" />
                 {page === "overview"
                   ? "MARKET INTELLIGENCE / DAILY BRIEF"
-                  : "TRADEMIND AI / WORKSPACE"}
+                  : `${BRAND_NAME.toUpperCase()} / WORKSPACE`}
               </div>
               <h1>
                 {page === "overview"
@@ -1779,7 +1783,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
         </main>
         <footer className="app-footer">
           <span>
-            TradeMind AI <b>•</b> MVP prototype
+            {BRAND_NAME} <b>•</b> MVP prototype
           </span>
           <span>
             <ShieldCheck size={13} /> Simulated environment · Not financial
@@ -2125,7 +2129,7 @@ function SignalModal({
             aria-describedby="actual-entry-help actual-entry-validation"
           />
           <p id="actual-entry-help" className="micro-disclaimer">
-            The field starts at Tiingo&apos;s ask for BUY or bid for SELL. Verify the live price in MetaTrader and edit it if it differs. TradeMind checks that price against the setup zone, stop, target, and 1.5R minimum; it does not place a broker order.
+            The field starts at Tiingo&apos;s ask for BUY or bid for SELL. Verify the live price in MetaTrader and edit it if it differs. {BRAND_NAME} checks that price against the setup zone, stop, target, and 1.5R minimum; it does not place a broker order.
           </p>
           {actualEntryInput && (
             <p

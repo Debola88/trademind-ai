@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@trademind/shared/brand";
 import { useState, type ReactNode } from "react";
 import { Activity, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
 
@@ -26,8 +27,7 @@ export function AuthCard({
             <Activity size={22} />
           </span>
           <span className="text-lg font-semibold tracking-tight text-slate-100">
-            TradeMind{" "}
-            <b className="ml-1 rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">AI</b>
+            {BRAND_NAME}
           </span>
         </div>
         <h1 id="account-title" className="text-2xl font-semibold tracking-[-0.03em] text-slate-100">

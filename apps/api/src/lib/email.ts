@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@trademind/shared/brand";
 // Sends account emails (verification and password reset) through Resend's
 // HTTP API. Configure with RESEND_API_KEY, EMAIL_FROM and NEXT_PUBLIC_SITE_URL.
 //
@@ -64,23 +65,23 @@ function layout(heading: string, intro: string, buttonText: string, link: string
 export function verificationEmail(to: string, link: string): EmailMessage {
   const { html, text } = layout(
     "Confirm your email address",
-    "Welcome to TradeMind. Confirm your email address to finish creating your account. This link works once and expires in 24 hours.",
+    `Welcome to ${BRAND_NAME}. Confirm your email address to finish creating your account. This link works once and expires in 24 hours.`,
     "Confirm my email",
     link,
     "If you did not create this account, you can ignore this email and nothing will happen.",
   );
-  return { to, subject: "Confirm your TradeMind email address", text, html };
+  return { to, subject: `Confirm your ${BRAND_NAME} email address`, text, html };
 }
 
 export function passwordResetEmail(to: string, link: string): EmailMessage {
   const { html, text } = layout(
     "Reset your password",
-    "We received a request to reset your TradeMind password. This link works once and expires in 1 hour. After resetting, you will be signed out everywhere.",
+    `We received a request to reset your ${BRAND_NAME} password. This link works once and expires in 1 hour. After resetting, you will be signed out everywhere.`,
     "Choose a new password",
     link,
     "If you did not ask for this, ignore this email. Your password will not change.",
   );
-  return { to, subject: "Reset your TradeMind password", text, html };
+  return { to, subject: `Reset your ${BRAND_NAME} password`, text, html };
 }
 
 /**
@@ -98,7 +99,7 @@ export async function sendEmail(
     console.info(`[email not sent: no RESEND_API_KEY]\nTo: ${message.to}\nSubject: ${message.subject}\n\n${message.text}`);
     return { delivered: false };
   }
-  if (!from) throw new EmailConfigError("EMAIL_FROM is not set (for example: TradeMind <no-reply@yourdomain.com>).");
+  if (!from) throw new EmailConfigError(`EMAIL_FROM is not set (for example: ${BRAND_NAME} <no-reply@yourdomain.com>).`);
 
   const response = await fetchImpl("https://api.resend.com/emails", {
     method: "POST",

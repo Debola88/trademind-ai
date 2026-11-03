@@ -78,6 +78,10 @@
     "./tester/candle-codec": {
       "types": "./src/tester/candle-codec.d.mts",
       "import": "./src/tester/candle-codec.mjs"
+    },
+    "./brand": {
+      "types": "./src/brand.d.mts",
+      "import": "./src/brand.mjs"
     }
   }
 }

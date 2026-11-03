@@ -9,7 +9,19 @@ export type BillingConfig = {
 
 const read = (name: string) => process.env[name]?.trim() || undefined;
 
+/**
+ * Paid plans are off unless NEXT_PUBLIC_BILLING_ENABLED=true. While off there is
+ * no billing page or menu entry, the billing endpoints and webhooks refuse, and
+ * the sign-in query does not read the billing tables at all, so the billing
+ * migration is not needed. (NEXT_PUBLIC_ so the menu can follow it; changing it
+ * needs a redeploy.)
+ */
+export function billingEnabled() {
+  return process.env.NEXT_PUBLIC_BILLING_ENABLED === "true";
+}
+
 export function billingConfig(): BillingConfig {
+  if (!billingEnabled()) return { stripe: null, paystack: null };
   const stripeKey = read("STRIPE_SECRET_KEY");
   const stripePrice = read("STRIPE_PRICE_PRO");
   const stripeSecret = read("STRIPE_WEBHOOK_SECRET");

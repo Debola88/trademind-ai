@@ -1,6 +1,6 @@
-# TradeMind AI
+# CorraTrade
 
-TradeMind AI is a dark-first forex analytics and paper-trading application. The repository is an npm-workspaces monorepo:
+CorraTrade is a dark-first forex strategy-testing and paper-trading application. The repository is an npm-workspaces monorepo:
 
 - `apps/web` — Next.js frontend (default local port 3000).
 - `apps/web/src/app/api` — Next.js API route handlers deployed with the frontend.

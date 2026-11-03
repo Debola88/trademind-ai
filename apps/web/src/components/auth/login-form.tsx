@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@trademind/shared/brand";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Activity, ArrowRight, Eye, EyeOff, KeyRound, Mail, ShieldCheck, TrendingUp } from "lucide-react";
@@ -76,7 +77,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
       <div className="mx-auto flex w-full max-w-[4/5] flex-col overflow-hidden border border-white/6 bg-[#0b0e16] shadow-2xl sm:min-h-[calc(100svh-2rem)] sm:rounded-2xl lg:min-h-[max(640px,calc(100svh-3rem))] lg:flex-row">
         <section
           className="relative hidden w-full flex-col justify-between overflow-hidden bg-[linear-gradient(145deg,rgba(24,27,36,0.9),rgba(11,14,22,0.96))] p-10 lg:flex lg:w-[50%] xl:p-12"
-          aria-label="TradeMind AI introduction"
+          aria-label={`${BRAND_NAME} introduction`}
         >
           <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-cyan-400/10 blur-[100px]" />
           <div className="pointer-events-none absolute -bottom-40 right-0 h-96 w-96 rounded-full bg-blue-700/10 blur-[100px]" />
@@ -86,7 +87,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
               <Activity size={23} />
             </span>
             <span className="text-lg font-semibold tracking-tight text-slate-100">
-              TradeMind <b className="ml-1 rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">AI</b>
+              {BRAND_NAME}
             </span>
           </div>
 
@@ -144,7 +145,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
                 <Activity size={22} />
               </span>
               <span className="text-lg font-semibold tracking-tight text-slate-100">
-                TradeMind <b className="ml-1 rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">AI</b>
+                {BRAND_NAME}
               </span>
             </div>
             <div className="mb-4 inline-flex items-center gap-2 rounded-md bg-slate-800/80 px-2.5 py-1.5 text-[9px] font-semibold tracking-[0.14em] text-slate-400">
@@ -152,7 +153,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
               TERMINAL ACCESS
             </div>
             <h2 id="auth-title" className="text-3xl font-semibold tracking-[-0.035em] text-slate-100 max-lg:text-[2rem] max-lg:leading-tight">Welcome back</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">Sign in to open your TradeMind workspace.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Sign in to open your {BRAND_NAME} workspace.</p>
 
             <form className="mt-8 space-y-5 max-lg:mt-7" onSubmit={submit}>
               <div>
@@ -229,7 +230,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
             <p className="mt-7 text-center text-xs leading-5 text-slate-400 max-lg:mt-6 max-[380px]:text-left">
               {signupOpen ? (
                 <>
-                  New to TradeMind?{" "}
+                  New to {BRAND_NAME}?{" "}
                   <Link href="/signup" className="text-cyan-300 hover:underline">
                     Create an account
                   </Link>

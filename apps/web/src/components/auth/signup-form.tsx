@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@trademind/shared/brand";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { passwordFormProblem } from "@/lib/auth/password-form";
@@ -38,7 +39,7 @@ export default function SignupForm({ open }: { open: boolean }) {
     return (
       <AuthCard
         title="Sign-ups are not open yet"
-        subtitle="TradeMind is currently invite-only. If you already have an account, sign in."
+        subtitle={`${BRAND_NAME} is currently invite-only. If you already have an account, sign in.`}
         footer={
           <Link href="/login" className="text-cyan-300 hover:underline">
             Go to sign in
@@ -90,7 +91,7 @@ export default function SignupForm({ open }: { open: boolean }) {
           Create account
         </SubmitButton>
         <p className="text-[11px] leading-5 text-slate-500">
-          TradeMind is an educational tool. Test results describe the past and are not predictions or financial advice.
+          {BRAND_NAME} is an educational tool. Test results describe the past and are not predictions or financial advice.
         </p>
       </form>
     </AuthCard>

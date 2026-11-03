@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@trademind/shared/brand";
 import { useEffect, useMemo, useState } from "react";
 import type { ElementType, ReactNode } from "react";
 import type { MarketCandle, MarketDataResponse, Position, Signal } from "@trademind/shared/trademind-types";
@@ -258,7 +259,7 @@ export function CandlestickChartView({
           setData(null);
         } else if (!disposed) {
           // Preserve the last good chart during a temporary polling failure.
-          console.warn("TradeMind market candle refresh failed:", message);
+          console.warn(`${BRAND_NAME} market candle refresh failed:`, message);
         }
       } finally {
         window.clearTimeout(timeoutId);
@@ -427,7 +428,7 @@ export function CandlestickChartView({
       onMouseLeave={() => setHoveredCandle(null)}
     >
       <div className="chart-watermark">
-        TRADEMIND <span>AI</span>
+        {BRAND_NAME.toUpperCase()}
       </div>
 
       {/* Chart identification */}

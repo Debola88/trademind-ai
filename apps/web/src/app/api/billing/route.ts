@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { billingConfig } from "@trademind/api/lib/billing/config";
+import { billingConfig, billingEnabled } from "@trademind/api/lib/billing/config";
 import { getSubscriptionSummary } from "@trademind/api/lib/billing/store";
 import { PLAN_LIMITS } from "@trademind/shared/tester/entitlements";
 import { requireUser } from "../../../lib/server/http";
@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 /** The signed-in user's plan, subscription, and which payment methods are available. */
 export async function GET(request: NextRequest) {
+  if (!billingEnabled()) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const auth = await requireUser(request);
   if (auth.response) return auth.response;
   try {

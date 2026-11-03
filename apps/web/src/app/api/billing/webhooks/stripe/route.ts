@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { billingEnabled } from "@trademind/api/lib/billing/config";
 import { handleStripeWebhook } from "@trademind/api/lib/billing/webhooks";
 
 export const runtime = "nodejs";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
   const result = await handleStripeWebhook(rawBody, request.headers.get("stripe-signature"), {
-    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET?.trim() || undefined,
+    webhookSecret: billingEnabled() ? (process.env.STRIPE_WEBHOOK_SECRET?.trim() || undefined) : undefined,
   });
   return NextResponse.json(result.body, { status: result.status });
 }
