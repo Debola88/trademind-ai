@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
-import { proxy } from "../apps/web/proxy.ts";
+import { proxy } from "../apps/web/src/proxy.ts";
 import { loginBlockReason } from "../apps/api/src/lib/account-store.ts";
 import {
   forgotPasswordFlow,

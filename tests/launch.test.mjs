@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { GET as health } from "../apps/web/src/app/api/health/route.ts";
 import robots from "../apps/web/src/app/robots.ts";
 import sitemap from "../apps/web/src/app/sitemap.ts";
-import { proxy } from "../apps/web/proxy.ts";
+import { proxy } from "../apps/web/src/proxy.ts";
 import ForgotPasswordForm from "../apps/web/src/components/auth/forgot-password-form.tsx";
 import LoginForm from "../apps/web/src/components/auth/login-form.tsx";
 import SignupForm from "../apps/web/src/components/auth/signup-form.tsx";
