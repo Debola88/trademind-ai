@@ -11,7 +11,9 @@
     "./lib/paper-trade-store": "./src/lib/paper-trade-store.ts",
     "./lib/signal-log-store": "./src/lib/signal-log-store.ts",
     "./lib/entitlements": "./src/lib/entitlements.ts",
-    "./lib/tester-store": "./src/lib/tester-store.ts"
+    "./lib/tester-store": "./src/lib/tester-store.ts",
+    "./lib/account-store": "./src/lib/account-store.ts",
+    "./lib/email": "./src/lib/email.ts"
   },
   "scripts": {
     "auth:create-user": "node scripts/create-auth-user.mjs",
