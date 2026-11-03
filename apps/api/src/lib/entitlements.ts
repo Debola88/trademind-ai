@@ -1,20 +1,10 @@
-import {
-  getPlanLimits,
-  PLAN_IDS,
-  type PlanLimits,
-} from "@trademind/shared/tester/entitlements";
+import { getPlanLimits, type PlanLimits } from "@trademind/shared/tester/entitlements";
 import type { AuthUser } from "./auth";
 
-// Until billing exists (Phase 4) there is no subscription to read, and every
-// account is invite-only, so everyone gets the plan named by TESTER_DEFAULT_PLAN
-// (default "pro"). Open public signup only after this reads a real subscription,
-// or set TESTER_DEFAULT_PLAN=free first.
-export function resolvePlanId(): string {
-  const configured = process.env.TESTER_DEFAULT_PLAN;
-  return configured && PLAN_IDS.includes(configured) ? configured : "pro";
-}
-
-export function getEntitlements(_user: AuthUser): { planId: string; limits: PlanLimits } {
-  const planId = resolvePlanId();
-  return { planId, limits: getPlanLimits(planId) };
+// A user's plan is stored on their account. Billing (when it exists) will
+// change that column; until then new signups are Free and only accounts the
+// owner upgraded are Pro. An unrecognised plan falls back to Free.
+export function getEntitlements(user: Pick<AuthUser, "plan">): { planId: string; limits: PlanLimits } {
+  const limits = getPlanLimits(user.plan);
+  return { planId: limits === getPlanLimits("free") ? "free" : user.plan, limits };
 }

@@ -1,6 +1,8 @@
 let authenticatedUser = {
   id: "66949a73-08c2-4e6c-b599-e5ef05a82cf7",
   email: "test@example.com",
+  role: "admin",
+  plan: "pro",
 };
 let revokedToken = null;
 

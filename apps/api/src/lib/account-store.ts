@@ -40,6 +40,11 @@ export function checkPassword(password: unknown, email?: string): string | null 
   return null;
 }
 
+/** Why a correct password must still not start a session, or null if it may. */
+export function loginBlockReason(user: { email_verified_at: Date | null }): "EMAIL_NOT_VERIFIED" | null {
+  return user.email_verified_at === null ? "EMAIL_NOT_VERIFIED" : null;
+}
+
 export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }

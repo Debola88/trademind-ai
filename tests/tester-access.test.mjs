@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { GET as testerCandles } from "../apps/web/src/app/api/tester/candles/route.ts";
-import { resolvePlanId } from "../apps/api/src/lib/entitlements.ts";
+import { getEntitlements } from "../apps/api/src/lib/entitlements.ts";
 import { decodeCandles, encodeCandles } from "../packages/shared/src/tester/candle-codec.mjs";
 import {
   authorizeCandleRequest,
@@ -58,19 +58,16 @@ test("unknown plans fall back to the most restrictive plan", () => {
   assert.equal(getPlanLimits("enterprise"), PLAN_LIMITS.free);
 });
 
-test("the default plan is configurable and ignores unknown values", () => {
-  const previous = process.env.TESTER_DEFAULT_PLAN;
-  try {
-    delete process.env.TESTER_DEFAULT_PLAN;
-    assert.equal(resolvePlanId(), "pro");
-    process.env.TESTER_DEFAULT_PLAN = "free";
-    assert.equal(resolvePlanId(), "free");
-    process.env.TESTER_DEFAULT_PLAN = "bogus";
-    assert.equal(resolvePlanId(), "pro");
-  } finally {
-    if (previous === undefined) delete process.env.TESTER_DEFAULT_PLAN;
-    else process.env.TESTER_DEFAULT_PLAN = previous;
-  }
+test("a user's plan comes from their account, and unknown plans get Free limits", () => {
+  const pro = getEntitlements({ plan: "pro" });
+  assert.equal(pro.planId, "pro");
+  assert.equal(pro.limits, PLAN_LIMITS.pro);
+  const free = getEntitlements({ plan: "free" });
+  assert.equal(free.planId, "free");
+  assert.equal(free.limits, PLAN_LIMITS.free);
+  const odd = getEntitlements({ plan: "enterprise" });
+  assert.equal(odd.planId, "free");
+  assert.equal(odd.limits, PLAN_LIMITS.free);
 });
 
 test("candles survive a round trip through the compact format", () => {

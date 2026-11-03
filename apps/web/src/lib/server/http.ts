@@ -31,6 +31,27 @@ export async function requireUser(request: NextRequest): Promise<
   }
 }
 
+/** The caller's address as reported by the hosting platform, for rate limiting. */
+export function clientIp(request: Request) {
+  return (
+    request.headers.get("x-real-ip") ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown"
+  );
+}
+
+/** Like requireUser, but only for accounts with the admin role. */
+export async function requireAdmin(request: NextRequest): Promise<
+  | { user: AuthUser; response?: never }
+  | { user?: never; response: NextResponse }
+> {
+  const auth = await requireUser(request);
+  if (auth.response) return auth;
+  return auth.user.role === "admin"
+    ? auth
+    : { response: NextResponse.json({ error: "This area is for administrators." }, { status: 403 }) };
+}
+
 export function hasValidBearerToken(request: Request) {
   const secret = process.env.MARKET_DATA_INGEST_SECRET;
   if (!secret) return false;

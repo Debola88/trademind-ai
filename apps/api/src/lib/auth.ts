@@ -7,6 +7,8 @@ export { authCookieName };
 export type AuthUser = {
   id: string;
   email: string;
+  role: "user" | "admin";
+  plan: "free" | "pro";
 };
 
 function tokenHash(token: string) {
@@ -88,12 +90,13 @@ export async function getAuthenticatedUser(
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 
   const result = await getPool().query<AuthUser>(
-    `SELECT users.id, users.email
+    `SELECT users.id, users.email, users.role, users.plan
      FROM auth_sessions AS sessions
      JOIN auth_users AS users ON users.id = sessions.user_id
      WHERE sessions.token_hash = $1
        AND sessions.expires_at > now()
-       AND users.is_active = true`,
+       AND users.is_active = true
+       AND users.email_verified_at IS NOT NULL`,
     [tokenHash(token)],
   );
   return result.rows[0] ?? null;

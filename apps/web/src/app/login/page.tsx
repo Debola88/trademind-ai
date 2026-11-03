@@ -5,7 +5,9 @@ export const metadata: Metadata = {
   title: "Sign in",
   description: "Sign in to your TradeMind AI workspace.",
 };
+// Read at request time so the sign-up link follows the PUBLIC_SIGNUP_ENABLED setting.
+export const dynamic = "force-dynamic";
 
 export default function LoginPage() {
-  return <LoginForm />;
+  return <LoginForm signupOpen={process.env.PUBLIC_SIGNUP_ENABLED === "true"} />;
 }

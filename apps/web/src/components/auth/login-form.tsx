@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Activity, ArrowRight, Eye, EyeOff, KeyRound, Mail, ShieldCheck, TrendingUp } from "lucide-react";
 
@@ -8,16 +9,36 @@ const sampleTicks = [
   "M 0 91 C 18 81 22 96 40 75 S 60 83 77 63 S 101 71 115 50 S 137 62 154 39 S 176 48 191 31 S 211 42 228 20 S 246 25 260 9",
 ];
 
-export default function LoginForm() {
+export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean }) {
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Set when the password was right but the email is not confirmed yet.
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState("");
+  const [resendNote, setResendNote] = useState("");
+
+  async function resendConfirmation() {
+    setResendNote("");
+    try {
+      const response = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: unconfirmedEmail }),
+      });
+      const result: { message?: string; error?: string } = await response.json();
+      setResendNote(result.message ?? result.error ?? "Please try again in a moment.");
+    } catch {
+      setResendNote("Could not reach the server. Check your connection and try again.");
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setUnconfirmedEmail("");
+    setResendNote("");
     const formData = new FormData(event.currentTarget);
 
     try {
@@ -30,9 +51,10 @@ export default function LoginForm() {
           remember,
         }),
       });
-      const result: { error?: string } = await response.json();
+      const result: { error?: string; code?: string } = await response.json();
       if (!response.ok) {
         setError(result.error ?? "Sign-in failed. Please try again.");
+        if (result.code === "EMAIL_NOT_VERIFIED") setUnconfirmedEmail(String(formData.get("email") ?? ""));
         return;
       }
 
@@ -183,10 +205,20 @@ export default function LoginForm() {
                   />
                   <span>Remember this terminal</span>
                 </label>
-                <span className="text-[10px] leading-4 text-slate-500">Forgot password? Contact your administrator.</span>
+                <Link href="/forgot-password" className="text-xs text-cyan-300 hover:underline">
+                  Forgot password?
+                </Link>
               </div>
 
               {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/[0.07] px-3 py-2.5 text-xs leading-5 text-rose-200" role="alert">{error}</p>}
+              {unconfirmedEmail && (
+                <div className="text-xs leading-5 text-slate-300">
+                  <button type="button" onClick={() => void resendConfirmation()} className="text-cyan-300 hover:underline">
+                    Send me a new confirmation email
+                  </button>
+                  {resendNote && <p className="mt-2 text-slate-400" role="status">{resendNote}</p>}
+                </div>
+              )}
 
               <button className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/10 transition hover:brightness-105 active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 max-lg:h-13.5 max-lg:rounded-xl max-lg:text-[15px]" disabled={busy} type="submit">
                 <span>{busy ? "Signing in…" : "Initialize workspace"}</span>
@@ -195,7 +227,16 @@ export default function LoginForm() {
             </form>
 
             <p className="mt-7 text-center text-xs leading-5 text-slate-400 max-lg:mt-6 max-[380px]:text-left">
-              Accounts are provisioned by your workspace administrator.
+              {signupOpen ? (
+                <>
+                  New to TradeMind?{" "}
+                  <Link href="/signup" className="text-cyan-300 hover:underline">
+                    Create an account
+                  </Link>
+                </>
+              ) : (
+                "Accounts are provisioned by your workspace administrator."
+              )}
             </p>
           </div>
         </section>

@@ -12,7 +12,8 @@ import {
   hashPassword,
   verifyPassword,
 } from "@trademind/api/lib/auth-password.mjs";
-import { clearCookie, readJson } from "../../../../lib/server/http";
+import { loginBlockReason } from "@trademind/api/lib/account-store";
+import { clearCookie, clientIp, readJson } from "../../../../lib/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,10 +47,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const ip =
-    request.headers.get("x-real-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown";
+  const ip = clientIp(request);
   const rateKey = loginRateLimitKey(email, ip);
 
   try {
@@ -65,8 +63,9 @@ export async function POST(request: NextRequest) {
       id: string;
       email: string;
       password_hash: string;
+      email_verified_at: Date | null;
     }>(
-      `SELECT id, email, password_hash
+      `SELECT id, email, password_hash, email_verified_at
        FROM auth_users
        WHERE email = $1 AND is_active = true
        LIMIT 1`,
@@ -81,6 +80,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Email or password is incorrect." },
         { status: 401 },
+      );
+    }
+
+    // The password was right, but the address has not been confirmed yet.
+    if (loginBlockReason(user) === "EMAIL_NOT_VERIFIED") {
+      return NextResponse.json(
+        {
+          error: "Confirm your email address first. Check your inbox, or request a new confirmation email.",
+          code: "EMAIL_NOT_VERIFIED",
+        },
+        { status: 403 },
       );
     }
 

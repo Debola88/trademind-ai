@@ -101,10 +101,11 @@ const client = new Client({ connectionString: process.env.DATABASE_URL });
 try {
   await client.connect();
   await client.query(
-    `INSERT INTO auth_users (email, password_hash)
-     VALUES ($1, $2)
+    `INSERT INTO auth_users (email, password_hash, email_verified_at)
+     VALUES ($1, $2, now())
      ON CONFLICT (email) DO UPDATE SET
        password_hash = EXCLUDED.password_hash,
+       email_verified_at = COALESCE(auth_users.email_verified_at, now()),
        is_active = true`,
     [address, await hashPassword(password)],
   );

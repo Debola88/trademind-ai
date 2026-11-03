@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { user: { email: user.email } },
+      { user: { email: user.email, role: user.role, plan: user.plan } },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
