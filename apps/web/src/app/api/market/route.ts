@@ -110,6 +110,9 @@ export async function GET(request: NextRequest) {
         storedPrice: latestClosedCandle?.close ?? latestCandle.close,
         current: latestClosedCandle?.close ?? latestCandle.close,
         priceType: "STORED_CANDLE_CLOSE",
+        // Lets the browser judge "which candles have closed" by the server's
+        // clock instead of the device's.
+        serverTime: new Date().toISOString(),
         candles: stored.candles,
       },
       { headers: { "Cache-Control": "private, no-store" } },

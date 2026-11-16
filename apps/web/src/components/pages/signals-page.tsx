@@ -309,7 +309,7 @@ export function SignalsPage({
                   {s.direction === "WAIT" ? "WAIT" : `${s.direction} SETUP`}
                 </span>
                 <span className={`confidence-badge ${s.ruleGrade.toLowerCase()}`}>
-                  Grade {s.ruleGrade}
+                  Checklist {s.ruleGrade} · not a quality rating
                 </span>
               </div>
               <div className="signal-card-pair">

@@ -1,7 +1,11 @@
 import type { PoolClient } from "pg";
 import { getPool } from "./market-data-store";
 import { calculatePaperTradePnl } from "@trademind/shared/paper-trade-math";
-import { getSignalPlanExpiresAt } from "@trademind/shared/trade-plan-window";
+import {
+  getSignalPlanExpiresAt,
+  isCurrentQuoteFresh,
+} from "@trademind/shared/trade-plan-window";
+import { fetchTiingoFxQuote } from "./tiingo-market-data.mjs";
 import {
   buildTrendPullbackSignal,
   TREND_PULLBACK_STRATEGY_VERSION,
@@ -402,6 +406,11 @@ function scoreForwardSetup(
   const momentumSupportsDirection =
     (direction === "BUY" && rsi14 >= 50 && rsi14 <= 70) ||
     (direction === "SELL" && rsi14 >= 30 && rsi14 <= 50);
+  // This is a checklist, not a quality rating. A signal is only logged once the
+  // trend, pullback, entry and risk checks have all passed, which is 95 of the
+  // 100 points by definition; momentum is the only part that can vary. So every
+  // logged signal is grade A, and the grade says nothing about how the trade
+  // will turn out. Measured outcomes (the evidence report) are the only guide.
   const score = 95 + (momentumSupportsDirection ? 5 : 0);
   return {
     score,
@@ -410,14 +419,135 @@ function scoreForwardSetup(
   };
 }
 
+export type ForwardTestQuote = { bid: number; ask: number; quoteTimestamp: string };
+
+export type ForwardTestFill =
+  | {
+      ok: true;
+      side: "Long" | "Short";
+      /** Mid price of the live quote the fill is based on. */
+      marketPrice: number;
+      /** Entry after the full round-trip cost is charged up front. */
+      entry: number;
+      spreadPips: number;
+      costPips: number;
+      lots: number;
+    }
+  | {
+      ok: false;
+      action:
+        | "SKIPPED_NO_QUOTE"
+        | "SKIPPED_PRICE_LEFT_ZONE"
+        | "SKIPPED_LEVELS_INVALID"
+        | "SKIPPED_COST_TOO_HIGH"
+        | "SKIPPED_REWARD_TOO_SMALL";
+    };
+
+/**
+ * Decides whether, and at what price, the forward test opens a paper trade for
+ * a signal. It uses the live bid and ask at the moment the signal is seen, not
+ * the signal candle's close: that close can be many minutes old by the time the
+ * job runs, and nobody could trade at it. The spread charged is the real one
+ * from the quote (it is far wider around the daily rollover than any average).
+ *
+ * The same rules a person following the plan must obey apply: the price must
+ * still be inside the entry zone, and the reward must still be at least 1.5
+ * times the risk after costs. Without a fresh quote no trade is opened.
+ */
+export function planForwardTestFill(input: {
+  symbol: string;
+  direction: "BUY" | "SELL";
+  entryMin: number;
+  entryMax: number;
+  stop: number;
+  target: number;
+  quote: ForwardTestQuote | null;
+  positionRiskUsd: number;
+  config: Pick<ForwardTestConfig, "slippagePips" | "commissionPerLotPerSideUsd">;
+  nowMs?: number;
+}): ForwardTestFill {
+  const { symbol, quote, stop, target } = input;
+  if (
+    !quote ||
+    !Number.isFinite(quote.bid) ||
+    !Number.isFinite(quote.ask) ||
+    quote.bid <= 0 ||
+    quote.ask < quote.bid ||
+    !isCurrentQuoteFresh(quote.quoteTimestamp, input.nowMs ?? Date.now())
+  ) {
+    return { ok: false, action: "SKIPPED_NO_QUOTE" };
+  }
+  const side = input.direction === "BUY" ? "Long" : "Short";
+  const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
+  const marketPrice = (quote.bid + quote.ask) / 2;
+  if (marketPrice < input.entryMin || marketPrice > input.entryMax) {
+    return { ok: false, action: "SKIPPED_PRICE_LEFT_ZONE" };
+  }
+  // The stop and target must be on the correct sides of the live price itself,
+  // before any cost is applied.
+  const levelsValid =
+    side === "Long"
+      ? stop < marketPrice && target > marketPrice
+      : stop > marketPrice && target < marketPrice;
+  if (!levelsValid) {
+    return { ok: false, action: "SKIPPED_LEVELS_INVALID" };
+  }
+
+  const spreadPips = (quote.ask - quote.bid) / pip;
+  const costPips = forwardTestCostPips(symbol, marketPrice, {
+    spreadPips,
+    slippagePips: input.config.slippagePips,
+    commissionPerLotPerSideUsd: input.config.commissionPerLotPerSideUsd,
+  });
+  // Costs are paid up front: the entry is moved against the trade by the full
+  // round-trip cost, so profit and loss on the paper trade match the backtest,
+  // which subtracts the same costs at the exit.
+  const entry =
+    side === "Long" ? marketPrice + costPips * pip : marketPrice - costPips * pip;
+  if (
+    (side === "Long" && (entry >= target || stop >= entry)) ||
+    (side === "Short" && (entry <= target || stop <= entry))
+  ) {
+    return { ok: false, action: "SKIPPED_COST_TOO_HIGH" };
+  }
+  const riskPips = Math.abs(entry - stop) / pip;
+  const rewardPips = Math.abs(target - entry) / pip;
+  if (rewardPips / riskPips < 1.5) {
+    return { ok: false, action: "SKIPPED_REWARD_TOO_SMALL" };
+  }
+  const pipValueUsdPerLot = symbol.endsWith("JPY")
+    ? (100_000 * pip) / marketPrice
+    : 100_000 * pip;
+  const lots = Number(
+    Math.max(0.01, input.positionRiskUsd / (riskPips * pipValueUsdPerLot)).toFixed(2),
+  );
+  return { ok: true, side, marketPrice, entry, spreadPips, costPips, lots };
+}
+
+async function fetchLiveQuote(symbol: string): Promise<ForwardTestQuote | null> {
+  const apiKey = process.env.TIINGO_API_KEY;
+  if (!apiKey) return null;
+  try {
+    return await fetchTiingoFxQuote({ apiKey, symbol });
+  } catch (error) {
+    console.warn(
+      `No live ${symbol} quote for the forward test: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+    return null;
+  }
+}
+
 export async function syncForwardTestTrades(options?: {
   accountBalanceUsd?: number;
   maxRiskPercent?: number;
+  /** Supplies the live bid and ask for a pair (replaceable in tests). */
+  getQuote?: (symbol: string) => Promise<ForwardTestQuote | null>;
 }) {
   const accountBalanceUsd = options?.accountBalanceUsd ?? 10_000;
   const maxRiskPercent = options?.maxRiskPercent ?? 1;
   const positionRiskUsd = (accountBalanceUsd * maxRiskPercent) / 100;
   const config = readForwardTestConfig();
+  const getQuote = options?.getQuote ?? fetchLiveQuote;
 
   const pool = getPool();
   const client = await pool.connect();
@@ -441,6 +571,10 @@ export async function syncForwardTestTrades(options?: {
         | "OPENED"
         | "SKIPPED_ALREADY_OPEN"
         | "SKIPPED_COST_TOO_HIGH"
+        | "SKIPPED_NO_QUOTE"
+        | "SKIPPED_PRICE_LEFT_ZONE"
+        | "SKIPPED_LEVELS_INVALID"
+        | "SKIPPED_REWARD_TOO_SMALL"
         | "NO_SIGNAL"
         | "INSUFFICIENT_DATA"
         | "STALE_DATA";
@@ -583,58 +717,26 @@ export async function syncForwardTestTrades(options?: {
         continue;
       }
 
-      const side = trendSignal.direction === "BUY" ? "Long" : "Short";
-      const marketPrice = lastCandle.close;
-      if (
-        marketPrice < trendSignal.entryMin ||
-        marketPrice > trendSignal.entryMax
-      ) {
-        details.push({ symbol, action: "NO_SIGNAL" });
-        continue;
-      }
-
-      const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
       const stop = trendSignal.stopLoss;
       const target = trendSignal.takeProfit;
-      const validLevels =
-        side === "Long"
-          ? stop < marketPrice && target > marketPrice
-          : stop > marketPrice && target < marketPrice;
-      if (!validLevels) {
-        details.push({ symbol, action: "NO_SIGNAL" });
+      // Fill at the live bid/ask now, with the real spread, not at a candle
+      // close that may be many minutes old.
+      const fill = planForwardTestFill({
+        symbol,
+        direction: trendSignal.direction,
+        entryMin: trendSignal.entryMin,
+        entryMax: trendSignal.entryMax,
+        stop,
+        target,
+        quote: await getQuote(symbol),
+        positionRiskUsd,
+        config,
+      });
+      if (!fill.ok) {
+        details.push({ symbol, action: fill.action });
         continue;
       }
-
-      const costPips = forwardTestCostPips(symbol, marketPrice, config);
-      // Costs are paid up front: the entry is moved against the trade by the
-      // full round-trip cost, so profit and loss on the paper trade match the
-      // backtest, which subtracts the same costs at the exit.
-      const entry =
-        side === "Long"
-          ? marketPrice + costPips * pip
-          : marketPrice - costPips * pip;
-      if (
-        (side === "Long" && (entry >= target || stop >= entry)) ||
-        (side === "Short" && (entry <= target || stop <= entry))
-      ) {
-        details.push({ symbol, action: "SKIPPED_COST_TOO_HIGH" });
-        continue;
-      }
-      const riskPips = Math.abs(entry - stop) / pip;
-      const rewardPips = Math.abs(target - entry) / pip;
-      if (rewardPips / riskPips < 1.5) {
-        details.push({ symbol, action: "NO_SIGNAL" });
-        continue;
-      }
-      const pipValueUsdPerLot = symbol.endsWith("JPY")
-        ? (100_000 * pip) / marketPrice
-        : 100_000 * pip;
-      const lots = Number(
-        Math.max(
-          0.01,
-          positionRiskUsd / (riskPips * pipValueUsdPerLot),
-        ).toFixed(2),
-      );
+      const { side, marketPrice, entry, costPips, lots } = fill;
 
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO paper_trades
@@ -652,7 +754,7 @@ export async function syncForwardTestTrades(options?: {
           target,
           marketPrice,
           new Date(lastCandle.time),
-          `Automated Trend Pullback ${side} signal on the ${lastCandle.time} ${trendSignal.entryTimeframe} candle. Target basis: ${trendSignal.targetBasis ?? "Trend Pullback plan"}. Entry includes ${costPips.toFixed(2)} pips of modeled costs (spread ${config.spreadPips}, slippage ${config.slippagePips} per side, commission $${config.commissionPerLotPerSideUsd} per lot per side).`,
+          `Automated Trend Pullback ${side} signal on the ${lastCandle.time} ${trendSignal.entryTimeframe} candle. Target basis: ${trendSignal.targetBasis ?? "Trend Pullback plan"}. Filled from the live quote at mid ${marketPrice}. Entry includes ${costPips.toFixed(2)} pips of costs (quoted spread ${fill.spreadPips.toFixed(2)}, slippage ${config.slippagePips} per side, commission $${config.commissionPerLotPerSideUsd} per lot per side).`,
         ],
       );
 

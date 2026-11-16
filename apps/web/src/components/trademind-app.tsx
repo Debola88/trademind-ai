@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { calculateTechnicalIndicators, evaluateSignalRuleScore } from "@/lib/technical-signals";
+import { noteServerTime, serverNow } from "@/lib/server-clock";
 import { calculateRiskBasedLotSize } from "@trademind/shared/paper-trade-math";
 import type {
   AiSignalAnalysis,
@@ -642,6 +643,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 : `Unable to load ${symbol} hourly candles.`;
               throw new Error(message);
             }
+            noteServerTime((payload as { serverTime?: unknown }).serverTime);
             intradayCandles[symbol] = payload.candles;
             marketFeeds[`${symbol}|1h`] = payload;
           }),
@@ -683,6 +685,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
                 : `Unable to load ${symbol} 15-minute monitoring candles.`;
               throw new Error(message);
             }
+            noteServerTime((payload as { serverTime?: unknown }).serverTime);
             monitorCandles[symbol] = payload.candles;
             marketFeeds[`${symbol}|15min`] = payload;
           }).catch((error) => {
@@ -698,7 +701,9 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
         const signalsFromStrategy = await Promise.all(
           pairs.flatMap(async (pair) => {
             const daily: MarketCandle[] = dailyCandles[pair] ?? [];
-            const nowMs = Date.now();
+            // The server clock, not the device clock, decides which candles
+            // have closed and whether the plan is inside its entry window.
+            const nowMs = serverNow();
             const hourly = filterClosedCandles(
               intradayCandles[pair] ?? [],
               60 * 60 * 1000,
@@ -1253,7 +1258,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       notify("Daily or entry-timeframe strategy data is stale. Refresh before accepting this setup.");
       return;
     }
-    if (!isCurrentQuoteFresh(quoteTimestamp)) {
+    if (!isCurrentQuoteFresh(quoteTimestamp, serverNow())) {
       notify("The Tiingo quote is unavailable or older than 60 seconds. Refresh the quote before continuing.");
       return;
     }
@@ -1269,7 +1274,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
       notify(entryValidation.reason);
       return;
     }
-    const now = Date.now();
+    const now = serverNow();
     const validFrom = signal.validFrom ? Date.parse(signal.validFrom) : NaN;
     const validUntil = signal.validUntil ? Date.parse(signal.validUntil) : NaN;
     if (
@@ -1847,7 +1852,7 @@ function SignalModal({
   const [quote, setQuote] = useState<CurrentTiingoQuote | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [quoteLoading, setQuoteLoading] = useState(false);
-  const [nowMs, setNowMs] = useState(Date.now());
+  const [nowMs, setNowMs] = useState(() => serverNow());
   const refreshQuote = useCallback(async (abortSignal?: AbortSignal) => {
     setQuoteLoading(true);
     setQuoteError("");
@@ -1871,6 +1876,8 @@ function SignalModal({
         throw new Error("Tiingo returned an invalid current quote.");
       }
       if (abortSignal?.aborted) return;
+      noteServerTime((payload as { serverTime?: unknown }).serverTime);
+      setNowMs(serverNow());
       setQuote(payload);
       setActualEntryInput(
         formatPrice(
@@ -1901,7 +1908,7 @@ function SignalModal({
   }, [refreshQuote, signal.signalKey]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 5_000);
+    const timer = window.setInterval(() => setNowMs(serverNow()), 5_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -2062,7 +2069,7 @@ function SignalModal({
           </div>
         )}
         <div>
-          <span>{signal.dataFreshness?.status === "STALE" ? "Stop loss" : `Stop loss · ${(
+          <span>{signal.dataFreshness?.status === "STALE" || signal.direction === "WAIT" ? "Stop loss" : `Stop loss · ${(
             Math.abs(signal.entry - signal.stop) /
             (signal.pair.endsWith("JPY") ? 0.01 : 0.0001)
           ).toFixed(1)} pips`}</span>

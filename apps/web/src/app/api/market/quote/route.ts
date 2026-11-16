@@ -41,6 +41,7 @@ export async function GET(request: NextRequest) {
         ...quote,
         fresh: isCurrentQuoteFresh(quote.quoteTimestamp),
         priceType: "LIVE_PROVIDER_QUOTE",
+        serverTime: new Date().toISOString(),
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );
