@@ -7,7 +7,7 @@ import { PAIRS, validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { newStrategy } from "@/lib/builder/definition";
+import { describeStrategy, newStrategy } from "@/lib/builder/definition";
 import {
   testerApi,
   type RunSummary,
@@ -18,9 +18,11 @@ import {
 } from "@/lib/tester/api";
 import { startStrategyTest } from "@/lib/tester/client";
 import { cumulativeR, downsampleCurve, formatR } from "@/lib/tester/format";
+import type { ReportPdfDetails } from "@/lib/tester/export-report";
 import type { TestOutcome, TestProgress } from "@/lib/tester/run-test";
 import { StrategyBuilder, isBuildable } from "../builder/strategy-builder";
 import { ReportView } from "../tester/report-view";
+import { ReportDownload } from "../tester/report-download";
 import { RunHistory } from "../tester/run-history";
 import { SavedStrategies } from "../tester/saved-strategies";
 import { PanelTitle, cx } from "./shared";
@@ -48,6 +50,32 @@ function usageLine(usage: Usage | null) {
   return `${usage.used} of ${usage.limit} tests used this month, ${left} left (${usage.planLabel} plan).`;
 }
 
+function reportPdfDetails(
+  definition: unknown,
+  pairs: string[],
+  testDays: number | null,
+  createdAt: string,
+): ReportPdfDetails {
+  if (!isBuildable(definition)) {
+    return {
+      strategyName: "Strategy test",
+      entryTimeframe: "Not available",
+      pairs,
+      testDays,
+      createdAt,
+      strategyRules: [],
+    };
+  }
+  return {
+    strategyName: definition.meta.name,
+    entryTimeframe: definition.entryTimeframe,
+    pairs,
+    testDays,
+    createdAt,
+    strategyRules: describeStrategy(definition),
+  };
+}
+
 export function TesterPage() {
   const [presetId, setPresetId] = useState<string | null>(STRATEGY_PRESETS[0].id);
   const [definition, setDefinition] = useState<unknown>(STRATEGY_PRESETS[0].definition);
@@ -64,6 +92,12 @@ export function TesterPage() {
   // this session, to flag stale results and repeated re-testing.
   const [reportRules, setReportRules] = useState<string | null>(null);
   const [testedVersions, setTestedVersions] = useState<string[]>([]);
+  const [outcomeDetails, setOutcomeDetails] = useState<{
+    definition: unknown;
+    pairs: string[];
+    testDays: number;
+    createdAt: string;
+  } | null>(null);
   const handle = useRef<{ cancel: () => void } | null>(null);
   // The registered test that is currently running, so it can be closed out.
   const activeRun = useRef<string | null>(null);
@@ -192,6 +226,12 @@ export function TesterPage() {
     activeRun.current = started.runId;
     setReportRules(currentRules);
     setTestedVersions((current) => (current.includes(currentRules) ? current : [...current, currentRules]));
+    setOutcomeDetails({
+      definition: structuredClone(definition),
+      pairs: [...pairs],
+      testDays: days,
+      createdAt: new Date().toISOString(),
+    });
 
     handle.current = startStrategyTest(
       { definition, pairs, testDays: days },
@@ -476,7 +516,23 @@ export function TesterPage() {
           well-reasoned rules over many tweaks.
         </p>
       )}
-      {outcome && <ReportView report={outcome.report} results={outcome.results} />}
+      {outcome && outcomeDetails && (
+        <>
+          <div className="flex justify-end">
+            <ReportDownload
+              report={outcome.report}
+              details={reportPdfDetails(
+                outcomeDetails.definition,
+                outcomeDetails.pairs,
+                outcomeDetails.testDays,
+                outcomeDetails.createdAt,
+              )}
+              curve={cumulativeR(outcome.results)}
+            />
+          </div>
+          <ReportView report={outcome.report} results={outcome.results} />
+        </>
+      )}
       {viewing?.report && (
         <>
           <section className="panel">
@@ -484,9 +540,21 @@ export function TesterPage() {
               title="Past report"
               subtitle={`Run on ${viewing.createdAt.slice(0, 10)} for ${viewing.pairs.join(", ")}. Use these rules to load the exact strategy it tested.`}
               action={
-                <Button size="sm" variant="outline" onClick={() => setViewing(null)}>
-                  Close report
-                </Button>
+                <div className="flex gap-2">
+                  <ReportDownload
+                    report={viewing.report}
+                    details={reportPdfDetails(
+                      viewing.definition,
+                      viewing.pairs,
+                      viewing.settings?.testDays ?? null,
+                      viewing.createdAt,
+                    )}
+                    curve={viewing.report.curve ?? []}
+                  />
+                  <Button size="sm" variant="outline" onClick={() => setViewing(null)}>
+                    Close report
+                  </Button>
+                </div>
               }
             />
           </section>
