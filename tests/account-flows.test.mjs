@@ -23,6 +23,7 @@ function makeDeps(overrides = {}) {
     tokens: [],
     attempts: new Map(),
     accounts: new Map(),
+    consents: new Map(),
     errors: [],
     hashes: 0,
     reset: null,
@@ -33,10 +34,11 @@ function makeDeps(overrides = {}) {
       state.hashes += 1;
       return `hash:${password}`;
     },
-    createAccount: async (email, hash) => {
+    createAccount: async (email, hash, consent) => {
       if (state.accounts.has(email)) return null;
       const id = `u${state.accounts.size + 1}`;
       state.accounts.set(email, { id, email, emailVerifiedAt: null, isActive: true, hash });
+      if (consent) state.consents.set(email, consent);
       return { id };
     },
     findAccountByEmail: async (email) => state.accounts.get(email) ?? null,
@@ -116,6 +118,8 @@ test("a successful signup creates an unverified account and emails a confirmatio
   assert.equal(result.body.success, true);
   assert.equal(state.accounts.get("ada@example.com").hash, `hash:${GOOD_PASSWORD}`);
   assert.equal(state.accounts.get("ada@example.com").emailVerifiedAt, null);
+  assert.equal(state.consents.get("ada@example.com").termsVersion, "3 November 2026");
+  assert.equal(state.consents.get("ada@example.com").privacyVersion, "3 November 2026");
   assert.equal(state.sent.length, 1);
   assert.equal(state.sent[0].to, "ada@example.com");
   assert.ok(state.sent[0].text.includes("https://site.test/verify-email?token=verify_email-u1-0"));

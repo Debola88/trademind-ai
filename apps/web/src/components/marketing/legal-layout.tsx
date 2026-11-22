@@ -1,11 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Activity } from "lucide-react";
-import { BRAND_NAME } from "@trademind/shared/brand";
+import { BRAND_NAME, LEGAL_UPDATED } from "@trademind/shared/brand";
 import { SiteFooter } from "./site-footer";
-
-/** The date both documents were last changed. Update it whenever either is edited. */
-export const LEGAL_UPDATED = "3 November 2026";
 
 /** Where people can write about their data or these documents; set NEXT_PUBLIC_CONTACT_EMAIL. */
 export function contactEmail() {

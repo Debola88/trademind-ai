@@ -64,6 +64,10 @@ export function EmailField({ id = "account-email", autoComplete = "email" }: { i
           required
           autoComplete={autoComplete}
           placeholder="name@domain.com"
+          maxLength={254}
+          onBlur={(event) => {
+            event.currentTarget.value = event.currentTarget.value.trim().toLowerCase();
+          }}
           className={fieldInput}
         />
       </div>
@@ -106,8 +110,9 @@ export function PasswordField({
         <button
           type="button"
           aria-label={shown ? "Hide password" : "Show password"}
+          aria-pressed={shown}
           onClick={() => setShown((value) => !value)}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
         >
           {shown ? <EyeOff size={17} /> : <Eye size={17} />}
         </button>

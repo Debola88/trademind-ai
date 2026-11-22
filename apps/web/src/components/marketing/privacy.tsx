@@ -66,8 +66,8 @@ export function Privacy() {
 
       <Section title="6. Your rights">
         <p>
-          You can ask to see the personal information we hold about you, to correct it, or to have your account and data
-          deleted. Contact us and we will respond within a reasonable time.
+          You can ask to see the personal information we hold about you or to correct it. Signed-in users can also
+          delete their account and account-owned data from Settings. If you need other help, contact us and we will respond within a reasonable time.
         </p>
         <ContactLine lead="Write to" />
       </Section>

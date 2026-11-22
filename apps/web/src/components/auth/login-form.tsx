@@ -4,7 +4,8 @@ import { LegalLinks } from "@/components/marketing/site-footer";
 import { BRAND_NAME } from "@trademind/shared/brand";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Activity, ArrowRight, Eye, EyeOff, KeyRound, Mail, ShieldCheck, TrendingUp } from "lucide-react";
+import { Activity, ArrowRight, Eye, EyeOff, KeyRound, Mail, TrendingUp } from "lucide-react";
+import { postJson } from "./auth-card";
 
 const sampleTicks = [
   "M 0 72 C 18 69 19 52 37 58 S 58 76 74 55 S 95 63 111 43 S 134 51 149 34 S 171 47 187 25 S 205 40 222 17 S 243 30 260 12",
@@ -15,50 +16,45 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
   const [error, setError] = useState("");
   // Set when the password was right but the email is not confirmed yet.
   const [unconfirmedEmail, setUnconfirmedEmail] = useState("");
   const [resendNote, setResendNote] = useState("");
 
   async function resendConfirmation() {
+    if (resendBusy) return;
+    setResendBusy(true);
     setResendNote("");
     try {
-      const response = await fetch("/api/auth/resend-verification", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: unconfirmedEmail }),
+      const result = await postJson<{ message?: string; error?: string }>("/api/auth/resend-verification", {
+        email: unconfirmedEmail,
       });
-      const result: { message?: string; error?: string } = await response.json();
       setResendNote(result.message ?? result.error ?? "Please try again in a moment.");
-    } catch {
-      setResendNote("Could not reach the server. Check your connection and try again.");
+    } catch (cause) {
+      setResendNote(cause instanceof Error ? cause.message : "Could not reach the server. Check your connection and try again.");
+    } finally {
+      setResendBusy(false);
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
     setUnconfirmedEmail("");
     setResendNote("");
     const formData = new FormData(event.currentTarget);
+    const email = String(formData.get("email") ?? "").trim().toLowerCase();
 
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: formData.get("email"),
-          password: formData.get("password"),
-          remember,
-        }),
+      const result = await postJson<{ success?: boolean; code?: string }>("/api/auth/login", {
+        email,
+        password: formData.get("password"),
+        remember,
       });
-      const result: { error?: string; code?: string } = await response.json();
-      if (!response.ok) {
-        setError(result.error ?? "Sign-in failed. Please try again.");
-        if (result.code === "EMAIL_NOT_VERIFIED") setUnconfirmedEmail(String(formData.get("email") ?? ""));
-        return;
-      }
+      if (!result.success) throw new Error("Sign-in failed. Please try again.");
 
       const requestedPath = new URLSearchParams(window.location.search).get("next");
       const nextPath =
@@ -66,8 +62,10 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
           ? requestedPath
           : "/overview";
       window.location.assign(nextPath);
-    } catch {
-      setError("Unable to reach the sign-in service. Check your connection and try again.");
+    } catch (cause) {
+      const code = cause instanceof Error && "code" in cause ? String((cause as Error & { code?: unknown }).code) : "";
+      setError(cause instanceof Error ? cause.message : "Unable to reach the sign-in service. Check your connection and try again.");
+      if (code === "EMAIL_NOT_VERIFIED") setUnconfirmedEmail(email);
     } finally {
       setBusy(false);
     }
@@ -168,6 +166,10 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
                     placeholder="name@domain.com"
                     required
                     type="email"
+                    maxLength={254}
+                    onBlur={(event) => {
+                      event.currentTarget.value = event.currentTarget.value.trim().toLowerCase();
+                    }}
                     className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-100 outline-none placeholder:text-slate-600 max-lg:text-base"
                   />
                 </div>
@@ -188,7 +190,8 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
                   />
                   <button
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                    aria-pressed={showPassword}
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                     onClick={() => setShowPassword((value) => !value)}
                     type="button"
                   >
@@ -203,7 +206,7 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
                     checked={remember}
                     onChange={(event) => setRemember(event.target.checked)}
                     type="checkbox"
-                    className="h-4 w-4 accent-cyan-300"
+                    className="h-4 w-4 accent-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                   />
                   <span>Remember this terminal</span>
                 </label>
@@ -215,10 +218,15 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
               {error && <p className="rounded-lg border border-rose-400/20 bg-rose-400/[0.07] px-3 py-2.5 text-xs leading-5 text-rose-200" role="alert">{error}</p>}
               {unconfirmedEmail && (
                 <div className="text-xs leading-5 text-slate-300">
-                  <button type="button" onClick={() => void resendConfirmation()} className="text-cyan-300 hover:underline">
-                    Send me a new confirmation email
+                  <button
+                    type="button"
+                    onClick={() => void resendConfirmation()}
+                    disabled={resendBusy}
+                    className="text-cyan-300 hover:underline disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {resendBusy ? "Sending…" : "Send me a new confirmation email"}
                   </button>
-                  {resendNote && <p className="mt-2 text-slate-400" role="status">{resendNote}</p>}
+                  {resendNote && <p className="mt-2 text-slate-400" role="status" aria-live="polite">{resendNote}</p>}
                 </div>
               )}
 

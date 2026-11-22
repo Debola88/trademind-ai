@@ -1,4 +1,5 @@
 import { recordLoginAttempt } from "@trademind/api/lib/auth";
+import { LEGAL_UPDATED } from "@trademind/shared/brand";
 import { hashPassword } from "@trademind/api/lib/auth-password.mjs";
 import {
   checkPassword,
@@ -101,7 +102,10 @@ export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = 
 
   // Hash first so the work done is the same whether or not the email is taken.
   const passwordHash = await deps.hashPassword(input.password as string);
-  const created = await deps.createAccount(email, passwordHash);
+  const created = await deps.createAccount(email, passwordHash, {
+    termsVersion: LEGAL_UPDATED,
+    privacyVersion: LEGAL_UPDATED,
+  });
   if (created) {
     const token = await deps.issueToken(created.id, "verify_email");
     await sendQuietly(deps, verificationEmail(email, deps.buildLink("/verify-email", token)));

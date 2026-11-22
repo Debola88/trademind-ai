@@ -61,14 +61,30 @@ export function rateLimitKey(scope: string, ...parts: string[]) {
 export async function createAccount(
   email: string,
   passwordHash: string,
-  db: Db = getPool(),
+  consentOrDb?: { termsVersion: string; privacyVersion: string } | Db,
+  dbArg?: Db,
 ): Promise<{ id: string } | null> {
+  const consent =
+    consentOrDb && "termsVersion" in consentOrDb
+      ? consentOrDb
+      : undefined;
+  const db =
+    consentOrDb && "query" in consentOrDb
+      ? consentOrDb as Db
+      : dbArg ?? getPool();
   const result = await db.query<{ id: string }>(
-    `INSERT INTO auth_users (email, password_hash)
-     VALUES ($1, $2)
+    `INSERT INTO auth_users (
+       email, password_hash, terms_version, privacy_version, consented_at
+     )
+     VALUES ($1, $2, $3, $4, CASE WHEN $3 IS NULL THEN NULL ELSE now() END)
      ON CONFLICT (email) DO NOTHING
      RETURNING id`,
-    [email, passwordHash],
+    [
+      email,
+      passwordHash,
+      consent?.termsVersion ?? null,
+      consent?.privacyVersion ?? null,
+    ],
   );
   return result.rows[0] ?? null;
 }
@@ -173,6 +189,34 @@ export async function resetPassword(
     await owned.query("DELETE FROM auth_sessions WHERE user_id = $1", [userId]);
     await owned.query("COMMIT");
     return true;
+  } catch (error) {
+    try {
+      await owned.query("ROLLBACK");
+    } catch {
+      // The connection is already unusable; the original error matters more.
+    }
+    throw error;
+  } finally {
+    if (!client) (owned as PoolClient).release();
+  }
+}
+
+/** Permanently removes a user's account and all account-owned database rows. */
+export async function deleteAccount(userId: string, client?: Db): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return false;
+  const owned = client ?? (await getPool().connect());
+  try {
+    await owned.query("BEGIN");
+    await owned.query(
+      "DELETE FROM paper_trades WHERE session_id = $1",
+      [userId],
+    );
+    const deleted = await owned.query(
+      "DELETE FROM auth_users WHERE id = $1 RETURNING id",
+      [userId],
+    );
+    await owned.query("COMMIT");
+    return deleted.rows.length === 1;
   } catch (error) {
     try {
       await owned.query("ROLLBACK");

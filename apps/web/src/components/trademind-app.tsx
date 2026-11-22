@@ -1784,7 +1784,7 @@ export default function TradeMindApp({ defaultPage = "overview" }: { defaultPage
             />
           )}
           {page === "billing" && <BillingPage />}
-          {page === "settings" && <SettingsPage />}
+          {page === "settings" && <SettingsPage accountEmail={accountEmail} />}
         </main>
         <footer className="app-footer">
           <span>

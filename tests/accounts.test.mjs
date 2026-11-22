@@ -4,6 +4,7 @@ import {
   checkPassword,
   consumeToken,
   createAccount,
+  deleteAccount,
   findAccountByEmail,
   hashToken,
   issueToken,
@@ -93,6 +94,21 @@ test("creating an account reports an existing email as null instead of failing",
   assert.equal(await createAccount("a@b.com", "hash", fakeDb()), null);
 });
 
+test("creating an account stores the accepted legal document versions", async () => {
+  const db = fakeDb([[/INSERT INTO auth_users/, { rows: [{ id: "u1" }] }]]);
+  await createAccount("a@b.com", "hash", {
+    termsVersion: "3 November 2026",
+    privacyVersion: "3 November 2026",
+  }, db);
+  assert.match(db.calls[0].sql, /terms_version/);
+  assert.deepEqual(db.calls[0].params, [
+    "a@b.com",
+    "hash",
+    "3 November 2026",
+    "3 November 2026",
+  ]);
+});
+
 test("finding an account maps the row", async () => {
   const when = new Date("2026-11-03T00:00:00Z");
   const db = fakeDb([[/FROM auth_users/, { rows: [{ id: "u1", email: "a@b.com", email_verified_at: when, is_active: true }] }]]);
@@ -161,6 +177,16 @@ test("a bad reset token changes nothing, and a database error rolls back", async
   await assert.rejects(resetPassword(VALID_TOKEN, "new-hash", broken), /connection lost/);
   assert.ok(verbs(broken).includes("ROLLBACK"));
   assert.equal(verbs(broken).includes("COMMIT"), false);
+});
+
+test("account deletion removes paper trades and the account transactionally", async () => {
+  const userId = "11111111-1111-4111-8111-111111111111";
+  const db = fakeDb([[/DELETE FROM auth_users/, { rows: [{ id: "u1" }] }]]);
+  assert.equal(await deleteAccount(userId, db), true);
+  assert.deepEqual(verbs(db), ["BEGIN", "DELETE FROM", "DELETE FROM", "COMMIT"]);
+  assert.match(db.calls[1].sql, /DELETE FROM paper_trades WHERE session_id = \$1/);
+  assert.deepEqual(db.calls[1].params, [userId]);
+  assert.equal(await deleteAccount("not-a-uuid", fakeDb()), false);
 });
 
 test("the site address must be valid, and https and public in production", () => {
