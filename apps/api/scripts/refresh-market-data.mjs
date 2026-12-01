@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getInstrument, ORIGINAL_FX_PAIRS } from "../../../packages/shared/src/instruments/registry.mjs";
+import { getInstrument, INSTRUMENT_SYMBOLS } from "../../../packages/shared/src/instruments/registry.mjs";
 import { isMarketOpen } from "../../../packages/shared/src/instruments/trading-hours.mjs";
 
 async function parseEnvFile(url, targetEnv = process.env) {
@@ -63,11 +63,11 @@ export function isForexMarketOpen(date) {
 
 /**
  * Markets to refresh: MARKET_DATA_SYMBOLS (comma-separated registry symbols)
- * or the original four FX pairs. Each extra Tiingo market adds requests
- * against the Tiingo budget below; OANDA markets do not count towards it.
+ * or every market in the registry. Each Tiingo market adds requests against
+ * the Tiingo budget below; OANDA markets do not count towards it.
  */
 export function refreshSymbols(value = process.env.MARKET_DATA_SYMBOLS) {
-  if (!value || !value.trim()) return [...ORIGINAL_FX_PAIRS];
+  if (!value || !value.trim()) return [...INSTRUMENT_SYMBOLS];
   const symbols = [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
   const unknown = symbols.filter((symbol) => !getInstrument(symbol));
   if (unknown.length > 0) throw new Error(`MARKET_DATA_SYMBOLS lists unknown markets: ${unknown.join(", ")}.`);
@@ -76,15 +76,26 @@ export function refreshSymbols(value = process.env.MARKET_DATA_SYMBOLS) {
 
 const usesTiingo = (symbol) => getInstrument(symbol)?.dataSource.startsWith("tiingo") ?? true;
 
+/**
+ * The timeframes fetched for a market. Crypto and US stocks come from Tiingo
+ * without 15-minute candles, which keeps every market inside the free plan's
+ * 50 requests an hour.
+ */
+export function timeframesForSymbol(symbol, timeframes = ["15min", "1h", "4h", "1day"]) {
+  const source = getInstrument(symbol)?.dataSource;
+  return source === "tiingo-crypto" || source === "tiingo-iex" ? timeframes.filter((timeframe) => timeframe !== "15min") : [...timeframes];
+}
+
 export const TIINGO_MAX_REQUESTS_PER_HOUR = 50;
 export const TIINGO_MAX_REQUESTS_PER_DAY = 1_000;
 const DEFAULT_DAILY_API_CALL_BUDGET = 800;
 
 const timeframeBySchedule = {
-  "3,13,23,33,43,53 * * * *": {
+  // Just after each 15-minute candle closes.
+  "3,18,33,48 * * * *": {
     timeframes: ["15min"],
-    runsPerDay: 144,
-    runsInPeakHour: 6,
+    runsPerDay: 96,
+    runsInPeakHour: 4,
   },
   "7 * * * *": { timeframes: ["1h"], runsPerDay: 24, runsInPeakHour: 1 },
   "12 */4 * * *": { timeframes: ["4h"], runsPerDay: 6, runsInPeakHour: 1 },
@@ -120,20 +131,23 @@ export function getTimeframesForSchedule(schedule = "") {
   return [...selected.timeframes];
 }
 
-export function getScheduledDailyApiCallUpperBound(symbolCount = 4) {
+// Upper bounds on scheduled provider requests, for a number of FX markets or a
+// list of markets (whose own timeframes are counted).
+function scheduledCalls(symbols, field) {
+  const list = typeof symbols === "number" ? Array.from({ length: symbols }, () => "EUR/USD") : symbols;
   return Object.values(timeframeBySchedule).reduce(
-    (total, { timeframes, runsPerDay }) =>
-      total + symbolCount * timeframes.length * runsPerDay,
+    (total, schedule) =>
+      total + list.reduce((sum, symbol) => sum + timeframesForSymbol(symbol, schedule.timeframes).length, 0) * schedule[field],
     0,
   );
 }
 
-export function getScheduledHourlyApiCallUpperBound(symbolCount = 4) {
-  return Object.values(timeframeBySchedule).reduce(
-    (total, { timeframes, runsInPeakHour }) =>
-      total + symbolCount * timeframes.length * runsInPeakHour,
-    0,
-  );
+export function getScheduledDailyApiCallUpperBound(symbols = 4) {
+  return scheduledCalls(symbols, "runsPerDay");
+}
+
+export function getScheduledHourlyApiCallUpperBound(symbols = 4) {
+  return scheduledCalls(symbols, "runsInPeakHour");
 }
 
 export async function refreshMarketData({
@@ -188,10 +202,10 @@ export async function refreshMarketData({
       `MARKET_DATA_DAILY_API_CALL_BUDGET must be a positive integer no greater than ${TIINGO_MAX_REQUESTS_PER_DAY}.`,
     );
   }
-  const tiingoSymbolCount = symbols.filter(usesTiingo).length;
-  const scheduledDailyApiCallUpperBound = getScheduledDailyApiCallUpperBound(tiingoSymbolCount);
+  const tiingoSymbols = symbols.filter(usesTiingo);
+  const scheduledDailyApiCallUpperBound = getScheduledDailyApiCallUpperBound(tiingoSymbols);
   const scheduledHourlyApiCallUpperBound =
-    getScheduledHourlyApiCallUpperBound(tiingoSymbolCount);
+    getScheduledHourlyApiCallUpperBound(tiingoSymbols);
   if (scheduledHourlyApiCallUpperBound > hourlyApiCallBudget) {
     throw new Error(
       `The configured refresh schedule could make up to ${scheduledHourlyApiCallUpperBound} Tiingo requests per hour, exceeding the hourly budget of ${hourlyApiCallBudget}.`,
@@ -219,9 +233,15 @@ export async function refreshMarketData({
     throw new Error("The refresh timestamp is invalid.");
   }
   const marketOpen = isForexMarketOpen(checkedAt);
+  // FX keeps its Sunday-evening grace hour; other markets use their own hours
+  // (crypto never closes).
+  const symbolIsOpen = (symbol) => {
+    const instrument = getInstrument(symbol);
+    return !instrument || instrument.assetClass === "fx" ? marketOpen : isMarketOpen(instrument, checkedAt);
+  };
   const isManualRefresh = schedule.startsWith("manual-");
   const shouldIngest =
-    selectedTimeframes.length > 0 && (marketOpen || forceRefresh || isManualRefresh);
+    selectedTimeframes.length > 0 && (symbols.some(symbolIsOpen) || forceRefresh || isManualRefresh);
 
   console.log(
     `Market refresh schedule: ${schedule || "manual maintenance"}. ` +
@@ -234,19 +254,19 @@ export async function refreshMarketData({
     console.log(
       selectedTimeframes.length === 0
         ? "No timeframe is scheduled for this run; skipping ingestion to preserve the provider-call budget."
-        : "Forex market is closed; skipping Tiingo ingestion to save API requests.",
+        : "Every market is closed; skipping ingestion to save API requests.",
     );
   } else {
     // The hourly and daily schedules each make one provider request per symbol.
     for (const symbol of symbols) {
-      // FX keeps its Sunday-evening grace hour; other markets use their own hours.
-      const instrument = getInstrument(symbol);
-      const symbolOpen = !instrument || instrument.assetClass === "fx" ? marketOpen : isMarketOpen(instrument, checkedAt);
+      const symbolOpen = symbolIsOpen(symbol);
       if (!symbolOpen && !forceRefresh && !isManualRefresh) {
         console.log(`${symbol}: market closed; skipping.`);
         continue;
       }
+      const symbolTimeframes = timeframesForSymbol(symbol);
       for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of selectedTimeframes) {
+        if (!symbolTimeframes.includes(timeframe)) continue;
         // The delay spaces out Tiingo requests; OANDA has no matching limit.
         if (usesTiingo(symbol) && ingestionRequests > 0 && requestDelayMs > 0) {
           await sleep(requestDelayMs);

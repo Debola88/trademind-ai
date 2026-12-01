@@ -3,7 +3,7 @@ name: Refresh market data
 
 on:
   schedule:
-    - cron: "3,13,23,33,43,53 * * * *"
+    - cron: "3,18,33,48 * * * *"
 
     - cron: "7 * * * *"
 

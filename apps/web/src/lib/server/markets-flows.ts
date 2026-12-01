@@ -7,7 +7,7 @@ import {
   CFD_RISK_WARNING_VERSION,
   cfdAllowedInCountry,
 } from "@trademind/shared/instruments/market-access";
-import { symbolsWithStoredHistory } from "@trademind/api/lib/market-data-store";
+import { storedHistory, type StoredHistory } from "@trademind/api/lib/market-data-store";
 import { ASSET_CLASS_LABELS, INSTRUMENTS, type Instrument } from "@trademind/shared/instruments/registry";
 import type { FlowResult } from "./account-flows";
 
@@ -20,8 +20,8 @@ export type MarketsDeps = {
   setCountry: typeof setCountry;
   currentConsents: typeof currentConsents;
   recordConsent: typeof recordConsent;
-  /** Markets with stored price history: the others cannot be tested or run yet. */
-  symbolsWithData: (symbols: readonly string[]) => Promise<Set<string>>;
+  /** Stored price history per market; markets without it cannot be tested or run yet. */
+  history: (symbols: readonly string[]) => Promise<Map<string, StoredHistory>>;
 };
 
 export const realMarketsDeps: MarketsDeps = {
@@ -30,11 +30,11 @@ export const realMarketsDeps: MarketsDeps = {
   setCountry,
   currentConsents,
   recordConsent,
-  symbolsWithData: symbolsWithStoredHistory,
+  history: storedHistory,
 };
 
 /** What the browser needs to draw the picker and the contract-details popover. */
-function describe(instrument: Instrument, includedInPlan: boolean, hasData: boolean) {
+function describe(instrument: Instrument, includedInPlan: boolean, history: StoredHistory | null) {
   return {
     symbol: instrument.symbol,
     name: instrument.name,
@@ -50,7 +50,8 @@ function describe(instrument: Instrument, includedInPlan: boolean, hasData: bool
     tradingHours: instrument.tradingHours,
     limitations: instrument.limitations,
     includedInPlan,
-    hasData,
+    hasData: history !== null,
+    history,
   };
 }
 
@@ -64,8 +65,8 @@ export async function marketsFlow(user: AuthUser, deps = realMarketsDeps): Promi
     : [null, {}];
   const cfdAllowed = cfdEnabled && cfdAllowedInCountry(country);
   const offered = INSTRUMENTS.filter((instrument) => instrument.assetClass === "fx" || cfdEnabled);
-  const withData = await deps.symbolsWithData(offered.map((instrument) => instrument.symbol));
-  const markets = offered.map((instrument) => describe(instrument, limits.pairs.includes(instrument.symbol), withData.has(instrument.symbol)));
+  const history = await deps.history(offered.map((instrument) => instrument.symbol));
+  const markets = offered.map((instrument) => describe(instrument, limits.pairs.includes(instrument.symbol), history.get(instrument.symbol) ?? null));
   return {
     status: 200,
     body: {

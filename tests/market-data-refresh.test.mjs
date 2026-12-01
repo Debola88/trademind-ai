@@ -8,10 +8,13 @@ import {
   getTimeframesForSchedule,
   getScheduledDailyApiCallUpperBound,
   getScheduledHourlyApiCallUpperBound,
+  refreshSymbols,
+  timeframesForSymbol,
   isForexMarketOpen,
   loadProjectEnv,
   refreshMarketData,
 } from "../apps/api/scripts/refresh-market-data.mjs";
+import { getInstrument, INSTRUMENT_SYMBOLS } from "../packages/shared/src/instruments/registry.mjs";
 
 test("isForexMarketOpen enforces Sunday reopening grace period and weekly boundaries", () => {
   // EDT is UTC-4.
@@ -49,7 +52,7 @@ test("isForexMarketOpen enforces Sunday reopening grace period and weekly bounda
 });
 
 test("schedule refreshes all app timeframes within Tiingo hourly and daily limits", () => {
-  assert.deepEqual(getTimeframesForSchedule("3,13,23,33,43,53 * * * *"), ["15min"]);
+  assert.deepEqual(getTimeframesForSchedule("3,18,33,48 * * * *"), ["15min"]);
   assert.deepEqual(getTimeframesForSchedule("7 * * * *"), ["1h"]);
   assert.deepEqual(getTimeframesForSchedule("12 */4 * * *"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("27 0 * * *"), ["1day"]);
@@ -57,8 +60,16 @@ test("schedule refreshes all app timeframes within Tiingo hourly and daily limit
   assert.deepEqual(getTimeframesForSchedule("manual-1h"), ["1h"]);
   assert.deepEqual(getTimeframesForSchedule("manual-4h"), ["4h"]);
   assert.deepEqual(getTimeframesForSchedule("manual-1day"), ["1day"]);
-  assert.equal(getScheduledHourlyApiCallUpperBound(), 36);
-  assert.equal(getScheduledDailyApiCallUpperBound(), 700);
+  assert.equal(getScheduledHourlyApiCallUpperBound(), 28);
+  assert.equal(getScheduledDailyApiCallUpperBound(), 508);
+  // Every Tiingo market in the registry (FX with 15-minute candles, crypto and
+  // stocks without) fits the free plan's 50 requests an hour.
+  const tiingo = refreshSymbols().filter((symbol) => getInstrument(symbol).dataSource.startsWith("tiingo"));
+  assert.ok(getScheduledHourlyApiCallUpperBound(tiingo) <= 50);
+  assert.ok(getScheduledDailyApiCallUpperBound(tiingo) <= 800);
+  assert.deepEqual(timeframesForSymbol("BTC/USD"), ["1h", "4h", "1day"]);
+  assert.deepEqual(timeframesForSymbol("XAU/USD"), ["15min", "1h", "4h", "1day"]);
+  assert.equal(refreshSymbols().length, INSTRUMENT_SYMBOLS.length, "every market by default");
   assert.deepEqual(getTimeframesForSchedule(""), []);
   assert.throws(() => getTimeframesForSchedule("*/15 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
   assert.throws(() => getTimeframesForSchedule("17 */4 * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
@@ -196,7 +207,7 @@ test("refresh fails when the API reports a stale stored candle during market hou
         secret: "test-secret",
         requestDelayMs: 0,
         symbols: ["EUR/USD"],
-        schedule: "3,13,23,33,43,53 * * * *",
+        schedule: "3,18,33,48 * * * *",
         now: checkedAt,
       }),
       /Latest stored candle is 2\.0 hours old \(maximum 1\)/,
@@ -257,7 +268,7 @@ test("refresh rejects a schedule that exceeds the configured daily request budge
       dailyApiCallBudget: 507,
       now: new Date("2026-10-22T14:05:00.000Z"),
     }),
-    /could make up to 700 Tiingo requests per day, exceeding the daily budget of 507/,
+    /could make up to 508 Tiingo requests per day, exceeding the daily budget of 507/,
   );
 });
 
@@ -272,7 +283,7 @@ test("refresh rejects a schedule that exceeds the configured hourly request budg
       hourlyApiCallBudget: 27,
       now: new Date("2026-10-22T14:05:00.000Z"),
     }),
-    /could make up to 36 Tiingo requests per hour, exceeding the hourly budget of 27/,
+    /could make up to 28 Tiingo requests per hour, exceeding the hourly budget of 27/,
   );
 });
 
@@ -422,7 +433,7 @@ test("15-minute and 4-hour schedules refresh every pair without invoking forward
 
   try {
     for (const [schedule, timeframe] of [
-      ["3,13,23,33,43,53 * * * *", "15min"],
+      ["3,18,33,48 * * * *", "15min"],
       ["12 */4 * * *", "4h"],
     ]) {
       ingestionCalls.length = 0;
@@ -439,6 +450,35 @@ test("15-minute and 4-hour schedules refresh every pair without invoking forward
       assert.ok(ingestionCalls.every((call) => call.timeframe === timeframe));
       assert.deepEqual(freshnessChecks, Array(4).fill(timeframe));
     }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("at the weekend crypto still refreshes while FX is skipped, and crypto never asks for 15-minute candles", async () => {
+  const originalFetch = globalThis.fetch;
+  const saturday = new Date("2026-10-24T12:07:00.000Z");
+  const ingestionCalls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.pathname === "/api/market/ingest") {
+      ingestionCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ candlesStored: 10 }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname === "/api/market") {
+      return new Response(JSON.stringify({ latestCandleAt: new Date(saturday.getTime() - 3_600_000).toISOString() }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.startsWith("/api/jobs/")) return new Response(JSON.stringify({ status: "succeeded", summary: { deployments: 0 } }), { status: 200 });
+    if (url.pathname === "/api/paper-trades/auto") return new Response(JSON.stringify({ success: true }), { status: 200 });
+    throw new Error(`Unexpected test request: ${url.toString()}`);
+  };
+  try {
+    await refreshMarketData({ apiUrl: "https://trademind-test.example", secret: "s", requestDelayMs: 0, symbols: ["EUR/USD", "BTC/USD"], schedule: "7 * * * *", now: saturday });
+    assert.deepEqual(ingestionCalls.map((call) => `${call.symbol} ${call.timeframe}`), ["BTC/USD 1h"]);
+
+    ingestionCalls.length = 0;
+    await refreshMarketData({ apiUrl: "https://trademind-test.example", secret: "s", requestDelayMs: 0, symbols: ["BTC/USD"], schedule: "3,18,33,48 * * * *", now: saturday });
+    assert.deepEqual(ingestionCalls, []);
   } finally {
     globalThis.fetch = originalFetch;
   }

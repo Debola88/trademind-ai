@@ -74,7 +74,11 @@ test("Tiingo URLs: FX keeps its upper-case ticker; crypto and stocks use their o
   const crypto = tiingoPricesUrl({ market: "crypto", symbol: "BTC/USD", timeframe: "1h", ...range });
   assert.equal(crypto.pathname, "/tiingo/crypto/prices");
   assert.equal(crypto.searchParams.get("tickers"), "btcusd");
-  assert.equal(tiingoPricesUrl({ market: "iex", symbol: "AAPL", timeframe: "1h", ...range }).pathname, "/iex/aapl/prices");
+  const hourly = tiingoPricesUrl({ market: "iex", symbol: "AAPL", timeframe: "1h", ...range });
+  assert.equal(hourly.pathname, "/iex/aapl/prices");
+  assert.equal(hourly.searchParams.get("startDate"), "2026-11-01", "IEX intraday refuses full timestamps");
+  assert.equal(hourly.searchParams.get("endDate"), "2026-11-27");
+  assert.equal(hourly.searchParams.get("resampleFreq"), "1hour");
   const daily = tiingoPricesUrl({ market: "iex", symbol: "AAPL", timeframe: "1day", ...range, resampleFreq: "1day" });
   assert.equal(daily.pathname, "/tiingo/daily/aapl/prices");
   assert.equal(daily.searchParams.get("startDate"), "2026-11-01");
@@ -90,8 +94,9 @@ test("Tiingo rows: crypto is unwrapped and daily stocks use split-adjusted price
   assert.deepEqual(adjusted, [{ date: "d", open: 100, high: 110, low: 90, close: 105 }]);
 });
 
-test("the refresh list defaults to the original pairs and rejects unknown markets", () => {
-  assert.deepEqual(refreshSymbols(""), ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]);
+test("the refresh list defaults to every market and rejects unknown markets", () => {
+  assert.equal(refreshSymbols("").length, 25);
+  assert.ok(["EUR/USD", "XAU/USD", "BTC/USD", "AAPL"].every((symbol) => refreshSymbols("").includes(symbol)));
   assert.deepEqual(refreshSymbols("XAU/USD, US500,XAU/USD"), ["XAU/USD", "US500"]);
   assert.throws(() => refreshSymbols("EUR/USD,DOGE"), /unknown markets: DOGE/);
 });
@@ -110,7 +115,7 @@ function marketsDeps(overrides = {}) {
     setCountry: async (_id, value) => { country = value; },
     currentConsents: async () => (recorded.length ? { cfd_risk: { granted: true, version: "1", at: new Date() } } : {}),
     recordConsent: async (...args) => { recorded.push(args); },
-    symbolsWithData: async (symbols) => new Set(symbols.filter((symbol) => symbol !== "US500")),
+    history: async (symbols) => new Map(symbols.filter((symbol) => symbol !== "US500").map((symbol) => [symbol, { from: "2023-01-02T00:00:00.000Z", latestCandleAt: "2026-12-01T10:00:00.000Z" }])),
     ...overrides,
   };
 }

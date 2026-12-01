@@ -1,5 +1,5 @@
-import { loadProjectEnv } from "./refresh-market-data.mjs";
-import { INSTRUMENT_SYMBOLS, ORIGINAL_FX_PAIRS } from "../../../packages/shared/src/instruments/registry.mjs";
+import { loadProjectEnv, timeframesForSymbol } from "./refresh-market-data.mjs";
+import { getInstrument, INSTRUMENT_SYMBOLS } from "../../../packages/shared/src/instruments/registry.mjs";
 
 await loadProjectEnv();
 
@@ -9,11 +9,13 @@ const secret = process.env.MARKET_DATA_INGEST_SECRET;
 const count = Number(process.argv[2] ?? "5000");
 const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
 // MARKET_DATA_BACKFILL_SYMBOLS="XAU/USD,US500" chooses the markets (any registry
-// symbol); without it the original four FX pairs are backfilled. Splitting a
-// large backfill across clock hours keeps within the Tiingo hourly limit.
+// symbol); without it every market is backfilled. Only Tiingo requests are
+// spaced out (MARKET_DATA_BACKFILL_DELAY_MS) and count towards its hourly
+// limit: every market is 37 Tiingo requests, so while the scheduled refresh is
+// also running, backfill only the markets that need it.
 const symbols = process.env.MARKET_DATA_BACKFILL_SYMBOLS?.trim()
   ? process.env.MARKET_DATA_BACKFILL_SYMBOLS.split(",").map((value) => value.trim()).filter(Boolean)
-  : [...ORIGINAL_FX_PAIRS];
+  : [...INSTRUMENT_SYMBOLS];
 const unknownSymbols = symbols.filter((symbol) => !INSTRUMENT_SYMBOLS.includes(symbol));
 if (unknownSymbols.length > 0) {
   throw new Error(`MARKET_DATA_BACKFILL_SYMBOLS has unknown markets: ${unknownSymbols.join(", ")}. Known: ${INSTRUMENT_SYMBOLS.join(", ")}`);
@@ -43,9 +45,11 @@ if (!Number.isInteger(count) || count < 2000 || count > 40000) {
 if (!Number.isInteger(delayMs) || delayMs < 0) {
   throw new Error("MARKET_DATA_BACKFILL_DELAY_MS must be a non-negative integer.");
 }
+// Crypto and stocks have no 15-minute candles (see timeframesForSymbol).
 const jobs = symbols.flatMap((symbol) =>
-  timeframes.map((timeframe) => ({ symbol, timeframe })),
+  timeframesForSymbol(symbol, timeframes).map((timeframe) => ({ symbol, timeframe })),
 );
+const usesTiingo = (symbol) => getInstrument(symbol).dataSource.startsWith("tiingo");
 
 const start = process.env.MARKET_DATA_BACKFILL_START?.trim();
 let firstJob = 0;
@@ -65,7 +69,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let completedRequests = 0;
 for (const { symbol, timeframe } of jobs.slice(firstJob)) {
-  if (completedRequests > 0 && delayMs > 0) {
+  if (usesTiingo(symbol) && completedRequests > 0 && delayMs > 0) {
     await sleep(delayMs);
   }
 
@@ -101,8 +105,8 @@ for (const { symbol, timeframe } of jobs.slice(firstJob)) {
   }
   if (result.skippedInvalidCandles > 0) {
     console.warn(
-      `  skipped ${result.skippedInvalidCandles} invalid candle(s) from Tiingo: ${result.skippedInvalidCandleTimes.join(", ")}`,
+      `  skipped ${result.skippedInvalidCandles} invalid candle(s): ${result.skippedInvalidCandleTimes.join(", ")}`,
     );
   }
-  completedRequests += 1;
+  if (usesTiingo(symbol)) completedRequests += 1;
 }

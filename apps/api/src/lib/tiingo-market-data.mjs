@@ -58,8 +58,10 @@ function tiingoPricesUrl({ market, symbol, timeframe, resampleFreq, startDate, e
   } else {
     url = new URL(`https://api.tiingo.com/tiingo/fx/${ticker}/prices`);
   }
-  // The end-of-day stock endpoint takes calendar dates only.
-  const asDate = market === "iex" && timeframe === "1day";
+  // Both stock endpoints (end-of-day and IEX intraday) take calendar dates
+  // only; a full timestamp is refused with HTTP 400. Paging removes the
+  // candles a date-only start repeats.
+  const asDate = market === "iex";
   url.searchParams.set("startDate", asDate ? startDate.toISOString().slice(0, 10) : startDate.toISOString());
   url.searchParams.set("endDate", asDate ? endDate.toISOString().slice(0, 10) : endDate.toISOString());
   if (!(market === "iex" && timeframe === "1day")) url.searchParams.set("resampleFreq", resampleFreq);

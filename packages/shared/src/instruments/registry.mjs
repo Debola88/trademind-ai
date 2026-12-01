@@ -97,14 +97,16 @@ const stock = (symbol, name) => ({
 
 const DEFINITIONS = [
   // ------------------------------------------------------------------ FX
+  // The original four pairs come from Tiingo, as they always have; the rest
+  // from OANDA, which has no tight hourly request limit.
   fx("EUR/USD", { name: "Euro / US Dollar" }),
   fx("GBP/USD", { name: "British Pound / US Dollar" }),
   fx("USD/JPY", { name: "US Dollar / Japanese Yen" }),
   fx("AUD/USD", { name: "Australian Dollar / US Dollar", maxLeverageRetail: 20 }),
-  fx("USD/CAD", { name: "US Dollar / Canadian Dollar", defaultCosts: { spreadPoints: 0.8, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
-  fx("USD/CHF", { name: "US Dollar / Swiss Franc", defaultCosts: { spreadPoints: 0.8, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
-  fx("NZD/USD", { name: "New Zealand Dollar / US Dollar", maxLeverageRetail: 20, defaultCosts: { spreadPoints: 0.9, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
-  fx("EUR/GBP", { name: "Euro / British Pound", defaultCosts: { spreadPoints: 0.8, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
+  fx("USD/CAD", { dataSource: "oanda", name: "US Dollar / Canadian Dollar", defaultCosts: { spreadPoints: 0.8, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
+  fx("USD/CHF", { dataSource: "oanda", name: "US Dollar / Swiss Franc", defaultCosts: { spreadPoints: 0.8, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
+  fx("NZD/USD", { dataSource: "oanda", name: "New Zealand Dollar / US Dollar", maxLeverageRetail: 20, defaultCosts: { spreadPoints: 0.9, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
+  fx("EUR/GBP", { dataSource: "oanda", name: "Euro / British Pound", defaultCosts: { spreadPoints: 0.8, slippagePoints: 0.2, commissionPerLotPerSide: 3.5 } }),
 
   // ------------------------------------------------------------ commodities
   {

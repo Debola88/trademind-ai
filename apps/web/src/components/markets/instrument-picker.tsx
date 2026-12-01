@@ -42,6 +42,10 @@ function StatusLabel({ market, now }: { market: MarketView; now: Date }) {
  * Choose the markets to test or trade: grouped by asset class, searchable,
  * with live open/closed status and the contract details one click away.
  */
+/** "Sep 2023", or with the time for the latest candle: "1 Dec, 10:00". */
+const historyDate = (iso: string, withTime = false) =>
+  new Date(iso).toLocaleString("en-GB", withTime ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { month: "short", year: "numeric" });
+
 export function InstrumentPicker({ state, value, onChange, max = 4, disabled = false }: Props) {
   const now = useMinuteClock();
   const [query, setQuery] = useState("");
@@ -149,7 +153,17 @@ export function InstrumentPicker({ state, value, onChange, max = 4, disabled = f
                     <Lock size={10} aria-hidden="true" /> Pro
                   </span>
                 ) : (
-                  <span className="hidden sm:inline"><StatusLabel market={market} now={now} /></span>
+                  <>
+                    {market.history && (
+                      <span
+                        className="hidden shrink-0 font-mono text-[10px] text-zinc-500 tabular-nums md:inline"
+                        title={`Price history from ${historyDate(market.history.from)}. Latest candle ${historyDate(market.history.latestCandleAt, true)}.`}
+                      >
+                        since {historyDate(market.history.from)}
+                      </span>
+                    )}
+                    <span className="hidden sm:inline"><StatusLabel market={market} now={now} /></span>
+                  </>
                 )}
               </label>
               <MarketDetails market={market} />

@@ -262,14 +262,25 @@ export async function getCandlesBetween(options: { symbol: MarketSymbol; timefra
   }));
 }
 
-/** Which of these markets have any stored daily history, so the app can say which can be tested yet. */
-export async function symbolsWithStoredHistory(symbols: readonly string[]): Promise<Set<string>> {
-  const result = await getPool().query<{ symbol: string }>(
-    `SELECT s.symbol FROM unnest($1::text[]) AS s(symbol)
-      WHERE EXISTS (SELECT 1 FROM market_candles AS m WHERE m.symbol = s.symbol AND m.timeframe = '1day')`,
+export type StoredHistory = { from: string; latestCandleAt: string };
+
+/**
+ * How much history each market has: the first daily candle, and the latest
+ * candle of any timeframe. Markets without daily candles are left out: they
+ * cannot be tested or run yet.
+ */
+export async function storedHistory(symbols: readonly string[]): Promise<Map<string, StoredHistory>> {
+  const result = await getPool().query<{ symbol: string; first_daily: Date; latest: Date }>(
+    `SELECT symbol,
+            MIN(candle_time) FILTER (WHERE timeframe = '1day') AS first_daily,
+            MAX(candle_time) AS latest
+       FROM market_candles
+      WHERE symbol = ANY($1::text[])
+      GROUP BY symbol
+     HAVING COUNT(*) FILTER (WHERE timeframe = '1day') > 0`,
     [symbols],
   );
-  return new Set(result.rows.map((row) => row.symbol));
+  return new Map(result.rows.map((row) => [row.symbol, { from: row.first_daily.toISOString(), latestCandleAt: row.latest.toISOString() }]));
 }
 
 export async function getCandles(options: {
