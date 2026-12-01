@@ -1,0 +1,5 @@
+{{title}}
+
+{{bodyText}}
+{{#if ctaUrl}}
+{{ctaLabel}}: {{ctaUrl}}{{/if}}

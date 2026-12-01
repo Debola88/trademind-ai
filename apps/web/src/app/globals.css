@@ -3,15 +3,16 @@
 
 :root {
   color-scheme: dark;
-  --bg: #07111f;
-  --surface: #0c1827;
-  --surface-2: #101e2e;
-  --surface-3: #152538;
-  --border: #213248;
-  --text: #e6edf7;
-  --muted: #91a0b5;
-  --dim: #64758b;
-  --cyan: #63d9f4;
+  /* Neutral near-blacks and one lime accent, shared with the public home page. */
+  --bg: #07080b;
+  --surface: #0d0f13;
+  --surface-2: #121419;
+  --surface-3: #181b21;
+  --border: #23262d;
+  --text: #eceef1;
+  --muted: #9a9ea6;
+  --dim: #6b7079;
+  --accent: #d4f94a;
   --blue: #79a9ff;
   --green: #45d9ad;
   --red: #fb858a;
@@ -22,6 +23,21 @@
 @theme inline {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "DM Mono", ui-monospace, monospace;
+}
+
+/* The brand colour: lime, used where the app once used cyan (buttons, links, focus, highlights). */
+@theme {
+  --color-brand-50: #f8fee7;
+  --color-brand-100: #effcc6;
+  --color-brand-200: #e3f98f;
+  --color-brand-300: #d4f94a;
+  --color-brand-400: #c2ec2c;
+  --color-brand-500: #a6d11a;
+  --color-brand-600: #82a812;
+  --color-brand-700: #627f13;
+  --color-brand-800: #4e6416;
+  --color-brand-900: #425517;
+  --color-brand-950: #222f06;
 }
 
 @layer base {
@@ -45,6 +61,20 @@
     text-rendering: optimizeLegibility;
   }
 
+  /*
+   * Dialogs, selects and menus (Radix) stop the page scrolling behind them by
+   * setting overflow: hidden on <body>. This page scrolls on the viewport, so a
+   * locked <body> would become the sticky top bar's scroll container and the bar
+   * would jump out of view. Lock the viewport instead; <body> stays as it was.
+   */
+  html:has(> body[data-scroll-locked]) {
+    overflow: hidden;
+  }
+
+  html body[data-scroll-locked] {
+    overflow: visible !important;
+  }
+
   img,
   svg,
   canvas,
@@ -66,7 +96,7 @@
   button:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 2px solid var(--cyan);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
@@ -76,19 +106,18 @@
   }
 
   ::selection {
-    background: #24546b;
+    background: #4d5f17;
     color: white;
   }
 }
 
 @layer components {
   .app-shell {
-    @apply min-h-screen bg-slate-950 text-slate-100;
+    @apply min-h-screen bg-[var(--bg)] text-zinc-100;
   }
 
   .sidebar {
-    @apply fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-slate-800/90 bg-slate-950/90 shadow-[0_0_30px_rgba(0,0,0,0.22)] backdrop-blur-xl transition-all duration-200 ease-out;
-    background-image: linear-gradient(180deg, rgba(15, 23, 42, 0.98), rgba(2, 6, 23, 0.96));
+    @apply fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-white/[0.06] bg-[var(--bg)] transition-all duration-200 ease-out;
   }
 
   .sidebar-collapsed {
@@ -96,11 +125,11 @@
   }
 
   .brand-row {
-    @apply flex h-[72px] shrink-0 items-center gap-[11px] border-b border-slate-800/90 px-[15px];
+    @apply flex h-[64px] shrink-0 items-center gap-[10px] border-b border-white/[0.06] px-[16px];
   }
 
   .brand-mark {
-    @apply grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-cyan-500/50 bg-gradient-to-br from-cyan-900/80 to-slate-900 text-cyan-300 shadow-inner shadow-cyan-500/10;
+    @apply grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] bg-brand-300 text-[18px] font-semibold leading-none text-zinc-950 shadow-[0_0_24px_-6px_var(--accent)];
   }
 
   .brand-copy {
@@ -108,15 +137,15 @@
   }
 
   .brand-copy strong {
-    @apply text-[15px] tracking-[-0.6px] text-slate-100;
+    @apply text-[15px] tracking-[-0.6px] text-zinc-100;
   }
 
   .brand-copy strong span {
-    @apply text-cyan-300;
+    @apply font-normal text-zinc-500;
   }
 
   .brand-copy small {
-    @apply text-[9px] tracking-[1.4px] text-slate-400;
+    @apply text-[9px] tracking-[1.4px] text-zinc-400;
   }
 
   .sidebar-collapse {
@@ -137,11 +166,11 @@
   }
 
   .nav-label {
-    @apply px-[10px] pb-[9px] text-[9px] font-bold tracking-[1.2px] text-slate-500;
+    @apply px-[10px] pb-[8px] font-mono text-[9.5px] font-medium tracking-[0.16em] text-zinc-500;
   }
 
   .nav-item {
-    @apply relative my-[2px] flex min-h-[42px] w-full min-w-0 items-center gap-[11px] overflow-hidden rounded-md border border-transparent bg-transparent px-[11px] text-left text-slate-400 transition-colors hover:bg-slate-800/80 hover:text-slate-100;
+    @apply relative my-[1px] flex min-h-[38px] w-full min-w-0 items-center gap-[11px] rounded-lg border border-transparent bg-transparent px-[11px] text-left text-[12.5px] text-zinc-400 transition-colors hover:bg-white/[0.04] hover:text-zinc-100;
   }
 
   .nav-item svg {
@@ -149,24 +178,29 @@
   }
 
   .nav-item.active {
-    @apply border-slate-700 bg-slate-800/80 text-cyan-300;
+    @apply border-white/[0.06] bg-white/[0.05] font-medium text-zinc-50;
+  }
+
+  .nav-item.active svg {
+    @apply text-brand-300;
   }
 
   .nav-item.active::before {
     content: "";
-    @apply absolute -left-[11px] h-[23px] w-[2px] rounded-full bg-cyan-300;
+    @apply absolute -left-[10px] h-[18px] w-[3px] rounded-full bg-brand-300 shadow-[0_0_12px_var(--accent)];
   }
 
   .active-indicator {
-    @apply ml-auto h-[5px] w-[5px] rounded-full bg-cyan-300;
+    @apply ml-auto h-[5px] w-[5px] rounded-full bg-brand-300;
   }
 
+  /* Icon-only sidebar: the logo with the expand button underneath it. */
   .sidebar-collapsed .brand-row {
-    @apply px-[19px];
+    @apply h-auto flex-col justify-center gap-[10px] px-0 py-[14px];
   }
 
   .sidebar-collapsed .sidebar-collapse {
-    @apply hidden;
+    @apply ml-0;
   }
 
   .sidebar-collapsed .nav-item {
@@ -174,15 +208,15 @@
   }
 
   .sidebar-bottom {
-    @apply border-t border-slate-800/90 p-[12px];
+    @apply border-t border-white/[0.06] p-[12px];
   }
 
   .feed-card {
-    @apply mb-[11px] rounded-md border border-slate-800 bg-slate-900/80 p-[11px];
+    @apply mb-[11px] rounded-xl border border-white/[0.06] bg-white/[0.02] p-[11px];
   }
 
   .feed-heading {
-    @apply mb-[10px] flex items-center gap-[7px] text-[9px] font-bold tracking-[0.7px] text-slate-400;
+    @apply mb-[10px] flex items-center gap-[7px] text-[9px] font-bold tracking-[0.7px] text-zinc-400;
   }
 
   .status-dot {
@@ -194,11 +228,11 @@
   }
 
   .feed-line {
-    @apply mt-[8px] flex items-center justify-between gap-[8px] text-[10px] text-slate-500;
+    @apply mt-[8px] flex items-center justify-between gap-[8px] text-[10px] text-zinc-500;
   }
 
   .feed-line strong {
-    @apply font-medium text-slate-300;
+    @apply font-medium text-zinc-300;
   }
 
   .feed-line .green {
@@ -211,7 +245,7 @@
 
   .avatar,
   .topbar-avatar {
-    @apply grid h-[32px] w-[32px] shrink-0 place-items-center rounded-full border border-slate-700 bg-slate-800/80 text-[10px] font-bold text-cyan-100;
+    @apply grid h-[32px] w-[32px] shrink-0 place-items-center rounded-full border border-zinc-700 bg-zinc-800/80 text-[10px] font-bold text-brand-100;
   }
 
   .profile-copy {
@@ -223,7 +257,7 @@
   }
 
   .profile-copy small {
-    @apply text-[10px] text-slate-400;
+    @apply text-[10px] text-zinc-400;
   }
 
   .main-shell {
@@ -235,8 +269,7 @@
   }
 
   .topbar {
-    @apply sticky top-0 z-20 flex h-[60px] items-center justify-between border-b border-slate-800/90 bg-slate-950/80 px-[30px] backdrop-blur-xl;
-    background-image: linear-gradient(180deg, rgba(2, 6, 23, 0.9), rgba(2, 6, 23, 0.75));
+    @apply sticky top-0 z-20 flex h-[60px] items-center justify-between border-b border-white/[0.06] bg-[rgba(7,8,11,0.72)] px-[30px] backdrop-blur-xl backdrop-saturate-150;
   }
 
   .topbar-left,
@@ -245,23 +278,23 @@
   }
 
   .breadcrumbs {
-    @apply flex items-center gap-[9px] text-[11px] text-slate-400;
+    @apply flex items-center gap-[9px] text-[11px] text-zinc-400;
   }
 
   .breadcrumbs strong {
-    @apply font-medium text-slate-200;
+    @apply font-medium text-zinc-200;
   }
 
   .market-open {
-    @apply flex items-center gap-[7px] text-[9px] font-bold tracking-[0.9px] text-slate-400;
+    @apply flex items-center gap-[7px] text-[9px] font-bold tracking-[0.9px] text-zinc-400;
   }
 
   .topbar-divider {
-    @apply h-[22px] w-px bg-slate-700;
+    @apply h-[22px] w-px bg-zinc-700;
   }
 
   .icon-button {
-    @apply inline-flex h-10 min-w-10 items-center justify-center gap-[7px] rounded-md border border-transparent bg-transparent px-[7px] text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100;
+    @apply inline-flex h-10 min-w-10 items-center justify-center gap-[7px] rounded-md border border-transparent bg-transparent px-[7px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100;
   }
 
   .notification-button {
@@ -269,15 +302,11 @@
   }
 
   .notification-button i {
-    @apply absolute right-[5px] top-[5px] h-[5px] w-[5px] rounded-full bg-cyan-300;
+    @apply absolute right-[5px] top-[5px] h-[5px] w-[5px] rounded-full bg-brand-300;
   }
 
   .topbar-avatar {
     @apply h-[28px] w-[28px];
-  }
-
-  .mobile-menu {
-    @apply hidden;
   }
 
   .content-area {
@@ -289,11 +318,7 @@
   }
 
   .eyebrow {
-    @apply mb-[11px] flex items-center gap-[8px] text-[9px] font-bold tracking-[1.4px] text-slate-400;
-  }
-
-  .eyebrow-line {
-    @apply h-px w-[17px] bg-cyan-300;
+    @apply mb-[10px] font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-brand-300;
   }
 
   h1,
@@ -303,11 +328,11 @@
   }
 
   h1 {
-    @apply text-[25px] font-semibold tracking-[-0.9px] text-slate-50;
+    @apply text-[28px] font-semibold leading-[1.1] tracking-[-0.035em] text-zinc-50;
   }
 
   .page-heading p {
-    @apply mt-[8px] text-[12px] text-slate-400;
+    @apply mt-[8px] text-[12px] text-zinc-400;
   }
 
   .heading-actions {
@@ -315,21 +340,21 @@
   }
 
   .demo-pill {
-    @apply inline-flex items-center gap-[7px] whitespace-nowrap rounded-md border border-slate-700 bg-slate-900/80 px-[9px] py-[7px] text-[9px] font-bold tracking-[0.5px] text-cyan-200;
+    @apply inline-flex items-center gap-[7px] whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900/80 px-[9px] py-[7px] text-[9px] font-bold tracking-[0.5px] text-brand-200;
   }
 
   .button,
   .primary-button,
   .secondary-button {
-    @apply inline-flex items-center justify-center gap-[7px] whitespace-nowrap rounded-md border px-[12px] py-[9px] text-[11px] font-semibold transition-colors;
+    @apply inline-flex items-center justify-center gap-[7px] whitespace-nowrap rounded-full border px-[14px] py-[9px] text-[11px] font-semibold transition-all;
   }
 
   .primary-button {
-    @apply border-cyan-200 bg-cyan-300 text-slate-950 hover:bg-cyan-200;
+    @apply border-brand-300 bg-brand-300 text-zinc-950 shadow-[0_8px_30px_-10px_var(--accent)] hover:-translate-y-px hover:bg-brand-200;
   }
 
   .secondary-button {
-    @apply border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100;
+    @apply border-white/10 bg-white/[0.03] text-zinc-200 hover:border-white/20 hover:bg-white/[0.06] hover:text-zinc-50;
   }
 
   .button.danger {
@@ -351,7 +376,7 @@
   .metric-card,
   .panel,
   .signal-card {
-    @apply min-w-0 rounded-lg border border-slate-800 bg-gradient-to-br from-slate-900/90 to-slate-950/90 shadow-[0_3px_14px_rgba(2,6,23,0.12)];
+    @apply min-w-0 rounded-2xl border border-white/[0.07] bg-[linear-gradient(180deg,rgba(255,255,255,0.028),rgba(255,255,255,0.008))] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)];
   }
 
   .metric-card {
@@ -359,11 +384,11 @@
   }
 
   .metric-top {
-    @apply flex items-center justify-between gap-[8px] text-[10px] text-slate-400;
+    @apply flex items-center justify-between gap-[8px] text-[10px] text-zinc-400;
   }
 
   .metric-icon {
-    @apply grid h-[29px] w-[29px] place-items-center rounded-md bg-slate-800/80 text-blue-300;
+    @apply grid h-[29px] w-[29px] place-items-center rounded-md bg-zinc-800/80 text-blue-300;
   }
 
   .metric-icon.green {
@@ -375,7 +400,7 @@
   }
 
   .metric-icon.cyan {
-    @apply bg-cyan-950/50 text-cyan-300;
+    @apply bg-brand-950/50 text-brand-300;
   }
 
   .metric-icon.amber {
@@ -391,7 +416,7 @@
   }
 
   .metric-value-row strong {
-    @apply font-mono text-[22px] font-medium tracking-[-0.9px] text-slate-50;
+    @apply font-mono text-[22px] font-medium tracking-[-0.9px] text-zinc-50;
   }
 
   .metric-change {
@@ -409,7 +434,7 @@
   }
 
   .metric-foot {
-    @apply mt-[10px] border-t border-slate-800/90 pt-[9px] text-[10px] text-slate-500;
+    @apply mt-[10px] border-t border-zinc-800/90 pt-[9px] text-[10px] text-zinc-500;
   }
 
   .dashboard-main-grid {
@@ -433,7 +458,7 @@
   }
 
   .pair-icon {
-    @apply grid h-[34px] w-[34px] place-items-center rounded-lg border border-slate-700 bg-slate-800/80 text-[20px] text-cyan-300;
+    @apply grid h-[34px] w-[34px] place-items-center rounded-lg border border-zinc-700 bg-zinc-800/80 text-[20px] text-brand-300;
   }
 
   .pair-select-row {
@@ -442,22 +467,22 @@
 
   .pair-select-row select,
   .input-control {
-    @apply min-h-[35px] w-full rounded-md border border-slate-700 bg-slate-950/80 px-[10px] py-[9px] text-[11px] text-slate-100;
+    @apply min-h-[35px] w-full rounded-md border border-zinc-700 bg-zinc-950/80 px-[10px] py-[9px] text-[11px] text-zinc-100;
   }
 
   .pair-select-row select option,
   .input-control option {
-    @apply bg-slate-900 text-slate-100;
+    @apply bg-zinc-900 text-zinc-100;
   }
 
   .market-tag {
-    @apply rounded-sm bg-slate-800/80 px-[5px] py-[4px] text-[8px] tracking-[0.7px] text-slate-400;
+    @apply rounded-sm bg-zinc-800/80 px-[5px] py-[4px] text-[8px] tracking-[0.7px] text-zinc-400;
   }
 
   .muted,
   .small,
   .micro-disclaimer {
-    @apply text-slate-400;
+    @apply mt-[8px] text-[11px] leading-[1.6] text-zinc-400;
   }
 
   .quote {
@@ -465,7 +490,7 @@
   }
 
   .quote strong {
-    @apply font-mono text-[18px] font-medium tracking-[-0.5px] text-slate-50;
+    @apply font-mono text-[18px] font-medium tracking-[-0.5px] text-zinc-50;
   }
 
   .positive {
@@ -473,23 +498,23 @@
   }
 
   .chart-toolbar {
-    @apply flex items-center gap-[10px] border-y border-slate-800/90 px-0 py-[9px];
+    @apply flex items-center gap-[10px] border-y border-zinc-800/90 px-0 py-[9px];
   }
 
   .segmented {
-    @apply inline-flex shrink-0 items-center gap-[2px] rounded-md border border-slate-700 bg-slate-950/80 p-[3px];
+    @apply inline-flex shrink-0 items-center gap-[2px] rounded-md border border-zinc-700 bg-zinc-950/80 p-[3px];
   }
 
   .segmented button {
-    @apply rounded-sm border-0 bg-transparent px-[8px] py-[5px] text-[10px] text-slate-400 hover:text-slate-100;
+    @apply rounded-sm border-0 bg-transparent px-[8px] py-[5px] text-[10px] text-zinc-400 hover:text-zinc-100;
   }
 
   .segmented button.selected {
-    @apply bg-slate-800 text-cyan-300;
+    @apply bg-zinc-800 text-brand-300;
   }
 
   .chart-indicators {
-    @apply flex min-w-0 flex-1 items-center gap-[10px] text-[9px] text-slate-400;
+    @apply flex min-w-0 flex-1 items-center gap-[10px] text-[9px] text-zinc-400;
   }
 
   .chart-indicators span {
@@ -497,7 +522,7 @@
   }
 
   .legend-dot {
-    @apply inline-block h-[6px] w-[6px] rounded-full bg-cyan-300;
+    @apply inline-block h-[6px] w-[6px] rounded-full bg-brand-300;
   }
 
   .legend-dot.blue {
@@ -513,27 +538,20 @@
   }
 
   .candle-chart {
-    @apply relative mt-[8px] h-[300px] min-w-0 overflow-hidden rounded-md bg-[radial-gradient(circle_at_40%_45%,rgba(17,24,39,0.9),rgba(9,17,30,0.95))];
+    @apply relative mt-[8px] min-w-0 overflow-hidden rounded-xl border border-white/[0.05] bg-[var(--bg)];
   }
 
-  .candle-chart svg {
-    @apply block h-full w-full;
-  }
-
-  .chart-watermark {
-    @apply pointer-events-none absolute left-[15px] top-[14px] text-[10px] font-bold tracking-[2px] text-slate-500 opacity-50;
-  }
-
-  .chart-watermark span {
-    @apply text-cyan-300;
+  /* The drawing area inside the chart frame; the footer sits below it. */
+  .price-canvas {
+    @apply h-[280px] w-full;
   }
 
   .chart-overlay-note {
-    @apply absolute bottom-[10px] left-[13px] flex items-center gap-[7px] rounded-sm bg-slate-950/80 px-[7px] py-[5px] text-[8px] tracking-[0.6px] text-slate-400;
+    @apply absolute bottom-[10px] left-[13px] flex items-center gap-[7px] rounded-sm bg-zinc-950/80 px-[7px] py-[5px] text-[8px] tracking-[0.6px] text-zinc-400;
   }
 
   .chart-legend {
-    @apply flex flex-wrap items-center gap-[13px] pt-[11px] text-[9px] text-slate-400;
+    @apply flex flex-wrap items-center gap-[13px] pt-[11px] text-[9px] text-zinc-400;
   }
 
   .chart-legend span {
@@ -552,16 +570,25 @@
     @apply mb-[14px] flex min-w-0 items-start justify-between gap-[12px];
   }
 
+  /* The title wraps; the action (a button or status chip) keeps its size. */
+  .panel-title > div:first-child {
+    @apply min-w-0 flex-1;
+  }
+
+  .panel-title > :not(:first-child) {
+    @apply shrink-0;
+  }
+
   .panel-title h2 {
-    @apply text-[13px] font-semibold tracking-[-0.2px] text-slate-100;
+    @apply text-[13px] font-semibold tracking-[-0.2px] text-zinc-100;
   }
 
   .panel-title p {
-    @apply mt-[5px] text-[10px] leading-[1.5] text-slate-400;
+    @apply mt-[5px] text-[10px] leading-[1.5] text-zinc-400;
   }
 
   .live-indicator {
-    @apply flex items-center gap-[6px] text-[8px] font-bold tracking-[0.7px] text-slate-400;
+    @apply flex items-center gap-[6px] text-[8px] font-bold tracking-[0.7px] text-zinc-400;
   }
 
   .bias-row {
@@ -570,7 +597,7 @@
 
   .label-muted,
   .field-label {
-    @apply mb-[8px] block text-[9px] font-bold tracking-[0.8px] text-slate-400;
+    @apply mb-[8px] block text-[9px] font-bold tracking-[0.8px] text-zinc-400;
   }
 
   .bias-value {
@@ -579,13 +606,13 @@
 
   .probability-ring,
   .readiness-ring {
-    @apply relative grid h-[88px] w-[88px] place-items-center rounded-full bg-[conic-gradient(var(--cyan)_var(--progress),#203246_0)];
+    @apply relative grid h-[88px] w-[88px] place-items-center rounded-full bg-[conic-gradient(var(--accent)_var(--progress),#262a31_0)];
   }
 
   .probability-ring::before,
   .readiness-ring::before {
     content: "";
-    @apply absolute inset-[5px] rounded-full bg-slate-950;
+    @apply absolute inset-[5px] rounded-full bg-zinc-950;
   }
 
   .probability-ring > div,
@@ -595,7 +622,7 @@
 
   .probability-ring strong,
   .readiness-ring strong {
-    @apply font-mono text-[22px] font-medium text-slate-100;
+    @apply font-mono text-[22px] font-medium text-zinc-100;
   }
 
   .probability-ring strong span {
@@ -604,15 +631,15 @@
 
   .probability-ring small,
   .readiness-ring small {
-    @apply text-[7px] tracking-[0.6px] text-slate-400;
+    @apply text-[7px] tracking-[0.6px] text-zinc-400;
   }
 
   .intelligence-facts {
-    @apply grid grid-cols-2 border-y border-slate-800/90;
+    @apply grid grid-cols-2 border-y border-zinc-800/90;
   }
 
   .intelligence-facts div {
-    @apply flex items-center justify-between gap-[7px] border-b border-slate-800/90 px-0 py-[10px] text-[10px];
+    @apply flex items-center justify-between gap-[7px] border-b border-zinc-800/90 px-0 py-[10px] text-[10px];
   }
 
   .intelligence-facts div:nth-child(odd) {
@@ -628,11 +655,15 @@
   }
 
   .intelligence-facts span {
-    @apply text-slate-400;
+    @apply text-zinc-400;
+  }
+
+  .intelligence-facts span {
+    @apply min-w-0;
   }
 
   .intelligence-facts strong {
-    @apply whitespace-nowrap text-[10px] font-medium text-slate-100;
+    @apply max-w-[62%] text-right text-[10px] font-medium text-zinc-100;
   }
 
   .amber {
@@ -640,15 +671,15 @@
   }
 
   .ai-explanation {
-    @apply rounded-md border border-cyan-500/20 bg-slate-900/80 p-[11px];
+    @apply rounded-md border border-brand-500/20 bg-zinc-900/80 p-[11px];
   }
 
   .ai-explanation-title {
-    @apply mb-[8px] flex items-center gap-[6px] text-[8px] font-bold tracking-[0.9px] text-cyan-300;
+    @apply mb-[8px] flex items-center gap-[6px] text-[8px] font-bold tracking-[0.9px] text-brand-300;
   }
 
   .ai-explanation p {
-    @apply text-[10px] leading-[1.7] text-slate-300;
+    @apply text-[10px] leading-[1.7] text-zinc-300;
   }
 
   .strategy-alignment {
@@ -656,19 +687,19 @@
   }
 
   .alignment-head {
-    @apply flex items-center justify-between gap-[8px] text-[10px] text-slate-400;
+    @apply flex items-center justify-between gap-[8px] text-[10px] text-zinc-400;
   }
 
   .alignment-head strong {
-    @apply font-mono font-medium text-slate-100;
+    @apply font-mono font-medium text-zinc-100;
   }
 
   .alignment-track {
-    @apply h-[4px] overflow-hidden rounded-full bg-slate-800;
+    @apply h-[4px] overflow-hidden rounded-full bg-zinc-800;
   }
 
   .alignment-track span {
-    @apply block h-full rounded-full bg-gradient-to-r from-cyan-500 to-teal-300;
+    @apply block h-full rounded-full bg-gradient-to-r from-brand-500 to-teal-300;
   }
 
   .tiny {
@@ -685,7 +716,7 @@
   }
 
   .text-button {
-    @apply inline-flex min-h-9 items-center gap-[4px] border-0 bg-transparent px-1 py-0 text-[10px] text-cyan-300 hover:text-cyan-100;
+    @apply inline-flex min-h-9 items-center gap-[4px] border-0 bg-transparent px-1 py-0 text-[10px] text-brand-300 hover:text-brand-100;
   }
 
   .signal-list {
@@ -693,11 +724,11 @@
   }
 
   .signal-row {
-    @apply flex min-h-12 w-full min-w-0 items-center gap-[10px] border-t border-slate-800/90 bg-transparent px-0 py-[12px] text-left text-slate-100;
+    @apply flex min-h-12 w-full min-w-0 items-center gap-[10px] border-t border-zinc-800/90 bg-transparent px-0 py-[12px] text-left text-zinc-100;
   }
 
   .signal-row:hover .signal-name {
-    @apply text-cyan-200;
+    @apply text-brand-200;
   }
 
   .signal-icon {
@@ -725,7 +756,7 @@
   }
 
   .signal-meta {
-    @apply mt-[5px] flex flex-wrap gap-[5px] text-[9px] text-slate-400;
+    @apply mt-[5px] flex flex-wrap gap-[5px] text-[9px] text-zinc-400;
   }
 
   .signal-result {
@@ -733,15 +764,15 @@
   }
 
   .signal-result strong {
-    @apply font-mono text-[13px] font-medium text-slate-100;
+    @apply font-mono text-[13px] font-medium text-zinc-100;
   }
 
   .signal-result span {
-    @apply text-[8px] text-slate-400;
+    @apply text-[8px] text-zinc-400;
   }
 
   .signal-chevron {
-    @apply shrink-0 text-slate-500;
+    @apply shrink-0 text-zinc-500;
   }
 
   .direction-pill {
@@ -779,7 +810,7 @@
   }
 
   .confidence-badge.d {
-    @apply border-slate-600 bg-slate-800/80 text-slate-200;
+    @apply border-zinc-600 bg-zinc-800/80 text-zinc-200;
   }
 
   .score-row {
@@ -791,11 +822,11 @@
   }
 
   .rationale-item {
-    @apply flex items-start gap-[8px] rounded-md border border-slate-700 bg-slate-900/80 p-[8px_9px] text-[10px] leading-[1.5] text-slate-300;
+    @apply flex items-start gap-[8px] rounded-md border border-zinc-700 bg-zinc-900/80 p-[8px_9px] text-[10px] leading-[1.5] text-zinc-300;
   }
 
   .rationale-item .dot {
-    @apply mt-[5px] h-[6px] w-[6px] shrink-0 rounded-full bg-cyan-300;
+    @apply mt-[5px] h-[6px] w-[6px] shrink-0 rounded-full bg-brand-300;
   }
 
   .performance-summary {
@@ -803,11 +834,11 @@
   }
 
   .performance-summary strong {
-    @apply font-mono text-[23px] font-medium tracking-[-0.8px] text-slate-100;
+    @apply font-mono text-[23px] font-medium tracking-[-0.8px] text-zinc-100;
   }
 
   .performance-summary small {
-    @apply mt-[-5px] w-full text-[9px] text-slate-400;
+    @apply mt-[-5px] w-full text-[9px] text-zinc-400;
   }
 
   .equity-chart {
@@ -815,7 +846,7 @@
   }
 
   .performance-stats {
-    @apply mt-[5px] grid grid-cols-3 gap-[10px] border-t border-slate-800/90 pt-[12px];
+    @apply mt-[5px] grid grid-cols-3 gap-[10px] border-t border-zinc-800/90 pt-[12px];
   }
 
   .performance-stats div {
@@ -823,11 +854,11 @@
   }
 
   .performance-stats span {
-    @apply text-[9px] text-slate-400;
+    @apply text-[9px] text-zinc-400;
   }
 
   .performance-stats strong {
-    @apply font-mono text-[12px] font-medium text-slate-100;
+    @apply font-mono text-[12px] font-medium text-zinc-100;
   }
 
   .table-wrap {
@@ -839,23 +870,23 @@
   }
 
   th {
-    @apply border-y border-slate-800/90 bg-slate-900/80 px-[10px] py-[11px] text-[8px] font-bold uppercase tracking-[0.7px] text-slate-400;
+    @apply border-y border-zinc-800/90 bg-zinc-900/80 px-[10px] py-[11px] text-[8px] font-bold uppercase tracking-[0.7px] text-zinc-400;
   }
 
   td {
-    @apply border-b border-slate-800/90 px-[10px] py-[12px] text-[10px] text-slate-300;
+    @apply border-b border-zinc-800/90 px-[10px] py-[12px] text-[10px] text-zinc-300;
   }
 
   tbody tr:hover {
-    @apply bg-slate-900/60;
+    @apply bg-zinc-900/60;
   }
 
   .table-pair {
-    @apply block text-[10px] font-semibold text-slate-100;
+    @apply block text-[10px] font-semibold text-zinc-100;
   }
 
   .table-pair + small {
-    @apply mt-[4px] block text-[8px] text-slate-400;
+    @apply mt-[4px] block text-[8px] text-zinc-400;
   }
 
   .mono {
@@ -867,11 +898,11 @@
   }
 
   .app-footer {
-    @apply flex items-center justify-between gap-[15px] border-t border-slate-800/90 px-[30px] py-[14px] text-[9px] text-slate-500;
+    @apply flex items-center justify-between gap-[15px] border-t border-zinc-800/90 px-[30px] py-[14px] text-[9px] text-zinc-500;
   }
 
   .app-footer b {
-    @apply mx-[4px] text-slate-600;
+    @apply mx-[4px] text-zinc-600;
   }
 
   .app-footer span:last-child {
@@ -883,11 +914,11 @@
   }
 
   .toast {
-    @apply fixed bottom-[25px] right-[25px] z-[100] flex max-w-[min(420px,calc(100vw-32px))] items-center gap-[9px] rounded-md border border-emerald-500/30 bg-slate-900/90 px-[14px] py-[12px] text-[11px] text-emerald-200 shadow-[0_12px_45px_rgba(0,0,0,0.45)];
+    @apply fixed bottom-[25px] right-[25px] z-[100] flex max-w-[min(420px,calc(100vw-32px))] items-center gap-[9px] rounded-md border border-emerald-500/30 bg-zinc-900/90 px-[14px] py-[12px] text-[11px] text-emerald-200 shadow-[0_12px_45px_rgba(0,0,0,0.45)];
   }
 
   .toast button {
-    @apply ml-[5px] border-0 bg-transparent text-slate-400;
+    @apply ml-[5px] border-0 bg-transparent text-zinc-400;
   }
 
   .analysis-toolbar {
@@ -906,8 +937,8 @@
     @apply w-[160px];
   }
 
-  .analysis-chart .candle-chart {
-    @apply h-[390px];
+  .analysis-chart .price-canvas {
+    @apply h-[360px];
   }
 
   .three-col-grid {
@@ -916,12 +947,20 @@
 
   .analysis-stat,
   .settings-info {
-    @apply flex items-center justify-between gap-[10px] border-t border-slate-800/90 py-[11px] text-[10px] text-slate-400;
+    @apply flex items-center justify-between gap-[10px] border-t border-zinc-800/90 py-[11px] text-[10px] text-zinc-400;
   }
 
   .analysis-stat strong,
   .settings-info strong {
-    @apply font-mono text-[11px] font-medium text-slate-100;
+    @apply font-mono text-[11px] font-medium text-zinc-100;
+  }
+
+  .settings-info > span {
+    @apply shrink-0;
+  }
+
+  .settings-info > strong {
+    @apply min-w-0 text-right;
   }
 
   .breakdown-list {
@@ -929,7 +968,7 @@
   }
 
   .breakdown-item {
-    @apply flex items-center gap-[14px] border-t border-slate-800/90 py-[14px];
+    @apply flex items-center gap-[14px] border-t border-zinc-800/90 py-[14px];
   }
 
   .breakdown-number {
@@ -941,11 +980,11 @@
   }
 
   .breakdown-item strong {
-    @apply text-[11px] text-slate-100;
+    @apply text-[11px] text-zinc-100;
   }
 
   .breakdown-item p {
-    @apply mt-[5px] text-[10px] leading-[1.5] text-slate-400;
+    @apply mt-[5px] text-[10px] leading-[1.5] text-zinc-400;
   }
 
   .status-chip {
@@ -965,23 +1004,23 @@
   }
 
   .search-field {
-    @apply flex min-w-[190px] flex-1 items-center gap-[8px] rounded-md border border-slate-700 bg-slate-950/80 px-[10px] text-slate-400;
+    @apply flex min-w-[190px] flex-1 items-center gap-[8px] rounded-md border border-zinc-700 bg-zinc-950/80 px-[10px] text-zinc-400;
   }
 
   .search-field input {
-    @apply h-[34px] w-full min-w-0 border-0 bg-transparent text-[10px] text-slate-100 outline-0;
+    @apply h-[34px] w-full min-w-0 border-0 bg-transparent text-[10px] text-zinc-100 outline-0;
   }
 
   .filter-pills {
-    @apply flex gap-[3px] rounded-md border border-slate-700 bg-slate-950/80 p-[3px];
+    @apply flex gap-[3px] rounded-md border border-zinc-700 bg-zinc-950/80 p-[3px];
   }
 
   .filter-pills button {
-    @apply rounded-sm border-0 bg-transparent px-[9px] py-[6px] text-[9px] text-slate-400;
+    @apply rounded-sm border-0 bg-transparent px-[9px] py-[6px] text-[9px] text-zinc-400;
   }
 
   .filter-pills button.selected {
-    @apply bg-slate-800 text-cyan-300;
+    @apply bg-zinc-800 text-brand-300;
   }
 
   .signal-cards {
@@ -989,7 +1028,7 @@
   }
 
   .signal-card {
-    @apply min-w-0 p-[14px] transition-colors hover:border-slate-600 hover:bg-slate-900/90;
+    @apply min-w-0 p-[14px] transition-colors hover:border-zinc-600 hover:bg-zinc-900/90;
   }
 
   .signal-card-top,
@@ -1001,15 +1040,15 @@
   }
 
   .signal-card-pair {
-    @apply my-[16px] text-[16px] font-semibold text-slate-100;
+    @apply my-[16px] text-[16px] font-semibold text-zinc-100;
   }
 
   .signal-card-pair span {
-    @apply rounded-sm bg-slate-800/80 px-[7px] py-[5px] text-[10px] font-medium text-slate-300;
+    @apply rounded-sm bg-zinc-800/80 px-[7px] py-[5px] text-[10px] font-medium text-zinc-300;
   }
 
   .signal-prob-row {
-    @apply border-y border-slate-800/90 px-0 py-[11px];
+    @apply border-y border-zinc-800/90 px-0 py-[11px];
   }
 
   .signal-prob-row > div:first-child {
@@ -1017,31 +1056,31 @@
   }
 
   .signal-prob-row strong {
-    @apply font-mono text-[19px] font-medium text-slate-100;
+    @apply font-mono text-[19px] font-medium text-zinc-100;
   }
 
   .signal-prob-row small {
-    @apply text-[8px] text-slate-400;
+    @apply text-[8px] text-zinc-400;
   }
 
   .mini-progress {
-    @apply h-[4px] w-[42%] overflow-hidden rounded-full bg-slate-800;
+    @apply h-[4px] w-[42%] overflow-hidden rounded-full bg-zinc-800;
   }
 
   .mini-progress span {
-    @apply block h-full rounded-full bg-cyan-300;
+    @apply block h-full rounded-full bg-brand-300;
   }
 
   .signal-card-facts {
-    @apply mt-[12px] flex-wrap justify-start text-[9px] text-slate-400;
+    @apply mt-[12px] flex-wrap justify-start text-[9px] text-zinc-400;
   }
 
   .signal-card-facts span {
-    @apply rounded-sm bg-slate-800/80 px-[6px] py-[5px];
+    @apply rounded-sm bg-zinc-800/80 px-[6px] py-[5px];
   }
 
   .signal-data-status {
-    @apply mt-[10px] flex min-w-0 flex-col gap-[4px] rounded-md border border-slate-700/80 bg-slate-950/60 p-[9px];
+    @apply mt-[10px] flex min-w-0 flex-col gap-[4px] rounded-md border border-zinc-700/80 bg-zinc-950/60 p-[9px];
   }
 
   .signal-data-status strong {
@@ -1050,7 +1089,7 @@
 
   .signal-data-status span,
   .signal-data-status small {
-    @apply text-[9px] leading-[1.5] text-slate-400;
+    @apply text-[9px] leading-[1.5] text-zinc-400;
     overflow-wrap: anywhere;
   }
 
@@ -1060,33 +1099,33 @@
 
   .signal-stage-grid div,
   .modal-stage-grid div {
-    @apply flex flex-col gap-[5px] rounded-md border border-slate-700 bg-slate-900/80 p-[9px_8px];
+    @apply flex flex-col gap-[5px] rounded-md border border-zinc-700 bg-zinc-900/80 p-[9px_8px];
   }
 
   .signal-stage-grid span,
   .modal-stage-grid span {
-    @apply text-[8px] uppercase tracking-[0.6px] text-slate-400;
+    @apply text-[8px] uppercase tracking-[0.6px] text-zinc-400;
   }
 
   .signal-stage-grid strong,
   .modal-stage-grid strong {
-    @apply text-[11px] font-semibold text-slate-100;
+    @apply text-[11px] font-semibold text-zinc-100;
   }
 
   .signal-card-footer {
-    @apply mt-[13px] border-t border-slate-800/90 pt-[11px] text-[10px] text-cyan-300;
+    @apply mt-[13px] border-t border-zinc-800/90 pt-[11px] text-[10px] text-brand-300;
   }
 
   .empty-state {
-    @apply flex flex-col items-center justify-center gap-[9px] px-[15px] py-[45px] text-center text-slate-400;
+    @apply flex flex-col items-center justify-center gap-[9px] px-[15px] py-[45px] text-center text-zinc-400;
   }
 
   .empty-state svg {
-    @apply text-slate-500;
+    @apply text-zinc-500;
   }
 
   .empty-state strong {
-    @apply text-[12px] text-slate-200;
+    @apply text-[12px] text-zinc-200;
   }
 
   .empty-state span {
@@ -1110,7 +1149,7 @@
   }
 
   .rule-row {
-    @apply flex items-center justify-between gap-[14px] border-t border-slate-800/90 py-[13px];
+    @apply flex items-center justify-between gap-[14px] border-t border-zinc-800/90 py-[13px];
   }
 
   .rule-copy {
@@ -1118,19 +1157,19 @@
   }
 
   .rule-copy strong {
-    @apply text-[11px] font-semibold text-slate-100;
+    @apply text-[11px] font-semibold text-zinc-100;
   }
 
   .rule-copy span {
-    @apply text-[10px] leading-[1.5] text-slate-400;
+    @apply text-[10px] leading-[1.5] text-zinc-400;
   }
 
   .toggle {
-    @apply h-[21px] w-[37px] rounded-full border border-slate-700 bg-slate-800 p-[2px] transition-colors;
+    @apply h-[21px] w-[37px] rounded-full border border-zinc-700 bg-zinc-800 p-[2px] transition-colors;
   }
 
   .toggle span {
-    @apply block h-[15px] w-[15px] rounded-full bg-slate-400 transition-transform;
+    @apply block h-[15px] w-[15px] rounded-full bg-zinc-400 transition-transform;
   }
 
   .toggle.on {
@@ -1138,7 +1177,7 @@
   }
 
   .toggle.on span {
-    @apply translate-x-[15px] bg-cyan-100;
+    @apply translate-x-[15px] bg-brand-100;
   }
 
   .strategy-summary {
@@ -1146,27 +1185,27 @@
   }
 
   .summary-icon {
-    @apply mx-auto mb-[10px] grid h-[39px] w-[39px] place-items-center rounded-lg bg-slate-800 text-cyan-300;
+    @apply mx-auto mb-[10px] grid h-[39px] w-[39px] place-items-center rounded-lg bg-zinc-800 text-brand-300;
   }
 
   .strategy-summary h2 {
-    @apply text-[14px] text-slate-100;
+    @apply text-[14px] text-zinc-100;
   }
 
   .strategy-summary > p {
-    @apply mt-[7px] text-[10px] leading-[1.6] text-slate-400;
+    @apply mt-[7px] text-[10px] leading-[1.6] text-zinc-400;
   }
 
   .readiness-ring {
-    @apply mx-auto my-[18px] h-[102px] w-[102px] bg-[conic-gradient(var(--cyan)_var(--progress),#203246_0)];
+    @apply mx-auto my-[18px] h-[102px] w-[102px] bg-[conic-gradient(var(--accent)_var(--progress),#262a31_0)];
   }
 
   .summary-line {
-    @apply flex items-center justify-between gap-[10px] border-b border-slate-800/90 px-0 py-[11px] text-left text-[10px] text-slate-400;
+    @apply flex items-center justify-between gap-[10px] border-b border-zinc-800/90 px-0 py-[11px] text-left text-[10px] text-zinc-400;
   }
 
   .summary-line strong {
-    @apply font-mono font-medium text-slate-100;
+    @apply font-mono font-medium text-zinc-100;
   }
 
   .strategy-summary .button {
@@ -1198,7 +1237,7 @@
   }
 
   .backtest-actions {
-    @apply mt-[18px] flex items-center justify-between gap-[15px] border-t border-slate-800/90 pt-[15px];
+    @apply mt-[18px] flex items-center justify-between gap-[15px] border-t border-zinc-800/90 pt-[15px];
   }
 
   .backtest-actions > span {
@@ -1218,7 +1257,7 @@
   }
 
   .side-selector button {
-    @apply flex items-center justify-center gap-[7px] rounded-md border border-slate-700 bg-slate-900/80 px-[6px] py-[11px] text-[11px] text-slate-400;
+    @apply flex items-center justify-center gap-[7px] rounded-md border border-zinc-700 bg-zinc-900/80 px-[6px] py-[11px] text-[11px] text-zinc-400;
   }
 
   .side-selector button.buy-selected {
@@ -1234,7 +1273,7 @@
   }
 
   .order-estimates div {
-    @apply flex min-w-0 flex-col gap-[7px] rounded-md border border-slate-700 bg-slate-900/80 p-[10px_8px];
+    @apply flex min-w-0 flex-col gap-[7px] rounded-md border border-zinc-700 bg-zinc-900/80 p-[10px_8px];
   }
 
   .order-estimates > p {
@@ -1242,11 +1281,11 @@
   }
 
   .order-estimates span {
-    @apply text-[8px] text-slate-400;
+    @apply text-[8px] text-zinc-400;
   }
 
   .order-estimates strong {
-    @apply font-mono text-[12px] font-medium text-slate-100;
+    @apply font-mono text-[12px] font-medium text-zinc-100;
     overflow-wrap: anywhere;
   }
 
@@ -1271,15 +1310,15 @@
   }
 
   .modal-header h2 {
-    @apply mt-[12px] text-[20px] text-slate-100;
+    @apply mt-[12px] text-[20px] text-zinc-100;
   }
 
   .modal-header h2 span {
-    @apply ml-[5px] text-[11px] font-medium text-slate-400;
+    @apply ml-[5px] text-[11px] font-medium text-zinc-400;
   }
 
   .modal-prob {
-    @apply mt-[20px] rounded-md border border-slate-700 bg-slate-900/80 p-[14px];
+    @apply mt-[20px] rounded-md border border-zinc-700 bg-zinc-900/80 p-[14px];
   }
 
   .modal-prob > div:first-child {
@@ -1287,23 +1326,23 @@
   }
 
   .modal-prob span {
-    @apply text-[9px] tracking-[0.6px] text-slate-400;
+    @apply text-[9px] tracking-[0.6px] text-zinc-400;
   }
 
   .modal-prob strong {
-    @apply font-mono text-[23px] font-medium text-cyan-300;
+    @apply font-mono text-[23px] font-medium text-brand-300;
   }
 
   .modal-progress {
-    @apply mt-[10px] h-[4px] overflow-hidden rounded-full bg-slate-800;
+    @apply mt-[10px] h-[4px] overflow-hidden rounded-full bg-zinc-800;
   }
 
   .modal-progress span {
-    @apply block h-full rounded-full bg-cyan-300;
+    @apply block h-full rounded-full bg-brand-300;
   }
 
   .modal-note {
-    @apply my-[16px] text-[11px] leading-[1.75] text-slate-300;
+    @apply my-[16px] text-[11px] leading-[1.75] text-zinc-300;
   }
 
   .modal-stage-grid {
@@ -1315,7 +1354,7 @@
   }
 
   .modal-facts div {
-    @apply flex flex-col gap-[7px] rounded-md bg-slate-900/80 p-[10px];
+    @apply flex flex-col gap-[7px] rounded-md bg-zinc-900/80 p-[10px];
   }
 
   .modal-facts .modal-fact-warning {
@@ -1327,11 +1366,11 @@
   }
 
   .modal-facts span {
-    @apply text-[8px] text-slate-400;
+    @apply text-[8px] text-zinc-400;
   }
 
   .modal-facts strong {
-    @apply text-[10px] text-slate-100;
+    @apply text-[10px] text-zinc-100;
   }
 
   .modal-actions {
@@ -1771,7 +1810,12 @@
   }
 
   .chart-panel-head {
-    @apply gap-[6px];
+    @apply flex-wrap gap-[6px];
+  }
+
+  /* On phones the price block takes its own line instead of overlapping the pair name. */
+  .chart-panel-head .quote {
+    @apply items-start whitespace-normal;
   }
 
   .market-tag {
@@ -1826,18 +1870,9 @@
     padding: 0;
     border: 0;
     border-radius: 0;
-    background: rgb(2 6 23 / 72%);
+    background: rgb(7 8 11 / 72%);
     backdrop-filter: blur(2px);
     cursor: default;
   }
 
-  .mobile-menu {
-    display: none;
-  }
-
-  @media (max-width: 760px) {
-    .mobile-menu {
-      display: inline-flex;
-    }
-  }
 }

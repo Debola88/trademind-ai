@@ -1,0 +1,5 @@
+{{fromUsername}} wants to connect
+
+Connected traders can message each other directly.
+
+Review request: {{url}}

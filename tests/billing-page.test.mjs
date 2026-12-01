@@ -49,8 +49,10 @@ test("the plan is described by where it comes from and what happens next", () =>
 
 test("the plan comparison is generated from the limits the server enforces", () => {
   const rows = Object.fromEntries(comparisonRows().map((row) => [row.label, row]));
-  assert.equal(rows["Currency pairs"].free, "EUR/USD");
-  assert.equal(rows["Currency pairs"].pro, "4 pairs");
+  assert.equal(rows["Markets"].free, "EUR/USD");
+  assert.equal(rows["Markets"].pro, "8 FX pairs");
+  const withCfds = Object.fromEntries(comparisonRows(undefined, { cfdEnabled: true }).map((row) => [row.label, row]));
+  assert.equal(withCfds["Markets"].pro, "8 FX pairs, 17 CFD markets");
   assert.equal(rows["Entry charts"].free, "1-hour, 4-hour");
   assert.equal(rows["Entry charts"].pro, "15-minute, 1-hour, 4-hour");
   assert.equal(rows["History for entry charts"].free, "12 months");
@@ -59,6 +61,11 @@ test("the plan comparison is generated from the limits the server enforces", () 
   assert.equal(rows["Tests per month"].pro, "Unlimited");
   assert.equal(rows["Saved strategies"].free, String(PLAN_LIMITS.free.savedStrategies));
   assert.equal(rows["Saved strategies"].pro, String(PLAN_LIMITS.pro.savedStrategies));
+  assert.equal(rows["Strategies running at once"].pro, String(PLAN_LIMITS.pro.activeDeployments));
+  assert.equal(rows["Strategies described in words, per day"], undefined, "hidden until the feature is on");
+  const withWords = Object.fromEntries(comparisonRows(undefined, { nlStrategyEnabled: true }).map((row) => [row.label, row]));
+  assert.equal(withWords["Strategies described in words, per day"].free, "Not included");
+  assert.equal(withWords["Strategies described in words, per day"].pro, String(PLAN_LIMITS.pro.translationsPerDay));
 
   // A change to the limits changes the table.
   const changed = comparisonRows({ ...PLAN_LIMITS, free: { ...PLAN_LIMITS.free, testsPerMonth: 7 } });
@@ -67,7 +74,7 @@ test("the plan comparison is generated from the limits the server enforces", () 
 
 test("the billing page shows the plan comparison and a disclaimer from its first render", () => {
   const html = renderToStaticMarkup(createElement(BillingPage));
-  for (const text of ["Plan &amp; billing", "What each plan includes", "Currency pairs", "Unlimited", "not predictions or financial advice", "Loading…"]) {
+  for (const text of ["Plan &amp; billing", "What each plan includes", "Markets", "Unlimited", "not predictions or financial advice", "Loading…"]) {
     assert.ok(html.includes(text), text);
   }
   // Nothing about paying is offered until the account's plan is known.

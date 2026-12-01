@@ -1,5 +1,6 @@
 import { recordLoginAttempt } from "@trademind/api/lib/auth";
-import { LEGAL_UPDATED } from "@trademind/shared/brand";
+import { LEGAL_UPDATED, PRIVACY_VERSION, TERMS_VERSION } from "@trademind/shared/brand";
+import { recordConsent } from "@trademind/api/lib/consent/store";
 import { hashPassword } from "@trademind/api/lib/auth-password.mjs";
 import {
   checkPassword,
@@ -11,6 +12,9 @@ import {
   resetPassword,
   verifyEmail,
 } from "@trademind/api/lib/account-store";
+import { isDisposableEmail } from "@trademind/api/lib/disposable-email";
+import { checkSignup, isFingerprint, recordSignup, type DeviceSignals } from "@trademind/api/lib/signup-guard";
+import { verifyHuman } from "./bot-check";
 import {
   buildLink,
   passwordResetEmail,
@@ -45,7 +49,17 @@ export type AccountDeps = {
   sendEmail: (message: EmailMessage) => Promise<unknown>;
   buildLink: (path: string, token: string) => string;
   logError: (message: string, error: unknown) => void;
+  /** Stores the terms acceptance and email choices made at signup. */
+  recordConsent?: typeof recordConsent;
+  /** The bot check (Cloudflare Turnstile); passes everything when it is not set up. */
+  verifyHuman?: (token: unknown, ip: string) => Promise<boolean>;
+  /** One account per device, the daily limit per network, and trial eligibility. */
+  checkSignup?: typeof checkSignup;
+  recordSignup?: typeof recordSignup;
 };
+
+/** The device a request came from: its long-lived device cookie. */
+export type RequestDevice = { deviceId: string };
 
 export const realAccountDeps: AccountDeps = {
   signupEnabled: () => process.env.PUBLIC_SIGNUP_ENABLED === "true",
@@ -59,7 +73,15 @@ export const realAccountDeps: AccountDeps = {
   sendEmail,
   buildLink,
   logError: (message, error) => console.error(message, error),
+  recordConsent,
+  verifyHuman,
+  checkSignup,
+  recordSignup,
 };
+
+/** The optional email boxes on the signup form; all start unticked. */
+export const SIGNUP_EMAIL_CHOICES = ["tradeAlerts", "productUpdates", "marketing"] as const;
+const CHOICE_KIND = { tradeAlerts: "trade_alerts", productUpdates: "product_updates", marketing: "marketing" } as const;
 
 const GENERIC_SIGNUP =
   "If that address can be registered, a confirmation email is on its way. Check your inbox and spam folder.";
@@ -68,6 +90,8 @@ const GENERIC_RESEND =
 const GENERIC_FORGOT =
   "If that address has an account, a password reset email is on its way.";
 const BAD_LINK = "This link is invalid or has expired. Request a new one.";
+
+const NOT_HUMAN: FlowResult = { status: 400, body: { error: "Complete the check that you are human, then try again.", code: "BOT_CHECK" } };
 
 const tooMany = (): FlowResult => ({
   status: 429,
@@ -86,7 +110,7 @@ async function sendQuietly(deps: AccountDeps, message: EmailMessage) {
   }
 }
 
-export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps): Promise<FlowResult> {
+export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps, device?: RequestDevice): Promise<FlowResult> {
   if (!deps.signupEnabled()) {
     return { status: 403, body: { error: "Sign-ups are not open yet." } };
   }
@@ -99,6 +123,25 @@ export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = 
     return { status: 400, body: { error: "Accept the Terms of Service and Privacy Policy to create an account." } };
   }
   if ((await deps.recordAttempt(rateLimitKey("signup", ip))) > 5) return tooMany();
+  if (deps.verifyHuman && !(await deps.verifyHuman(input.botToken, ip))) return NOT_HUMAN;
+  if (isDisposableEmail(email)) {
+    return { status: 400, body: { error: "Use a permanent email address. Temporary inbox services are not accepted." } };
+  }
+
+  // One account per device, a few per network a day. Checked before the email
+  // address, so the answer never says whether an address is registered.
+  let signals: DeviceSignals | null = null;
+  let trialEligible = false;
+  if (deps.checkSignup && device) {
+    signals = { deviceId: device.deviceId, fingerprint: isFingerprint(input.device) ? input.device : null, ip };
+    const check = await deps.checkSignup(signals);
+    if (!check.allowed) {
+      return check.reason === "device"
+        ? { status: 403, body: { error: "This device already has a CorraTrade account. Sign in to it, or delete it in Settings before opening a new one.", code: "DEVICE_HAS_ACCOUNT" } }
+        : { status: 429, body: { error: "Too many accounts have been opened from this internet connection today. Try again tomorrow.", code: "NETWORK_LIMIT" } };
+    }
+    trialEligible = check.trialEligible;
+  }
 
   // Hash first so the work done is the same whether or not the email is taken.
   const passwordHash = await deps.hashPassword(input.password as string);
@@ -107,6 +150,16 @@ export async function signupFlow(body: unknown, ip: string, deps: AccountDeps = 
     privacyVersion: LEGAL_UPDATED,
   });
   if (created) {
+    if (signals && deps.recordSignup) await deps.recordSignup(created.id, signals, trialEligible);
+    if (deps.recordConsent) {
+      const evidence = { source: "signup", ip };
+      await deps.recordConsent(created.id, "terms", { version: TERMS_VERSION, granted: true }, evidence);
+      await deps.recordConsent(created.id, "privacy", { version: PRIVACY_VERSION, granted: true }, evidence);
+      const emails = asObject(input.emails);
+      for (const choice of SIGNUP_EMAIL_CHOICES) {
+        await deps.recordConsent(created.id, CHOICE_KIND[choice], { version: 1, granted: emails[choice] === true }, evidence);
+      }
+    }
     const token = await deps.issueToken(created.id, "verify_email");
     await sendQuietly(deps, verificationEmail(email, deps.buildLink("/verify-email", token)));
   }
@@ -161,7 +214,8 @@ export function resendVerificationFlow(body: unknown, ip: string, deps: AccountD
   );
 }
 
-export function forgotPasswordFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps) {
+export async function forgotPasswordFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps) {
+  if (deps.verifyHuman && !(await deps.verifyHuman(asObject(body).botToken, ip))) return NOT_HUMAN;
   return mailLinkFlow(
     "forgot",
     body,

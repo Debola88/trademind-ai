@@ -1,4 +1,5 @@
 import { loadProjectEnv } from "./refresh-market-data.mjs";
+import { INSTRUMENT_SYMBOLS, ORIGINAL_FX_PAIRS } from "../../../packages/shared/src/instruments/registry.mjs";
 
 await loadProjectEnv();
 
@@ -7,14 +8,15 @@ const apiBaseUrl = (process.env.MARKET_DATA_API_URL ?? "http://localhost:3000")
 const secret = process.env.MARKET_DATA_INGEST_SECRET;
 const count = Number(process.argv[2] ?? "5000");
 const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
-const allSymbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
-// MARKET_DATA_BACKFILL_SYMBOLS="EUR/USD,GBP/USD" limits a run to some pairs, so a
-// large backfill can be split across clock hours to respect the Tiingo hourly limit.
+// MARKET_DATA_BACKFILL_SYMBOLS="XAU/USD,US500" chooses the markets (any registry
+// symbol); without it the original four FX pairs are backfilled. Splitting a
+// large backfill across clock hours keeps within the Tiingo hourly limit.
 const symbols = process.env.MARKET_DATA_BACKFILL_SYMBOLS?.trim()
   ? process.env.MARKET_DATA_BACKFILL_SYMBOLS.split(",").map((value) => value.trim()).filter(Boolean)
-  : allSymbols;
-if (symbols.some((symbol) => !allSymbols.includes(symbol))) {
-  throw new Error(`MARKET_DATA_BACKFILL_SYMBOLS must only contain: ${allSymbols.join(", ")}`);
+  : [...ORIGINAL_FX_PAIRS];
+const unknownSymbols = symbols.filter((symbol) => !INSTRUMENT_SYMBOLS.includes(symbol));
+if (unknownSymbols.length > 0) {
+  throw new Error(`MARKET_DATA_BACKFILL_SYMBOLS has unknown markets: ${unknownSymbols.join(", ")}. Known: ${INSTRUMENT_SYMBOLS.join(", ")}`);
 }
 const allTimeframes = ["15min", "1h", "4h", "1day"];
 // Never request more candles than the app keeps (marketCandleRetentionLimits

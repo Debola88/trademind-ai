@@ -4,7 +4,7 @@ import { ContactLine, LegalLayout, Section } from "./legal-layout";
 export function Terms() {
   return (
     <LegalLayout title="Terms of Service">
-      <p className="mt-6 text-sm leading-7 text-slate-300">
+      <p className="mt-6 text-sm leading-7 text-zinc-300">
         These terms are the agreement between you and the operator of {BRAND_NAME} (&quot;we&quot;, &quot;us&quot;). By
         creating an account or using the service, you agree to them. If you do not agree, do not use the service.
       </p>

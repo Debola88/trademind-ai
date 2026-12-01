@@ -6,7 +6,7 @@ import { passwordResetEmail, verificationEmail } from "../apps/api/src/lib/email
 import { GET as billingGet } from "../apps/web/src/app/api/billing/route.ts";
 import { POST as stripeWebhook } from "../apps/web/src/app/api/billing/webhooks/stripe/route.ts";
 import { POST as paystackWebhook } from "../apps/web/src/app/api/billing/webhooks/paystack/route.ts";
-import BillingRoute from "../apps/web/src/app/billing/page.tsx";
+import BillingRoute from "../apps/web/src/app/(app)/billing/page.tsx";
 import { checkoutFlow, portalFlow, cancelFlow, realBillingDeps } from "../apps/web/src/lib/server/billing-flows.ts";
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from "../packages/shared/src/brand.mjs";
 
@@ -65,11 +65,11 @@ test("with the switch off, no provider is offered even if every key is set", () 
 test("with the switch off, the sign-in query never reads the billing table", () => {
   const off = sessionUserSql(false);
   assert.doesNotMatch(off, /billing_subscriptions/);
-  assert.match(off, /users\.plan AS plan/);
+  assert.match(off, /users\.plan = 'pro' OR users\.trial_ends_at > now\(\) THEN 'pro' ELSE users\.plan END AS plan/);
 
   const on = sessionUserSql(true);
   assert.match(on, /billing_subscriptions/);
-  assert.match(on, /CASE WHEN users\.plan = 'pro' OR EXISTS/);
+  assert.match(on, /CASE WHEN users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR EXISTS/);
 
   // Whatever the switch says, a session still needs an active, confirmed account.
   for (const sql of [off, on]) {

@@ -1,0 +1,5 @@
+Your {{broker}} connection needs attention
+
+We could not reach your {{broker}} account, so strategies using it are paused.
+
+Reconnect: {{fixUrl}}

@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
-import {
-  getCandlesForTester,
-  marketSymbols,
-  type MarketSymbol,
-  type MarketTimeframe,
-} from "@trademind/api/lib/market-data-store";
-import { authorizeRunDownload, getRunForDownload } from "@trademind/api/lib/tester-store";
+import { getCandlesForTester, type MarketTimeframe } from "@trademind/api/lib/market-data-store";
+import { authorizeRunDownload, getRunForDownload, isConversionDownload } from "@trademind/api/lib/tester-store";
 import { encodeCandles } from "@trademind/shared/tester/candle-codec";
 import { authorizeCandleRequest } from "@trademind/shared/tester/entitlements";
 import { requireUser } from "../../../../lib/server/http";
 import { isUuid } from "../../../../lib/server/tester-http";
+import { availableInstrument, UNSUPPORTED_MARKET } from "../../../../lib/server/markets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +20,7 @@ const storedTimeframe: Record<string, MarketTimeframe> = {
 
 /**
  * Candles for the strategy tester, in a compact columnar format. The user's
- * plan decides which pairs and timeframes they may download and how far back,
+ * plan decides which markets and timeframes they may download and how far back,
  * and a registered, active test run (the `run` parameter) must exist.
  */
 export async function GET(request: NextRequest) {
@@ -34,8 +30,8 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const symbol = searchParams.get("symbol") ?? "";
   const timeframe = searchParams.get("timeframe") ?? "";
-  if (!marketSymbols.includes(symbol as MarketSymbol)) {
-    return NextResponse.json({ error: "Unsupported currency pair." }, { status: 400 });
+  if (!availableInstrument(symbol)) {
+    return NextResponse.json({ error: UNSUPPORTED_MARKET }, { status: 400 });
   }
   if (!Object.hasOwn(storedTimeframe, timeframe)) {
     return NextResponse.json(
@@ -52,15 +48,6 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { limits } = getEntitlements(auth.user);
-  const decision = authorizeCandleRequest(limits, {
-    symbol,
-    timeframe: timeframe as "M15" | "H1" | "H4" | "D1",
-  });
-  if (!decision.ok) {
-    return NextResponse.json({ error: decision.message }, { status: decision.status });
-  }
-
   try {
     // Downloads are tied to a registered test so the monthly limit cannot be
     // skipped by calling this endpoint directly.
@@ -69,8 +56,18 @@ export async function GET(request: NextRequest) {
     if (!allowed.ok) {
       return NextResponse.json({ error: allowed.message }, { status: allowed.status });
     }
+    const { limits } = getEntitlements(auth.user);
+    const decision = authorizeCandleRequest(limits, {
+      symbol,
+      timeframe: timeframe as "M15" | "H1" | "H4" | "D1",
+      // Exchange-rate closes for a tested market (EUR/USD for GER40).
+      purpose: run && isConversionDownload(run, { symbol, timeframe }) ? "conversion" : "market",
+    });
+    if (!decision.ok) {
+      return NextResponse.json({ error: decision.message }, { status: decision.status });
+    }
     const candles = await getCandlesForTester({
-      symbol: symbol as MarketSymbol,
+      symbol,
       timeframe: storedTimeframe[timeframe],
       sinceMs: decision.sinceMs,
     });

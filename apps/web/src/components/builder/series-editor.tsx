@@ -90,7 +90,7 @@ function SeriesRow({
   const values = series as Record<string, string | number | undefined>;
 
   return (
-    <li className="rounded-md border border-slate-800 p-3">
+    <li className="rounded-md border border-zinc-800 p-3">
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Name">
           <RenameInput name={name} definition={definition} onRename={(to) => onChange(renameSeries(definition, name, to))} />
@@ -188,7 +188,7 @@ export function SeriesEditor({
         <SmallButton onClick={() => onChange(addSeries(definition, newType))} disabled={names.length >= 30}>
           Add indicator
         </SmallButton>
-        {names.length >= 30 && <span className="text-xs text-slate-500">At most 30 indicators.</span>}
+        {names.length >= 30 && <span className="text-xs text-zinc-500">At most 30 indicators.</span>}
       </div>
     </section>
   );

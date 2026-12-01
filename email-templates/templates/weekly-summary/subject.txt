@@ -1,0 +1,1 @@
+Your week: {{totals.trades}} trades, {{totals.pnl}}

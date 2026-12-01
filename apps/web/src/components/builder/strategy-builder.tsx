@@ -35,7 +35,13 @@ function StopEditor({ definition, onChange }: { definition: StrategyDefinition; 
   const set = (next: Stop) => onChange({ ...definition, stop: next });
   const swingSeries = (kind: string) =>
     Object.entries(definition.series)
-      .filter(([, item]) => item.type === "swing" && item.kind === kind)
+      .filter(([, item]) =>
+        item.type === "swing"
+          ? item.kind === kind
+          : kind === "low"
+            ? item.type === "lowest" && (item.source ?? "low") === "low"
+            : item.type === "highest" && (item.source ?? "high") === "high",
+      )
       .map(([name]) => ({ value: name, label: name }));
   const lows = swingSeries("low");
   const highs = swingSeries("high");
@@ -49,14 +55,16 @@ function StopEditor({ definition, onChange }: { definition: StrategyDefinition; 
           options={[
             { value: "signalCandle", label: "Beyond the entry candle" },
             { value: "atr", label: "A multiple of ATR" },
-            { value: "swing", label: "Beyond a swing high/low" },
-            { value: "pips", label: "A fixed number of pips" },
+            { value: "swing", label: "Beyond a swing or recent high/low" },
+            { value: "pips", label: "A fixed number of pips (FX)" },
+            { value: "points", label: "A fixed number of points (CFDs)" },
           ]}
           onChange={(type) => {
             const keep = maxStop === undefined ? {} : { maxStopAtr: maxStop };
             if (type === "atr") set({ type, multiple: 1.5, ...keep });
             else if (type === "swing") set({ type, longSeries: lows[0]?.value, shortSeries: highs[0]?.value, bufferAtr: 0.25, ...keep });
             else if (type === "pips") set({ type, pips: 20, ...keep });
+            else if (type === "points") set({ type, points: 50, ...keep });
             else set({ type: "signalCandle", bufferAtr: 0.1, ...keep });
           }}
           className="w-52"
@@ -93,6 +101,11 @@ function StopEditor({ definition, onChange }: { definition: StrategyDefinition; 
       {stop.type === "pips" && (
         <Field label="Pips">
           <NumberInput ariaLabel="Stop in pips" value={stop.pips as number} min={1} max={1000} onChange={(n) => set({ ...stop, pips: n ?? 20 } as Stop)} />
+        </Field>
+      )}
+      {stop.type === "points" && (
+        <Field label="Points" hint="One point is the market's price step, e.g. 1.0 on US500">
+          <NumberInput ariaLabel="Stop in points" value={stop.points as number} min={0.1} max={100000} onChange={(n) => set({ ...stop, points: n ?? 50 } as Stop)} />
         </Field>
       )}
       <Field label="Skip if wider than (ATR)" hint="Optional safety limit">
@@ -158,21 +171,23 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
     if (!cleaned.sessions?.length) delete cleaned.sessions;
     if (!cleaned.days?.length) delete cleaned.days;
     if (cleaned.minRewardRisk === undefined) delete cleaned.minRewardRisk;
+    if (!cleaned.avoidWeekendHold) delete cleaned.avoidWeekendHold;
+    if (cleaned.avoidOpenGapMinutes === undefined) delete cleaned.avoidOpenGapMinutes;
     onChange({ ...definition, filters: cleaned });
   };
   const sessions = filters.sessions ?? [];
   return (
     <div className="space-y-3">
       <div className="space-y-2">
-        <div className="flex items-center gap-2 text-xs text-slate-300">
+        <div className="flex items-center gap-2 text-xs text-zinc-300">
           <strong>Trading hours (UTC)</strong>
           <SmallButton disabled={sessions.length >= 4} onClick={() => set({ ...filters, sessions: [...sessions, { startHour: 7, endHour: 12 }] })}>
             Add window
           </SmallButton>
-          {sessions.length === 0 && <span className="text-slate-500">Any hour.</span>}
+          {sessions.length === 0 && <span className="text-zinc-500">Any hour.</span>}
         </div>
         {sessions.map((session, index) => (
-          <div key={index} className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          <div key={index} className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
             from
             <NumberInput ariaLabel="Start hour" value={session.startHour} min={0} max={23} integer className="w-16" onChange={(n) => set({ ...filters, sessions: sessions.map((item, i) => (i === index ? { ...item, startHour: n ?? 0 } : item)) })} />
             to
@@ -183,8 +198,8 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
           </div>
         ))}
       </div>
-      <fieldset className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-        <legend className="mb-1 text-slate-400">Days (none ticked means every day)</legend>
+      <fieldset className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
+        <legend className="mb-1 text-zinc-400">Days (none ticked means every day)</legend>
         {DAYS.map((day, index) => (
           <label key={day} className="flex items-center gap-1">
             <input
@@ -201,6 +216,21 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
       </fieldset>
       <Field label="Skip trades offering less than (R)" hint="Checked at the real entry price">
         <NumberInput ariaLabel="Minimum reward to risk" value={filters.minRewardRisk} min={0.1} max={20} optional placeholder="no minimum" onChange={(n) => set({ ...filters, minRewardRisk: n })} />
+      </Field>
+      <label className="flex items-start gap-2 text-xs text-zinc-300">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={filters.avoidWeekendHold === true}
+          onChange={(event) => set({ ...filters, avoidWeekendHold: event.target.checked })}
+        />
+        <span>
+          Flat for the weekend
+          <span className="block text-zinc-500">Close trades on the last candle before the market&apos;s weekend close, and open none into it.</span>
+        </span>
+      </label>
+      <Field label="Wait after the market opens (minutes)" hint="Skips the often gappy first candles of a session">
+        <NumberInput ariaLabel="Minutes to wait after the open" value={filters.avoidOpenGapMinutes} min={15} max={240} integer optional placeholder="no wait" onChange={(n) => set({ ...filters, avoidOpenGapMinutes: n })} />
       </Field>
     </div>
   );
@@ -254,7 +284,7 @@ export function StrategyBuilder({
         <PanelTitle title="Entry rules" subtitle={`Checked each time a ${TIMEFRAME_LABELS[definition.entryTimeframe]} candle closes. The trade starts at the next candle's open.`} />
         <div className="space-y-4">
           <div>
-            <h3 className="mb-2 text-xs font-semibold text-slate-200">Buy when</h3>
+            <h3 className="mb-2 text-xs font-semibold text-zinc-200">Buy when</h3>
             <RuleSide
               label="buy"
               value={definition.entry.long}
@@ -263,7 +293,7 @@ export function StrategyBuilder({
             />
           </div>
           <div>
-            <h3 className="mb-2 text-xs font-semibold text-slate-200">Sell when</h3>
+            <h3 className="mb-2 text-xs font-semibold text-zinc-200">Sell when</h3>
             <RuleSide
               label="sell"
               value={definition.entry.short}
@@ -356,7 +386,7 @@ export function StrategyBuilder({
 
       <section className="panel">
         <PanelTitle title="In plain English" subtitle="What this strategy will do. Check it matches what you meant." />
-        <ul className="list-disc space-y-1 pl-5 text-xs text-slate-300">
+        <ul className="list-disc space-y-1 pl-5 text-xs text-zinc-300">
           {summary.map((line) => (
             <li key={line}>{line}</li>
           ))}

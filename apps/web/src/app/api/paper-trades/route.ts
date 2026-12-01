@@ -5,9 +5,9 @@ import {
   listPaperTrades,
   updatePaperTradeJournal,
 } from "@trademind/api/lib/paper-trade-store";
-import { marketSymbols } from "@trademind/api/lib/market-data-store";
 import { calculatePaperTradeRiskUsd } from "@trademind/shared/paper-trade-math";
 import { requireUser, readJson } from "../../../lib/server/http";
+import { availableInstrument } from "../../../lib/server/markets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +44,8 @@ function serializeTrade(
     entry: Number(trade.entry_price).toString(),
     current: Number(trade.current_price).toString(),
     stop: Number(trade.stop_price).toString(),
-    target: Number(trade.target_price).toString(),
+    // Strategy trades may have no fixed target; "" keeps the field a string for older clients.
+    target: trade.target_price === null ? "" : Number(trade.target_price).toString(),
     pnl: Number(trade.pnl_usd),
     status: trade.status,
     openedAt: trade.opened_at.toISOString(),
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
         error:
           error instanceof Error && error.message.startsWith("PAPER_")
             ? error.message
-            : "Paper-trade storage is unavailable. Check DATABASE_URL and apply packages/database/migrations/002_paper_trades.sql.",
+            : "Paper trades are temporarily unavailable. Try again in a moment.",
       },
       { status: 503 },
     );
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
   const { symbol, side, sizeLots, entry, stop, target } = trade;
   if (
     typeof symbol !== "string" ||
-    !marketSymbols.includes(symbol as (typeof marketSymbols)[number]) ||
+    !availableInstrument(symbol) ||
     (side !== "Long" && side !== "Short") ||
     ![sizeLots, entry, stop, target].every(
       (value) =>

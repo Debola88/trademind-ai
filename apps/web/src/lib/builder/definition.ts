@@ -352,7 +352,8 @@ export function describeStrategy(definition: StrategyDefinition): string[] {
     lines.push(`Stop: just beyond the entry candle's low (buys) or high (sells)${stop.bufferAtr ? `, plus ${stop.bufferAtr} ATR` : ""}.${cap}`);
   } else if (stop.type === "swing") {
     lines.push(`Stop: beyond ${stop.longSeries ?? "the swing low"} for buys and ${stop.shortSeries ?? "the swing high"} for sells${stop.bufferAtr ? `, plus ${stop.bufferAtr} ATR` : ""}.${cap}`);
-  } else lines.push(`Stop: ${stop.pips} pips from the entry candle's close.${cap}`);
+  } else if (stop.type === "points") lines.push(`Stop: ${stop.points} points from the entry candle's close.${cap}`);
+  else lines.push(`Stop: ${stop.pips} pips from the entry candle's close.${cap}`);
 
   const target = definition.target as Record<string, number | string | undefined>;
   if (target.type === "rr") lines.push(`Target: ${target.r} times the risk.`);
@@ -373,8 +374,28 @@ export function describeStrategy(definition: StrategyDefinition): string[] {
   }
   if (filters.days?.length) lines.push(`Only trade on ${filters.days.map((day) => DAY_NAMES[day]).join(", ")}.`);
   if (filters.minRewardRisk) lines.push(`Skip trades that offer less than ${filters.minRewardRisk}R at the real entry price.`);
+  if (filters.avoidWeekendHold) lines.push("Close every trade before the market's weekend close and open none into it.");
+  if (filters.avoidOpenGapMinutes) lines.push(`Do not enter in the first ${filters.avoidOpenGapMinutes} minutes after the market opens.`);
 
   const risk = definition.risk ?? {};
   lines.push(`Risk ${risk.riskPercent ?? 1}% of the account on each trade${risk.maxDailyLosses ? `, and stop trading for the day after ${risk.maxDailyLosses} losses` : ""}.`);
   return lines;
 }
+
+/** One line per indicator, in trader language, for help text next to rules. */
+export const SERIES_TYPE_HELP: Record<SeriesType, string> = {
+  price: "The candle's open, high, low or close.",
+  ema: "Average price that reacts faster to recent candles. Common: 20 (short), 50 (medium), 200 (long-term trend).",
+  sma: "Plain average of the last N closes.",
+  rsi: "Momentum from 0 to 100. Below 30 is often called oversold, above 70 overbought.",
+  atr: "Average candle range: how much the market typically moves. Used to size stops to volatility.",
+  macd: "Difference between two EMAs; crossing its signal line marks a momentum turn.",
+  stochastic: "Where the close sits in the recent high-low range (0-100). %K is fast, %D its average.",
+  bollinger: "A moving average with bands two standard deviations above and below.",
+  donchian: "The highest high and lowest low of the last N candles; breakouts above or below are classic entries.",
+  highest: "The highest value over the last N candles.",
+  lowest: "The lowest value over the last N candles.",
+  swing: "A confirmed turning point: a high (or low) with lower highs (higher lows) on both sides.",
+  structureTrend: "+1 while making higher highs and higher lows, −1 for lower highs and lower lows.",
+  pattern: "1 when the candle pattern (engulfing, doji, pin bar) appears, otherwise 0.",
+};

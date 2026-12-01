@@ -1,0 +1,8 @@
+{{instrument}} closed by {{exitReason}}
+
+Result: {{pnl}}
+In R: {{rMultiple}}
+Strategy: {{strategyName}}
+Account: {{account}}
+
+View the trade: {{tradeUrl}}

@@ -68,6 +68,8 @@ export function runWalkForward({
   tune = null,
   minTrainTrades = 10,
   startingBalance = 10_000,
+  chargeFinancing = false,
+  conversionRatesAt,
 }) {
   if (!(testDays > 0) || (tune && !(trainDays > 0))) {
     throw new Error("Walk-forward windows must be positive.");
@@ -112,6 +114,8 @@ export function runWalkForward({
       commissionPerLotPerSideUsd: costs.commissionPerLotPerSideUsd,
       startMs,
       endMs,
+      chargeFinancing,
+      conversionRatesAt,
     });
   const toTrades = (backtest, setting) =>
     backtest.trades.map((trade) => ({

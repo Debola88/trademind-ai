@@ -1,0 +1,28 @@
+{
+  "category": "community_digest",
+  "description": "Someone mentioned you in the community.",
+  "preheader": "You were mentioned in the community.",
+  "layout": true,
+  "variables": {
+    "fromUsername": {
+      "required": true,
+      "sample": "fx_tunde",
+      "description": "Who."
+    },
+    "channel": {
+      "required": true,
+      "sample": "gold-and-commodities",
+      "description": "Channel."
+    },
+    "excerpt": {
+      "required": true,
+      "sample": "@ada what stop do you use on gold?",
+      "description": "The message."
+    },
+    "url": {
+      "required": true,
+      "sample": "https://corratrade.example/community",
+      "description": "Link."
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@trademind/email-templates",
+  "version": "0.1.0",
+  "description": "The wording and design of every email CorraTrade sends. Kept apart from the code so it can be edited on its own.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.mts",
+      "import": "./index.mjs"
+    },
+    "./render": {
+      "types": "./render.d.mts",
+      "import": "./render.mjs"
+    }
+  },
+  "scripts": {
+    "check": "node scripts/templates.mjs check",
+    "build": "node scripts/templates.mjs build"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

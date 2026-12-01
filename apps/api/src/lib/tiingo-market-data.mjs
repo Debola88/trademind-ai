@@ -10,11 +10,20 @@ export const tiingoResampleFrequency = {
  * @typedef {"15min" | "1h" | "4h" | "1day"} TiingoTimeframe
  */
 
-const barsPerWeek = {
-  "15min": 5 * 24 * 4,
-  "1h": 5 * 24,
-  "4h": 5 * 6,
-  "1day": 5,
+/**
+ * Tiingo serves three markets through different endpoints:
+ *   fx      /tiingo/fx/<ticker>/prices            FX pairs, around the clock on weekdays
+ *   crypto  /tiingo/crypto/prices?tickers=<t>     24/7, rows nested under priceData
+ *   iex     /iex/<ticker>/prices (intraday)       US stocks, regular hours only
+ *           /tiingo/daily/<ticker>/prices (daily) split-adjusted end-of-day prices
+ * @typedef {"fx" | "crypto" | "iex"} TiingoMarket
+ */
+
+/** Typical bars in one week, used to size the requested date range. */
+const BARS_PER_WEEK = {
+  fx: { "15min": 5 * 24 * 4, "1h": 5 * 24, "4h": 5 * 6, "1day": 5 },
+  crypto: { "15min": 7 * 24 * 4, "1h": 7 * 24, "4h": 7 * 6, "1day": 7 },
+  iex: { "15min": 5 * 26, "1h": 5 * 7, "4h": 5 * 2, "1day": 5 },
 };
 
 const timeframeDurationMs = {
@@ -34,14 +43,46 @@ const RANGE_COMPLETE_TOLERANCE_MS = 4 * 24 * 60 * 60 * 1000;
  * Requests one page of candles. Error messages include Tiingo's explanation
  * but never the API key.
  */
-async function requestTiingoPage({ apiKey, symbol, timeframe, resampleFreq, startDate, endDate }) {
-  const url = new URL(
-    `https://api.tiingo.com/tiingo/fx/${toTiingoTicker(symbol)}/prices`,
-  );
-  url.searchParams.set("startDate", startDate.toISOString());
-  url.searchParams.set("endDate", endDate.toISOString());
-  url.searchParams.set("resampleFreq", resampleFreq);
+function tiingoPricesUrl({ market, symbol, timeframe, resampleFreq, startDate, endDate }) {
+  // FX tickers keep the upper case the FX endpoint has always been sent.
+  const ticker = market === "fx" ? toTiingoTicker(symbol) : toTiingoTicker(symbol).toLowerCase();
+  let url;
+  if (market === "crypto") {
+    url = new URL("https://api.tiingo.com/tiingo/crypto/prices");
+    url.searchParams.set("tickers", ticker);
+  } else if (market === "iex" && timeframe === "1day") {
+    url = new URL(`https://api.tiingo.com/tiingo/daily/${ticker}/prices`);
+  } else if (market === "iex") {
+    url = new URL(`https://api.tiingo.com/iex/${ticker}/prices`);
+    url.searchParams.set("columns", "open,high,low,close");
+  } else {
+    url = new URL(`https://api.tiingo.com/tiingo/fx/${ticker}/prices`);
+  }
+  // The end-of-day stock endpoint takes calendar dates only.
+  const asDate = market === "iex" && timeframe === "1day";
+  url.searchParams.set("startDate", asDate ? startDate.toISOString().slice(0, 10) : startDate.toISOString());
+  url.searchParams.set("endDate", asDate ? endDate.toISOString().slice(0, 10) : endDate.toISOString());
+  if (!(market === "iex" && timeframe === "1day")) url.searchParams.set("resampleFreq", resampleFreq);
   url.searchParams.set("format", "json");
+  return url;
+}
+
+/** Rows of OHLC candles from any of the three response shapes. */
+function tiingoRows(market, timeframe, payload) {
+  if (market === "crypto") {
+    const first = Array.isArray(payload) ? payload[0] : null;
+    return Array.isArray(first?.priceData) ? first.priceData : Array.isArray(payload) && payload.length === 0 ? [] : null;
+  }
+  if (!Array.isArray(payload)) return null;
+  if (market === "iex" && timeframe === "1day") {
+    // Split- and dividend-adjusted prices, so history lines up across splits.
+    return payload.map((row) => ({ date: row.date, open: row.adjOpen, high: row.adjHigh, low: row.adjLow, close: row.adjClose }));
+  }
+  return payload;
+}
+
+async function requestTiingoPage({ apiKey, symbol, timeframe, resampleFreq, startDate, endDate, market = "fx" }) {
+  const url = tiingoPricesUrl({ market, symbol, timeframe, resampleFreq, startDate, endDate });
 
   const response = await fetch(url, {
     headers: { authorization: `Token ${apiKey}` },
@@ -56,15 +97,15 @@ async function requestTiingoPage({ apiKey, symbol, timeframe, resampleFreq, star
       detail = "";
     }
     throw new Error(
-      `Tiingo could not fetch ${symbol} ${timeframe} candles (HTTP ${response.status}${detail ? `: ${detail}` : ""}). Verify FX API access, symbol support, and account limits.`,
+      `Tiingo could not fetch ${symbol} ${timeframe} candles (HTTP ${response.status}${detail ? `: ${detail}` : ""}). Verify ${market.toUpperCase()} API access, symbol support, and account limits.`,
     );
   }
 
-  const payload = await response.json();
-  if (!Array.isArray(payload)) {
-    throw new Error("Tiingo returned an unexpected FX candle response.");
+  const rows = tiingoRows(market, timeframe, await response.json());
+  if (!rows) {
+    throw new Error(`Tiingo returned an unexpected ${market} candle response.`);
   }
-  return payload;
+  return rows;
 }
 
 /**
@@ -73,6 +114,8 @@ async function requestTiingoPage({ apiKey, symbol, timeframe, resampleFreq, star
 export function toTiingoTicker(symbol) {
   return symbol.replace("/", "").toUpperCase();
 }
+
+export { tiingoPricesUrl, tiingoRows };
 
 /**
  * @param {unknown} value
@@ -179,6 +222,7 @@ export async function fetchTiingoFxQuote({ apiKey, symbol }) {
  *   timeframe: TiingoTimeframe,
  *   count: number,
  *   now?: Date | string,
+ *   market?: TiingoMarket,
  * }} options
  * @returns {Promise<{ candles: TiingoCandle[], skippedInvalidCandleTimes: string[] }>}
  */
@@ -188,9 +232,12 @@ export async function fetchTiingoCandles({
   timeframe,
   count,
   now = new Date(),
+  market = "fx",
 }) {
   const resampleFreq = tiingoResampleFrequency[timeframe];
-  if (!resampleFreq || !barsPerWeek[timeframe]) {
+  const weekly = BARS_PER_WEEK[market];
+  if (!weekly) throw new Error(`Unknown Tiingo market "${market}".`);
+  if (!resampleFreq || !weekly[timeframe]) {
     throw new Error(`Tiingo does not support the ${timeframe} timeframe.`);
   }
   if (!Number.isInteger(count) || count < 1) {
@@ -203,7 +250,7 @@ export async function fetchTiingoCandles({
   }
   // Pad the window by 10% plus two weeks: holidays and thin overnight hours
   // mean fewer bars than a full trading week. Extra bars are trimmed below.
-  const calendarDays = Math.ceil((count / barsPerWeek[timeframe]) * 7 * 1.1) + 14;
+  const calendarDays = Math.ceil((count / weekly[timeframe]) * 7 * 1.1) + 14;
   const startDate = new Date(endDate.getTime() - calendarDays * 86_400_000);
   const durationMs = timeframeDurationMs[timeframe];
   const skippedTimes = new Set();
@@ -221,6 +268,7 @@ export async function fetchTiingoCandles({
       resampleFreq,
       startDate: pageStart,
       endDate,
+      market,
     });
     let latestMs = Number.NEGATIVE_INFINITY;
     for (const row of payload) {
@@ -253,4 +301,41 @@ export async function fetchTiingoCandles({
     candles,
     skippedInvalidCandleTimes: [...skippedTimes].sort(),
   };
+}
+
+/**
+ * Current bid and ask for a crypto pair or a US stock. Outside stock market
+ * hours IEX may report no bid or ask; the last trade price is then used for
+ * both and the quote is marked `estimated`.
+ *
+ * @param {{ apiKey: string, symbol: string, market: "crypto" | "iex", fetchImpl?: typeof fetch }} options
+ */
+export async function fetchTiingoTopOfBook({ apiKey, symbol, market, fetchImpl = fetch }) {
+  if (!apiKey) throw new Error("TIINGO_API_KEY is not configured on the server.");
+  const ticker = toTiingoTicker(symbol).toLowerCase();
+  const url = market === "crypto"
+    ? new URL(`https://api.tiingo.com/tiingo/crypto/top?tickers=${ticker}`)
+    : new URL(`https://api.tiingo.com/iex/?tickers=${ticker}`);
+  const response = await fetchImpl(url, {
+    headers: { authorization: `Token ${apiKey}` },
+    signal: AbortSignal.timeout(10_000),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Tiingo could not fetch the current ${symbol} quote (HTTP ${response.status}).`);
+  }
+  const payload = await response.json();
+  const row = market === "crypto" ? payload?.[0]?.topOfBookData?.[0] : payload?.[0];
+  const bid = Number(row?.bidPrice);
+  const ask = Number(row?.askPrice);
+  const last = Number(market === "crypto" ? row?.lastPrice : row?.tngoLast ?? row?.last);
+  const timestamp = row?.quoteTimestamp ?? row?.timestamp ?? row?.lastSaleTimestamp;
+  if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
+    throw new Error(`Tiingo returned an incomplete ${symbol} quote.`);
+  }
+  if (bid > 0 && ask >= bid) {
+    return { bid, ask, quoteTimestamp: new Date(timestamp).toISOString(), estimated: false };
+  }
+  if (last > 0) return { bid: last, ask: last, quoteTimestamp: new Date(timestamp).toISOString(), estimated: true };
+  throw new Error(`Tiingo returned no usable ${symbol} price.`);
 }

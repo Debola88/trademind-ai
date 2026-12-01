@@ -1,0 +1,38 @@
+{
+  "category": "product_updates",
+  "description": "Admin broadcast: news about the product.",
+  "preheader": "{{preheaderText}}",
+  "layout": true,
+  "variables": {
+    "title": {
+      "required": true,
+      "sample": "Strategies in plain English",
+      "description": "Headline."
+    },
+    "preheaderText": {
+      "required": false,
+      "sample": "Describe how you trade and test it in minutes.",
+      "description": "Inbox preview line."
+    },
+    "bodyHtml": {
+      "required": true,
+      "sample": "<p>You can now describe a strategy in your own words.</p>",
+      "description": "Body as trusted HTML."
+    },
+    "bodyText": {
+      "required": true,
+      "sample": "You can now describe a strategy in your own words.",
+      "description": "Body as plain text."
+    },
+    "ctaUrl": {
+      "required": false,
+      "sample": "https://corratrade.example/strategies/new",
+      "description": "Optional button link."
+    },
+    "ctaLabel": {
+      "required": false,
+      "sample": "Try it",
+      "description": "Button label."
+    }
+  }
+}

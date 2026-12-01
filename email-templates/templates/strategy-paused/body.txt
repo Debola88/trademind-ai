@@ -1,0 +1,6 @@
+{{strategyName}} was paused
+
+Reason: {{reason}}
+It is not taking new trades. Open trades are still managed by their stops and targets.
+
+Review the strategy: {{manageUrl}}

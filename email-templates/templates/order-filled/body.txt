@@ -1,0 +1,9 @@
+{{side}} {{instrument}} filled
+
+Size: {{qty}}
+Fill price: {{fillPrice}}
+Stop loss: {{stopLoss}}
+Take profit: {{takeProfit}}
+Broker: {{broker}}
+
+View position: {{positionUrl}}

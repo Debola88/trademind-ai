@@ -1,0 +1,18 @@
+{
+  "category": "transactional",
+  "description": "Sent when a password reset is requested.",
+  "preheader": "Choose a new password. The link expires soon.",
+  "layout": true,
+  "variables": {
+    "resetUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/reset-password?token=abc",
+      "description": "The reset link."
+    },
+    "expiresIn": {
+      "required": true,
+      "sample": "1 hour",
+      "description": "How long the link works, in words."
+    }
+  }
+}

@@ -176,7 +176,7 @@ export function Backtesting({
         timeframe === "H1" ? 60 * 60 * 1000 : 4 * 60 * 60 * 1000,
       ),
       dailyCandles: processCandles(dailyPayload.candles, 24 * 60 * 60 * 1000),
-      source: (entryPayload as { source?: string }).source ?? "PostgreSQL",
+      source: (entryPayload as { source?: string }).source ?? "stored candles",
     };
   }
 
@@ -267,7 +267,7 @@ export function Backtesting({
     const sampleSizeWarning = closedTradeCount < 30;
 
     return {
-      source: results[0]?.source ?? "PostgreSQL",
+      source: results[0]?.source ?? "stored candles",
       strategyName: results[0]?.strategyName ?? "Trend Pullback",
       enabledRules: [true, true, true, true, true],
       symbol: "ALL",
@@ -978,10 +978,14 @@ export function Backtesting({
         </div>
         <div className="backtest-actions">
           <span className="muted tiny">
-            <AlertTriangle size={13} /> The selected window defines the test period.
-            Costs include spread, two-sided slippage, and two-sided commission. Risk is 1% per trade.
-            {strategy === "trend-trading" && " Trend Trading backtests also close on a confirmed opposite trend signal."}
-            Selecting <strong>All 4 pairs</strong> aggregates trade count and portfolio equity.
+            <AlertTriangle size={13} className="shrink-0" />
+            {/* One text block, so the bold words wrap with the sentence. */}
+            <span className="min-w-0">
+              The selected window defines the test period. Costs include spread, two-sided slippage, and two-sided commission. Risk
+              is 1% per trade.
+              {strategy === "trend-trading" && " Trend Trading backtests also close on a confirmed opposite trend signal."} Selecting{" "}
+              <strong>All 4 pairs</strong> aggregates trade count and portfolio equity.
+            </span>
           </span>
           <Button
             variant="default"
@@ -1078,7 +1082,7 @@ export function Backtesting({
             className="notice-box"
             style={{ marginTop: 12, marginBottom: 0 }}
           >
-            <Scale size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+            <Scale size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
             <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
               {comparison.decision} This comparison always uses H1 so London
               Momentum and Trend Pullback are tested on the same entry candles.
@@ -1422,7 +1426,7 @@ export function Backtesting({
           />
           {run.interval.startsWith("D1 + H") ? (
             <div className="notice-box" style={{ marginBottom: 14 }}>
-              <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+              <ShieldCheck size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
               <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
                 Earlier candles provide indicator context only. The D1 + entry-timeframe engine
                 does not report an in-sample training result or claim that the selected
@@ -1455,7 +1459,7 @@ export function Backtesting({
                   marginBottom: 10,
                 }}
               >
-                <strong style={{ fontSize: 12, color: "var(--cyan)" }}>
+                <strong style={{ fontSize: 12, color: "var(--accent)" }}>
                   IN-SAMPLE (TRAINING PERIOD)
                 </strong>
                 <span className="tiny muted">Rule formulation window</span>
@@ -1582,7 +1586,7 @@ export function Backtesting({
               color: "#a4cde0",
             }}
           >
-            <ShieldCheck size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+            <ShieldCheck size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
             <p style={{ margin: 0, fontSize: 11, lineHeight: 1.5 }}>
               {run.interval.startsWith("D1 + H") ? (
                 <>
@@ -1833,11 +1837,11 @@ export function Backtesting({
             className="notice-box"
             style={{
               borderColor: "#1d3246",
-              background: "#0c1827",
+              background: "#0d0f13",
               color: "#a0b4cc",
             }}
           >
-            <Dices size={16} style={{ color: "var(--cyan)", flexShrink: 0 }} />
+            <Dices size={16} style={{ color: "var(--accent)", flexShrink: 0 }} />
             <p style={{ margin: 0, fontSize: 11, lineHeight: 1.55 }}>
               <strong>Why compare against random entries?</strong> A matched random-entry
               baseline can help assess whether a strategy adds value beyond its execution
@@ -1878,7 +1882,7 @@ export function Backtesting({
                         <td>{trade.time}</td>
                         {run.isPortfolio && (
                           <td>
-                            <strong className="mono" style={{ color: "var(--cyan)" }}>
+                            <strong className="mono" style={{ color: "var(--accent)" }}>
                               {tradePairSymbol}
                             </strong>
                           </td>

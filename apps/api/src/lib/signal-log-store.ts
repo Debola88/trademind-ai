@@ -4,7 +4,7 @@ import {
   type GoLiveGate,
 } from "@trademind/shared/strategy-validation";
 import { TREND_PULLBACK_STRATEGY_VERSION } from "@trademind/shared/strategy/trend-pullback";
-import { getPool } from "./market-data-store";
+import { candleSource, getPool } from "./market-data-store";
 
 export type SignalLogRecord = {
   signalKey: string;
@@ -288,7 +288,7 @@ export async function resolvePendingSignalLogs(
     const candles = await client.query<OutcomeCandle>(
       `SELECT candle_time, open::text, high::text, low::text, close::text
        FROM market_candles
-       WHERE symbol = $1 AND timeframe = $2 AND source = 'Tiingo'
+       WHERE symbol = $1 AND timeframe = $2 AND source = $6
          AND candle_time > $3
          AND candle_time + $4::interval <= $5
        ORDER BY candle_time`,
@@ -298,6 +298,7 @@ export async function resolvePendingSignalLogs(
         signal.signal_time,
         duration,
         options.now,
+        candleSource(signal.symbol),
       ],
     );
 

@@ -1,6 +1,8 @@
 export declare const TIMEFRAMES: readonly ["M15", "H1", "H4", "D1", "W1"];
 export declare const ENTRY_TIMEFRAMES: readonly ["M15", "H1", "H4"];
-export declare const PAIRS: readonly ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"];
+/** The original four FX pairs (legacy pages, free plan). All markets: INSTRUMENT_SYMBOLS. */
+export declare const PAIRS: readonly string[];
+export { INSTRUMENT_SYMBOLS, isInstrumentSymbol } from "../instruments/registry.mjs";
 
 export declare const LIMITS: Readonly<{
   maxSeries: number;
@@ -44,7 +46,8 @@ export type StrategyDefinition = {
     | { type: "atr"; multiple: number; period?: number; maxStopAtr?: number }
     | { type: "signalCandle"; bufferAtr?: number; maxStopAtr?: number }
     | { type: "swing"; longSeries?: string; shortSeries?: string; bufferAtr?: number; maxStopAtr?: number }
-    | { type: "pips"; pips: number; maxStopAtr?: number };
+    | { type: "pips"; pips: number; maxStopAtr?: number }
+    | { type: "points"; points: number; maxStopAtr?: number };
   target:
     | { type: "rr"; r: number }
     | { type: "atr"; multiple: number }
@@ -56,6 +59,10 @@ export type StrategyDefinition = {
     sessions?: Array<{ startHour: number; endHour: number }>;
     days?: number[];
     minRewardRisk?: number;
+    /** Close open trades before the weekend close and do not open new ones into it. */
+    avoidWeekendHold?: boolean;
+    /** No entries this many minutes after a market reopens (gaps are common then). */
+    avoidOpenGapMinutes?: number;
   };
   risk?: { riskPercent?: number; maxDailyLosses?: number };
 };

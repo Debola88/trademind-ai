@@ -3,6 +3,7 @@ import {
   authCookieName,
   getAuthenticatedUser,
 } from "@trademind/api/lib/auth";
+import { isEnabled } from "@trademind/shared/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,11 @@ export async function GET(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { user: { email: user.email, role: user.role, plan: user.plan } },
+      {
+        user: { email: user.email, role: user.role, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null },
+        // Read on the server, so the browser sees the deployment's real switches.
+        features: { cfd: isEnabled("cfd"), community: isEnabled("community"), nlStrategy: isEnabled("nlStrategy") },
+      },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

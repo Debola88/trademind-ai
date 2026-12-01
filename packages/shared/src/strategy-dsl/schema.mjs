@@ -11,13 +11,15 @@
 //     entryTimeframe: "M15" | "H1" | "H4",
 //     series: { <name>: { type, timeframe?, ...params } },
 //     entry: { long?: <condition>, short?: <condition> },
-//     stop: { type: "atr" | "signalCandle" | "swing" | "pips", ..., maxStopAtr? },
+//     stop: { type: "atr" | "signalCandle" | "swing" | "pips" | "points", ..., maxStopAtr? },
+//       (pips and points are the same distance: one instrument "point", see
+//        instruments/registry.mjs. FX traders say pips, CFD traders points.)
 //       (swing: longSeries = a swing LOW series, shortSeries = a swing HIGH series)
 //     target: { type: "rr" | "atr" | "level" | "none", ... },
 //       (level: longSeries / shortSeries = the price level to aim for)
 //     exits?: { long?: [<condition>], short?: [<condition>] },
 //     timeStopCandles?: number,
-//     filters?: { sessions?, days?, minRewardRisk? },
+//     filters?: { sessions?, days?, minRewardRisk?, avoidWeekendHold?, avoidOpenGapMinutes? },
 //     risk?: { riskPercent?, maxDailyLosses? }
 //   }
 //
@@ -28,7 +30,11 @@
 
 export const TIMEFRAMES = Object.freeze(["M15", "H1", "H4", "D1", "W1"]);
 export const ENTRY_TIMEFRAMES = Object.freeze(["M15", "H1", "H4"]);
-export const PAIRS = Object.freeze(["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]);
+// Strategies never name a market; it is chosen when testing or deploying. The
+// full list lives in the instrument registry. PAIRS is the original FX set,
+// kept for older pages and as the free plan's markets.
+export { INSTRUMENT_SYMBOLS, isInstrumentSymbol } from "../instruments/registry.mjs";
+export { ORIGINAL_FX_PAIRS as PAIRS } from "../instruments/registry.mjs";
 
 const TIMEFRAME_RANK = Object.freeze({ M15: 1, H1: 2, H4: 3, D1: 4, W1: 5 });
 
@@ -260,6 +266,18 @@ function validateCondition(condition, series, path, errors, state, depth = 1) {
   });
 }
 
+/**
+ * A series a "swing" stop may sit beyond: a confirmed swing point, or the
+ * lowest low / highest high of recent candles (as in the official strategies).
+ */
+function isStopLevelSeries(item, kind) {
+  if (!isObject(item)) return false;
+  if (item.type === "swing") return item.kind === kind;
+  // highest/lowest default to the candle high/low (see indicators.mjs).
+  if (kind === "low") return item.type === "lowest" && (item.source ?? "low") === "low";
+  return item.type === "highest" && (item.source ?? "high") === "high";
+}
+
 function validateStop(stop, series, entry, errors) {
   if (!isObject(stop)) {
     errors.push({ path: "stop", message: "A stop is required." });
@@ -283,8 +301,11 @@ function validateStop(stop, series, entry, errors) {
         const name = stop[key];
         if (name === undefined) {
           if (wanted) errors.push({ path: `stop.${key}`, message: `Name a swing ${kind} series for the ${side} side.` });
-        } else if (typeof name !== "string" || series[name]?.type !== "swing" || series[name].kind !== kind) {
-          errors.push({ path: `stop.${key}`, message: `Must name a swing series with kind "${kind}".` });
+        } else if (typeof name !== "string" || !isStopLevelSeries(series[name], kind)) {
+          errors.push({
+            path: `stop.${key}`,
+            message: `Must name a swing ${kind} series, or a ${kind === "low" ? "lowest low" : "highest high"} series.`,
+          });
         }
       }
       if (stop.bufferAtr !== undefined) checkNumber(stop.bufferAtr, [0, 5], "stop.bufferAtr", errors, { integer: false });
@@ -293,8 +314,13 @@ function validateStop(stop, series, entry, errors) {
       unknownKeys(stop, [...common, "pips"], "stop", errors);
       checkNumber(stop.pips, [1, 1000], "stop.pips", errors, { integer: false });
       break;
+    case "points":
+      // Wider range than pips: index, crypto and stock stops run to thousands of points.
+      unknownKeys(stop, [...common, "points"], "stop", errors);
+      checkNumber(stop.points, [0.1, 100_000], "stop.points", errors, { integer: false });
+      break;
     default:
-      errors.push({ path: "stop.type", message: "Must be one of: atr, signalCandle, swing, pips." });
+      errors.push({ path: "stop.type", message: "Must be one of: atr, signalCandle, swing, pips, points." });
   }
   if (stop.maxStopAtr !== undefined) checkNumber(stop.maxStopAtr, [0.1, 20], "stop.maxStopAtr", errors, { integer: false });
 }
@@ -338,7 +364,13 @@ function validateFilters(filters, errors) {
     errors.push({ path: "filters", message: "filters must be an object." });
     return;
   }
-  unknownKeys(filters, ["sessions", "days", "minRewardRisk"], "filters", errors);
+  unknownKeys(filters, ["sessions", "days", "minRewardRisk", "avoidWeekendHold", "avoidOpenGapMinutes"], "filters", errors);
+  if (filters.avoidWeekendHold !== undefined && typeof filters.avoidWeekendHold !== "boolean") {
+    errors.push({ path: "filters.avoidWeekendHold", message: "avoidWeekendHold must be true or false." });
+  }
+  if (filters.avoidOpenGapMinutes !== undefined) {
+    checkNumber(filters.avoidOpenGapMinutes, [15, 240], "filters.avoidOpenGapMinutes", errors, { integer: true });
+  }
   if (filters.sessions !== undefined) {
     if (!Array.isArray(filters.sessions) || filters.sessions.length === 0 || filters.sessions.length > 4) {
       errors.push({ path: "filters.sessions", message: "sessions needs 1 to 4 UTC windows." });

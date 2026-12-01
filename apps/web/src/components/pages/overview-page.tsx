@@ -41,7 +41,7 @@ export function Dashboard({
           value={String(positions.length).padStart(2, "0")}
           change="Paper only"
           icon={Wallet}
-          foot="Persisted simulated positions"
+          foot="Practice trades, no real money"
           tone="blue"
         />
         <MetricCard
@@ -52,14 +52,14 @@ export function Dashboard({
           tone={openPnl < 0 ? "red" : "green"}
         />
         <MetricCard
-          label="Rule-based candidates"
+          label="Setups found"
           value={String(actionableSignals).padStart(2, "0")}
           icon={Target}
-          foot="Calculated from stored candles"
+          foot="By the official strategy, on closed candles"
           tone="cyan"
         />
         <MetricCard
-          label="Latest OOS return"
+          label="Latest test return"
           value={backtestRun ? `${backtestRun.totalReturnPct >= 0 ? "+" : ""}${backtestRun.totalReturnPct.toFixed(2)}%` : "—"}
           icon={backtestRun && backtestRun.totalReturnPct < 0 ? TrendingDown : TrendingUp}
           foot={backtestRun ? `${backtestRun.symbol} · ${backtestRun.outOfSampleCandleCount} holdout candles` : "Run an out-of-sample backtest"}
@@ -89,7 +89,7 @@ export function Dashboard({
                       <SelectItem value="AUD/USD">AUD/USD</SelectItem>
                     </SelectContent>
                   </Select>
-                  <span className="market-tag">STORED FX</span>
+                  <span className="market-tag">FOREX</span>
                 </div>
                 <span className="muted small">
                   {pairDetails[pair]?.label ?? pair} · stored candle data
@@ -124,7 +124,7 @@ export function Dashboard({
                   variant="ghost"
                   size="sm"
                   key={t}
-                  className={`h-auto rounded-sm px-2 py-1.25 text-[10px] ${timeframe === t ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                  className={`h-auto rounded-sm px-2 py-1.25 text-[10px] ${timeframe === t ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
                   aria-pressed={timeframe === t}
                   onClick={() => setTimeframe(t)}
                 >
@@ -163,7 +163,7 @@ export function Dashboard({
         </section>
         <section className="panel intelligence-panel">
           <PanelTitle
-            title="Rule-based market evidence"
+            title="Official strategy check"
             subtitle={`${pair} · Stored hourly candles`}
             action={
               <span className="live-indicator">
@@ -257,7 +257,7 @@ export function Dashboard({
               <strong>{marketSignal?.atr14.toFixed(5) ?? "—"} ATR</strong>
             </div>
             <div>
-              <span>Measured evidence</span>
+              <span>Track record</span>
               <strong>See forward outcomes</strong>
             </div>
             <div>
@@ -276,7 +276,7 @@ export function Dashboard({
           </div>
           <div className="strategy-alignment">
             <div className="alignment-head">
-              <span>Human strategy alignment</span>
+              <span>Rules passed</span>
               <strong>
                 {marketSignal
                   ? `${marketSignal.passed}/${marketSignal.total} passed`
@@ -311,7 +311,7 @@ export function Dashboard({
         <section className="panel signal-panel">
           <PanelTitle
             title="Recent technical signals"
-            subtitle="Rule evidence calculated from real stored candles"
+            subtitle="The official strategy's latest setups, from closed candles"
             action={
               <Button variant="ghost" size="sm" className="text-button h-auto p-0 text-[10px]" onClick={() => go("ai-signals")}>
                 View all <ChevronRight size={14} />
@@ -403,8 +403,8 @@ export function Dashboard({
           ) : (
             <div className="empty-state">
               <Target size={24} />
-              <strong>No out-of-sample results</strong>
-              <span>Run a historical backtest to populate this panel with measured results.</span>
+              <strong>No test results yet</strong>
+              <span>Run a Classic Backtest to see how the official strategy did on history it was not tuned on.</span>
             </div>
           )}
         </section>
@@ -412,7 +412,7 @@ export function Dashboard({
       <section className="panel positions-panel">
         <PanelTitle
           title="Open paper positions"
-          subtitle="Simulated exposure · no real orders"
+          subtitle="Paper trades · no real money"
           action={
             <Button variant="ghost" size="sm" className="text-button h-auto p-0 text-[10px]" onClick={() => go("paper-trading")}>
               Manage positions <ChevronRight size={14} />

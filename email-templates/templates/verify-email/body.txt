@@ -1,0 +1,7 @@
+Confirm your email address
+
+Welcome to {{brandName}}. Confirm your email address to finish creating your account. This link works once and expires in {{expiresHours}} hours.
+
+Confirm my email: {{verifyUrl}}
+
+If you did not create this account, you can ignore this email and nothing will happen.

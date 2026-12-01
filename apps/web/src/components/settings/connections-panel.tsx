@@ -1,0 +1,243 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, Plug } from "lucide-react";
+import { brokersApi, type BrokerAccountChoice, type BrokerCatalogItem, type BrokersOverview } from "@/lib/client/brokers-api";
+import { relativeTime } from "@/lib/client/format";
+import { Button, cn } from "../ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Input } from "../ui/input";
+import { StatusPill } from "../ui/status-pill";
+import { PanelTitle } from "../pages/shared";
+import { useConfirm } from "../ui/confirm-dialog";
+
+const RETURN_MESSAGES: Record<string, string> = {
+  ctrader_denied: "cTrader access was not granted.",
+  ctrader_no_accounts: "cTrader found no accounts of that type.",
+  ctrader_failed: "cTrader could not be connected. Try again.",
+  ctrader_unconfigured: "cTrader is not set up on this server yet.",
+  live_unavailable: "Live accounts cannot be connected yet.",
+};
+
+function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOverview; onClose: () => void; onConnected: (message: string) => void }) {
+  const [broker, setBroker] = useState<BrokerCatalogItem | null>(null);
+  const [environment, setEnvironment] = useState<"practice" | "live">("practice");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [accounts, setAccounts] = useState<BrokerAccountChoice[] | null>(null);
+  const [accountId, setAccountId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const liveAllowed = overview.liveEnabled && overview.plan === "pro";
+  const credentials = () => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+
+  async function check() {
+    if (!broker) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await brokersApi.accounts({ broker: broker.id, environment, credentials: credentials() });
+      setAccounts(result.accounts);
+      setAccountId(result.accounts[0]?.id ?? "");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The details could not be checked.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connect() {
+    if (!broker || !accountId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await brokersApi.connect({ broker: broker.id, environment, credentials: credentials(), accountId });
+      onConnected(`${result.connection.label} is connected. ${result.marketsFound} markets are available on it.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The account could not be connected.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-160">
+        <DialogHeader>
+          <DialogTitle className="text-sm font-semibold">{broker ? `Connect ${broker.name}` : "Connect a broker"}</DialogTitle>
+          <DialogDescription className="text-[11px] leading-5 text-zinc-400">
+            Your details are encrypted and only used to place, manage and read the orders your strategies make. Start with a practice account.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!broker ? (
+          <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+            {overview.brokers.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={!item.available}
+                  onClick={() => setBroker(item)}
+                  className="h-full w-full rounded-lg border border-zinc-800 p-3 text-left transition-colors hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="block text-[12px] font-medium text-zinc-100">{item.name}</span>
+                  <span className="mt-1 block text-[11px] leading-4 text-zinc-400">{item.description}</span>
+                  {!item.available && <span className="mt-1 block text-[10px] text-zinc-500">Not set up on this server yet</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <fieldset className="flex gap-2">
+              <legend className="mb-1 text-[11px] text-zinc-400">Account type</legend>
+              {(["practice", "live"] as const).filter((item) => broker.environments.includes(item)).map((item) => (
+                <label key={item} className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[11px]", environment === item ? "border-brand-300/50 text-zinc-100" : "border-zinc-800 text-zinc-400", item === "live" && !liveAllowed && "cursor-not-allowed opacity-50")}>
+                  <input type="radio" className="sr-only" checked={environment === item} disabled={item === "live" && !liveAllowed} onChange={() => { setEnvironment(item); setAccounts(null); }} />
+                  {item === "practice" ? "Practice (demo money)" : "Live (real money)"}
+                </label>
+              ))}
+            </fieldset>
+            {!liveAllowed && <p className="-mt-2 text-[10px] text-zinc-500">Live accounts need the Pro plan{overview.liveEnabled ? "" : " and are not switched on yet"}.</p>}
+
+            {broker.oauth ? (
+              <div className="rounded-md border border-zinc-800 p-3 text-[11px] leading-5 text-zinc-300">
+                cTrader signs you in on its own site and asks which accounts CorraTrade may trade.
+                <a href={`/api/brokers/ctrader/start?environment=${environment}`} className="primary-button mt-3 inline-flex">
+                  Continue to cTrader <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              </div>
+            ) : (
+              <>
+                {broker.fields.map((field) => (
+                  <label key={field.name} className="block text-[11px] text-zinc-300">
+                    {field.label}{field.optional ? <span className="text-zinc-500"> (optional)</span> : null}
+                    <Input
+                      type={field.secret ? "password" : "text"}
+                      autoComplete="off"
+                      value={values[field.name] ?? ""}
+                      onChange={(event) => { setValues((current) => ({ ...current, [field.name]: event.target.value })); setAccounts(null); }}
+                      className="mt-1 h-8 font-mono text-xs"
+                    />
+                    <span className="mt-1 block text-[10px] leading-4 text-zinc-500">{field.help}</span>
+                  </label>
+                ))}
+                {accounts && (
+                  <fieldset className="space-y-1.5">
+                    <legend className="mb-1 text-[11px] text-zinc-400">Account to trade</legend>
+                    {accounts.map((account) => (
+                      <label key={account.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-800 px-3 py-2 text-[11px]">
+                        <span className="flex items-center gap-2">
+                          <input type="radio" checked={accountId === account.id} onChange={() => setAccountId(account.id)} className="accent-brand-300" />
+                          <span className="text-zinc-200">{account.label}</span>
+                        </span>
+                        <span className="font-mono tabular-nums text-zinc-400">{account.balance.toLocaleString("en-US", { maximumFractionDigits: 2 })} {account.currency}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </>
+            )}
+            {error && <p className="text-[11px] text-rose-300" role="alert">{error}</p>}
+          </div>
+        )}
+
+        <DialogFooter className="mt-5">
+          {broker ? <Button variant="ghost" size="sm" onClick={() => { setBroker(null); setAccounts(null); setError(""); }} disabled={busy}>Back</Button> : <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>}
+          {broker && !broker.oauth && (accounts ? (
+            <Button size="sm" disabled={busy || !accountId} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect this account"}</Button>
+          ) : (
+            <Button size="sm" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check details"}</Button>
+          ))}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Settings → Connections: broker accounts strategies can trade. */
+export function ConnectionsPanel() {
+  const [confirm, confirmDialog] = useConfirm();
+  const [overview, setOverview] = useState<BrokersOverview | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setOverview(await brokersApi.overview());
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Broker connections could not be loaded.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const params = new URLSearchParams(window.location.search);
+    const failure = params.get("broker_error");
+    if (failure) setError(RETURN_MESSAGES[failure] ?? "The broker could not be connected.");
+    if (params.get("broker_connected")) setMessage(`cTrader is connected (${params.get("accounts") ?? 1} account${params.get("accounts") === "1" ? "" : "s"}).`);
+  }, [load]);
+
+  async function remove(id: string) {
+    if (!(await confirm({ title: "Disconnect this broker account?", body: "Strategies trading on it are paused. An account with open positions cannot be disconnected until they are closed.", confirmLabel: "Disconnect", tone: "danger" }))) return;
+    setBusy(id);
+    try {
+      await brokersApi.disconnect(id);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The connection could not be removed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="panel" id="connections" aria-label="Broker connections">
+      {confirmDialog}
+      <PanelTitle
+        title="Broker connections"
+        subtitle="Accounts your strategies can place orders on"
+        action={overview && <Button size="sm" variant="secondary" onClick={() => setConnecting(true)}><Plug size={13} aria-hidden="true" /> Connect a broker</Button>}
+      />
+      {message && <p className="mt-2 text-[11px] text-emerald-200" role="status">{message}</p>}
+      {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
+      {!overview && !error && <div className="mt-3 h-16 animate-pulse rounded-md bg-zinc-800/40" aria-label="Loading" />}
+      {overview && overview.connections.length === 0 && (
+        <p className="mt-3 text-[11px] leading-5 text-zinc-400">No broker is connected. Connect a practice account to let a tested strategy place real orders in a safe environment first.</p>
+      )}
+      {overview && overview.connections.length > 0 && (
+        <ul className="mt-3 divide-y divide-zinc-800">
+          {overview.connections.map((connection) => (
+            <li key={connection.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className="flex items-center gap-2 text-[12px] text-zinc-100">
+                  {connection.label}
+                  <StatusPill tone={connection.environment === "live" ? "warning" : "neutral"} dot={false}>{connection.environment === "live" ? "Live" : "Practice"}</StatusPill>
+                  {connection.status === "error" && <StatusPill tone="negative">Needs attention</StatusPill>}
+                </span>
+                <span className="block text-[10px] text-zinc-500">
+                  {connection.accountCurrency} · {Object.keys(connection.symbolMap).length} markets · checked {relativeTime(connection.lastVerifiedAt)}
+                  {connection.lastError ? ` · ${connection.lastError}` : ""}
+                </span>
+              </span>
+              <Button variant="ghost" size="sm" className="text-rose-200" disabled={busy === connection.id} onClick={() => void remove(connection.id)}>Disconnect</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {connecting && overview && (
+        <ConnectDialog
+          overview={overview}
+          onClose={() => setConnecting(false)}
+          onConnected={(text) => {
+            setConnecting(false);
+            setMessage(text);
+            void load();
+          }}
+        />
+      )}
+    </section>
+  );
+}

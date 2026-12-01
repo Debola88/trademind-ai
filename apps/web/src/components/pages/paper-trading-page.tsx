@@ -81,7 +81,7 @@ export function PaperTrading({
           label="Paper trade ledger"
           value="Database-backed"
           icon={Wallet}
-          foot="Trades and journals persisted in PostgreSQL"
+          foot="Trades and notes are saved to your account"
           tone="blue"
         />
         <MetricCard
@@ -115,14 +115,14 @@ export function PaperTrading({
           <div className="side-selector">
             <Button
               variant="ghost"
-              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-1.5 py-2.75 text-[11px] ${side === "BUY" ? "buy-selected border-emerald-500/50 bg-emerald-950/60 text-emerald-300" : "text-slate-400"}`}
+              className={`h-auto w-full border border-zinc-700 bg-zinc-900/80 px-1.5 py-2.75 text-[11px] ${side === "BUY" ? "buy-selected border-emerald-500/50 bg-emerald-950/60 text-emerald-300" : "text-zinc-400"}`}
               onClick={() => setSide("BUY")}
             >
               <TrendingUp size={16} /> Buy / Long
             </Button>
             <Button
               variant="ghost"
-              className={`h-auto w-full border border-slate-700 bg-slate-900/80 px-1.5 py-2.75 text-[11px] ${side === "SELL" ? "sell-selected border-rose-500/50 bg-rose-950/60 text-rose-300" : "text-slate-400"}`}
+              className={`h-auto w-full border border-zinc-700 bg-zinc-900/80 px-1.5 py-2.75 text-[11px] ${side === "SELL" ? "sell-selected border-rose-500/50 bg-rose-950/60 text-rose-300" : "text-zinc-400"}`}
               onClick={() => setSide("SELL")}
             >
               <TrendingDown size={16} /> Sell / Short
@@ -160,7 +160,7 @@ export function PaperTrading({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="mt-1 h-auto px-0 py-1 text-[10px] text-cyan-300"
+                className="mt-1 h-auto px-0 py-1 text-[10px] text-brand-300"
                 onClick={onAutoSize}
               >
                 Calculate from risk limit and stop
@@ -198,10 +198,9 @@ export function PaperTrading({
             </div>
           </div>
           <p className="micro-disclaimer">
-            Levels are blank by default. Selecting an actionable candle-based
-            signal fills its entry, stop, and target and calculates a lot size
-            from your configured risk limit. Manual lot-size edits disable
-            automatic sizing until you select the calculate button again.
+            Open a signal and choose to load it here to fill in its entry, stop
+            and target, with a lot size worked out from your risk limit. Typing
+            your own lot size turns that off until you press calculate again.
           </p>
           <div className="order-estimates">
             <div>
@@ -235,13 +234,12 @@ export function PaperTrading({
             )}
           </div>
           <p className="micro-disclaimer">
-            *Estimated stop loss uses the server risk calculation. The API
-            rejects orders above the configured limit
+            *Estimates. A paper trade that would lose more than your limit
             {riskPolicy
               ? ` of $${riskPolicy.maxRiskUsd.toFixed(2)} (${riskPolicy.maxRiskPercent}% of $${riskPolicy.accountBalanceUsd.toFixed(2)})`
-              : ""}
-            . USD/JPY converts JPY exposure at entry; gaps, spreads, swaps,
-            margin and slippage are excluded.
+              : ""}{" "}
+            at its stop is refused. Gaps, spreads, swaps and slippage are not
+            included.
           </p>
           <Button
             variant="default"
@@ -251,8 +249,8 @@ export function PaperTrading({
             <Check size={15} /> Place paper trade
           </Button>
           <p className="micro-disclaimer centered">
-            This action persists a paper position in PostgreSQL. It never
-            contacts a broker.
+            This places a practice trade on paper. Nothing is sent to your
+            broker.
           </p>
         </section>
         <section className="panel">
@@ -276,9 +274,9 @@ export function PaperTrading({
           <div className="notice-box compact-notice">
             <ShieldCheck size={17} />
             <p>
-              Paper positions are isolated to this browser session and update
-              when new hourly candles are stored. Candle-level evaluation
-              assumes a stop fills first if both barriers are hit.
+              Paper trades are saved to your account and update as each hourly
+              candle closes. If a candle touches both the stop and the target,
+              the stop is assumed to have been hit first.
             </p>
           </div>
         </section>

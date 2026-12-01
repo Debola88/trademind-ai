@@ -1,0 +1,516 @@
+// Deployments: a user's strategy running live on chosen markets.
+//
+// Rules enforced here:
+//   - A deployment always runs one fixed version of the rules. Editing the
+//     saved strategy never changes what is running until the user publishes.
+//   - A market can be in only one of a user's running deployments at a time,
+//     so two strategies never trade the same market against each other.
+//   - Every change is written to deployment_events.
+
+import type { PoolClient } from "pg";
+import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
+import { getPool } from "../market-data-store";
+import { hashDefinition, TesterError, upsertVersion } from "../tester-store";
+
+type Db = Pick<PoolClient, "query">;
+
+export type DeploymentMode = "signals" | "paper" | "broker";
+
+export type ExecutionLimits = {
+  approval: "approve_each" | "auto";
+  maxRiskPercent: number;
+  maxDailyLossPercent: number;
+  maxOpenPositions: number;
+  maxLeverage: number;
+};
+
+export const DEFAULT_EXECUTION_LIMITS: ExecutionLimits = { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxLeverage: 10 };
+
+function checkLimits(limits: ExecutionLimits) {
+  const ok =
+    (limits.approval === "approve_each" || limits.approval === "auto") &&
+    limits.maxRiskPercent > 0 && limits.maxRiskPercent <= 5 &&
+    limits.maxDailyLossPercent > 0 && limits.maxDailyLossPercent <= 20 &&
+    Number.isInteger(limits.maxOpenPositions) && limits.maxOpenPositions >= 1 && limits.maxOpenPositions <= 20 &&
+    limits.maxLeverage >= 1 && limits.maxLeverage <= 100;
+  if (!ok) throw new TesterError("Check the limits: risk 0-5%, daily loss 0-20%, 1-20 open positions, leverage 1-100.", 400);
+}
+
+/** Real money only follows rules that have a completed test. */
+async function requireCompletedTest(db: Db, versionId: string) {
+  const tested = await db.query("SELECT 1 FROM tester_runs WHERE version_id = $1 AND status = 'completed' LIMIT 1", [versionId]);
+  if ((tested.rowCount ?? 0) === 0) {
+    throw new TesterError("Test these exact rules in the Strategy Tester before trading them through a broker.", 409);
+  }
+}
+
+async function requireConnection(db: Db, userId: string, connectionId: string | undefined) {
+  if (!connectionId) throw new TesterError("Choose the broker account to trade.", 400);
+  const connection = await db.query<{ status: string; environment: string }>(
+    "SELECT status, environment FROM broker_connections WHERE id = $1 AND user_id = $2",
+    [connectionId, userId],
+  );
+  const row = connection.rows[0];
+  if (!row || row.status !== "active") throw new TesterError("That broker connection is not working. Reconnect it in Settings.", 409);
+  return row.environment as "practice" | "live";
+}
+
+async function savePermissions(db: Db, userId: string, deploymentId: string, limits: ExecutionLimits) {
+  await db.query(
+    `INSERT INTO execution_permissions (deployment_id, user_id, approval, max_risk_percent, max_daily_loss_percent, max_open_positions, max_leverage)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (deployment_id) DO UPDATE SET approval = EXCLUDED.approval, max_risk_percent = EXCLUDED.max_risk_percent,
+       max_daily_loss_percent = EXCLUDED.max_daily_loss_percent, max_open_positions = EXCLUDED.max_open_positions,
+       max_leverage = EXCLUDED.max_leverage, updated_at = now()`,
+    [deploymentId, userId, limits.approval, limits.maxRiskPercent, limits.maxDailyLossPercent, limits.maxOpenPositions, limits.maxLeverage],
+  );
+}
+export type DeploymentStatus = "active" | "paused" | "stopped";
+
+export type Deployment = {
+  id: string;
+  strategyId: string | null;
+  versionId: string;
+  name: string;
+  instruments: string[];
+  mode: DeploymentMode;
+  status: DeploymentStatus;
+  pausedReason: string | null;
+  paperStartingBalance: number;
+  activatedAt: string;
+  updatedAt: string;
+  lastRunAt: string | null;
+  brokerConnectionId: string | null;
+  limits: ExecutionLimits | null;
+  /** True when the saved strategy's rules differ from the running version. */
+  hasUnpublishedChanges: boolean;
+  entryTimeframe: string;
+};
+
+type DeploymentRow = {
+  id: string;
+  strategy_id: string | null;
+  version_id: string;
+  name: string;
+  instruments: string[];
+  mode: DeploymentMode;
+  status: DeploymentStatus;
+  paused_reason: string | null;
+  paper_starting_balance: string;
+  activated_at: Date;
+  updated_at: Date;
+  last_run_at: Date | null;
+  broker_connection_id: string | null;
+  approval: ExecutionLimits["approval"] | null;
+  max_risk_percent: string | null;
+  max_daily_loss_percent: string | null;
+  max_open_positions: number | null;
+  max_leverage: string | null;
+  version_hash: string;
+  entry_timeframe: string;
+  strategy_definition: unknown | null;
+};
+
+const SELECT_DEPLOYMENT = `
+  SELECT d.id, d.strategy_id, d.version_id, d.name, d.instruments, d.mode, d.status,
+         d.paused_reason, d.paper_starting_balance::text, d.activated_at, d.updated_at,
+         d.last_run_at, d.broker_connection_id, p.approval, p.max_risk_percent::text, p.max_daily_loss_percent::text,
+         p.max_open_positions, p.max_leverage::text, v.definition_hash AS version_hash,
+         v.definition->>'entryTimeframe' AS entry_timeframe,
+         s.definition AS strategy_definition
+    FROM strategy_deployments AS d
+    JOIN tester_strategy_versions AS v ON v.id = d.version_id
+    LEFT JOIN tester_strategies AS s ON s.id = d.strategy_id
+    LEFT JOIN execution_permissions AS p ON p.deployment_id = d.id`;
+
+function toDeployment(row: DeploymentRow): Deployment {
+  let unpublished = false;
+  if (row.strategy_definition) {
+    try {
+      unpublished = hashDefinition(assertValidStrategy(row.strategy_definition)) !== row.version_hash;
+    } catch {
+      unpublished = true;
+    }
+  }
+  return {
+    id: row.id,
+    strategyId: row.strategy_id,
+    versionId: row.version_id,
+    name: row.name,
+    instruments: row.instruments,
+    mode: row.mode,
+    status: row.status,
+    pausedReason: row.paused_reason,
+    paperStartingBalance: Number(row.paper_starting_balance),
+    activatedAt: row.activated_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+    lastRunAt: row.last_run_at?.toISOString() ?? null,
+    brokerConnectionId: row.broker_connection_id,
+    limits: row.approval
+      ? {
+          approval: row.approval,
+          maxRiskPercent: Number(row.max_risk_percent),
+          maxDailyLossPercent: Number(row.max_daily_loss_percent),
+          maxOpenPositions: Number(row.max_open_positions),
+          maxLeverage: Number(row.max_leverage),
+        }
+      : null,
+    hasUnpublishedChanges: unpublished,
+    entryTimeframe: row.entry_timeframe,
+  };
+}
+
+export async function listDeployments(userId: string, db: Db = getPool()) {
+  const result = await db.query<DeploymentRow>(
+    `${SELECT_DEPLOYMENT} WHERE d.user_id = $1 AND d.status <> 'stopped' ORDER BY d.activated_at DESC`,
+    [userId],
+  );
+  return result.rows.map(toDeployment);
+}
+
+export async function getDeployment(userId: string, id: string, db: Db = getPool()) {
+  const result = await db.query<DeploymentRow>(`${SELECT_DEPLOYMENT} WHERE d.user_id = $1 AND d.id = $2`, [userId, id]);
+  return result.rows[0] ? toDeployment(result.rows[0]) : null;
+}
+
+function checkInstruments(instruments: string[]) {
+  if (
+    !Array.isArray(instruments) ||
+    instruments.length === 0 ||
+    instruments.length > 4 ||
+    new Set(instruments).size !== instruments.length ||
+    instruments.some((symbol) => !isInstrumentSymbol(symbol))
+  ) {
+    throw new TesterError("Choose between one and four supported markets, each only once.", 400);
+  }
+}
+
+/** Markets already used by another of this user's running deployments. */
+async function conflictingMarkets(db: Db, userId: string, instruments: string[], exceptId: string | null) {
+  const result = await db.query<{ name: string; overlap: string[] }>(
+    `SELECT name, ARRAY(SELECT unnest(instruments) INTERSECT SELECT unnest($2::text[])) AS overlap
+       FROM strategy_deployments
+      WHERE user_id = $1 AND status <> 'stopped' AND instruments && $2::text[]
+        AND ($3::uuid IS NULL OR id <> $3::uuid)`,
+    [userId, instruments, exceptId],
+  );
+  return result.rows;
+}
+
+async function recordEvent(
+  db: Db,
+  event: { deploymentId: string; userId: string; kind: string; fromVersionId?: string | null; toVersionId?: string | null; detail?: unknown },
+) {
+  await db.query(
+    `INSERT INTO deployment_events (deployment_id, user_id, kind, from_version_id, to_version_id, detail)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+    [event.deploymentId, event.userId, event.kind, event.fromVersionId ?? null, event.toVersionId ?? null, JSON.stringify(event.detail ?? {})],
+  );
+}
+
+/** Runs `work` in a transaction that holds this user's deployment lock. */
+async function withUserLock<T>(userId: string, work: (db: PoolClient) => Promise<T>, client?: PoolClient): Promise<T> {
+  const db = client ?? (await getPool().connect());
+  try {
+    await db.query("BEGIN");
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`deployments:${userId}`]);
+    const result = await work(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    if (!client) db.release();
+  }
+}
+
+export async function activateDeployment(
+  input: {
+    userId: string;
+    strategyId: string;
+    instruments: string[];
+    mode: DeploymentMode;
+    maxActive: number;
+    brokerConnectionId?: string;
+    limits?: ExecutionLimits;
+  },
+  client?: PoolClient,
+) {
+  checkInstruments(input.instruments);
+  if (!["signals", "paper", "broker"].includes(input.mode)) throw new TesterError("Choose signals only, paper trading or a broker account.", 400);
+  if (input.mode === "broker") checkLimits(input.limits ?? DEFAULT_EXECUTION_LIMITS);
+
+  return withUserLock(input.userId, async (db) => {
+    const strategy = await db.query<{ name: string; definition: unknown }>(
+      "SELECT name, definition FROM tester_strategies WHERE id = $1 AND user_id = $2",
+      [input.strategyId, input.userId],
+    );
+    if (!strategy.rows[0]) throw new TesterError("That saved strategy was not found.", 404);
+    const definition = assertValidStrategy(strategy.rows[0].definition);
+
+    const running = await db.query<{ count: string }>(
+      "SELECT COUNT(*)::text AS count FROM strategy_deployments WHERE user_id = $1 AND status = 'active'",
+      [input.userId],
+    );
+    if (Number(running.rows[0]?.count ?? 0) >= input.maxActive) {
+      throw new TesterError(
+        `Your plan runs ${input.maxActive} ${input.maxActive === 1 ? "strategy" : "strategies"} at a time. Pause or stop one first.`,
+        403,
+      );
+    }
+    const conflicts = await conflictingMarkets(db, input.userId, input.instruments, null);
+    if (conflicts.length > 0) {
+      const detail = conflicts.map((row) => `${row.overlap.join(", ")} (in "${row.name}")`).join("; ");
+      throw new TesterError(`These markets are already used by another running strategy: ${detail}.`, 409);
+    }
+
+    const versionId = await upsertVersion(db, input.userId, input.strategyId, definition);
+    if (input.mode === "broker") {
+      await requireConnection(db, input.userId, input.brokerConnectionId);
+      await requireCompletedTest(db, versionId);
+    }
+    const inserted = await db.query<{ id: string }>(
+      `INSERT INTO strategy_deployments (user_id, strategy_id, version_id, name, instruments, mode, broker_connection_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [input.userId, input.strategyId, versionId, strategy.rows[0].name, input.instruments, input.mode, input.mode === "broker" ? input.brokerConnectionId : null],
+    );
+    const id = inserted.rows[0].id;
+    if (input.mode === "broker") await savePermissions(db, input.userId, id, input.limits ?? DEFAULT_EXECUTION_LIMITS);
+    await recordEvent(db, { deploymentId: id, userId: input.userId, kind: "activated", toVersionId: versionId, detail: { instruments: input.instruments, mode: input.mode } });
+    const result = await db.query<DeploymentRow>(`${SELECT_DEPLOYMENT} WHERE d.id = $1`, [id]);
+    return toDeployment(result.rows[0]);
+  }, client);
+}
+
+export type DeploymentAction =
+  | { action: "pause"; reason?: string }
+  | { action: "resume" }
+  | { action: "stop" }
+  | { action: "publish" }
+  | { action: "set_instruments"; instruments: string[] }
+  | { action: "set_mode"; mode: DeploymentMode; brokerConnectionId?: string; limits?: ExecutionLimits }
+  | { action: "set_limits"; limits: ExecutionLimits };
+
+/**
+ * Changes a deployment. "publish" switches it to the saved strategy's current
+ * rules (a new version); open paper trades keep running to their own exits
+ * under the rules they were opened with.
+ */
+export async function changeDeployment(
+  userId: string,
+  id: string,
+  change: DeploymentAction,
+  limits: { maxActive: number },
+  client?: PoolClient,
+) {
+  return withUserLock(userId, async (db) => {
+    const current = await db.query<DeploymentRow>(`${SELECT_DEPLOYMENT} WHERE d.user_id = $1 AND d.id = $2 FOR UPDATE OF d`, [userId, id]);
+    const row = current.rows[0];
+    if (!row) throw new TesterError("That running strategy was not found.", 404);
+    if (row.status === "stopped") throw new TesterError("This strategy has been stopped. Activate it again to restart it.", 409);
+
+    switch (change.action) {
+      case "pause": {
+        if (row.status === "paused") break;
+        await db.query("UPDATE strategy_deployments SET status = 'paused', paused_reason = $2, updated_at = now() WHERE id = $1", [id, change.reason ?? "Paused by you"]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "paused", detail: { reason: change.reason ?? null } });
+        break;
+      }
+      case "resume": {
+        if (row.status === "active") break;
+        const running = await db.query<{ count: string }>(
+          "SELECT COUNT(*)::text AS count FROM strategy_deployments WHERE user_id = $1 AND status = 'active'",
+          [userId],
+        );
+        if (Number(running.rows[0]?.count ?? 0) >= limits.maxActive) {
+          throw new TesterError(`Your plan runs ${limits.maxActive} ${limits.maxActive === 1 ? "strategy" : "strategies"} at a time.`, 403);
+        }
+        await db.query("UPDATE strategy_deployments SET status = 'active', paused_reason = NULL, updated_at = now() WHERE id = $1", [id]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "resumed" });
+        break;
+      }
+      case "stop": {
+        await db.query("UPDATE strategy_deployments SET status = 'stopped', stopped_at = now(), updated_at = now() WHERE id = $1", [id]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "stopped" });
+        break;
+      }
+      case "publish": {
+        if (!row.strategy_id || !row.strategy_definition) {
+          throw new TesterError("The saved strategy behind this deployment was deleted, so there are no newer rules to publish.", 409);
+        }
+        const definition = assertValidStrategy(row.strategy_definition);
+        const versionId = await upsertVersion(db, userId, row.strategy_id, definition);
+        if (row.mode === "broker" && versionId !== row.version_id) await requireCompletedTest(db, versionId);
+        if (versionId !== row.version_id) {
+          await db.query(
+            "UPDATE strategy_deployments SET version_id = $2, name = $3, updated_at = now() WHERE id = $1",
+            [id, versionId, definition.meta.name],
+          );
+          await recordEvent(db, { deploymentId: id, userId, kind: "version_changed", fromVersionId: row.version_id, toVersionId: versionId });
+        }
+        break;
+      }
+      case "set_instruments": {
+        checkInstruments(change.instruments);
+        const conflicts = await conflictingMarkets(db, userId, change.instruments, id);
+        if (conflicts.length > 0) {
+          throw new TesterError(`Already used by another running strategy: ${conflicts.map((c) => c.overlap.join(", ")).join(", ")}.`, 409);
+        }
+        await db.query("UPDATE strategy_deployments SET instruments = $2, updated_at = now() WHERE id = $1", [id, change.instruments]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "instruments_changed", detail: { from: row.instruments, to: change.instruments } });
+        break;
+      }
+      case "set_mode": {
+        if (!["signals", "paper", "broker"].includes(change.mode)) throw new TesterError("Choose signals only, paper trading or a broker account.", 400);
+        if (change.mode === "broker") {
+          checkLimits(change.limits ?? DEFAULT_EXECUTION_LIMITS);
+          await requireConnection(db, userId, change.brokerConnectionId);
+          await requireCompletedTest(db, row.version_id);
+          await savePermissions(db, userId, id, change.limits ?? DEFAULT_EXECUTION_LIMITS);
+        }
+        await db.query("UPDATE strategy_deployments SET mode = $2, broker_connection_id = $3, updated_at = now() WHERE id = $1", [
+          id,
+          change.mode,
+          change.mode === "broker" ? change.brokerConnectionId : null,
+        ]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { from: row.mode, to: change.mode } });
+        break;
+      }
+      case "set_limits": {
+        if (row.mode !== "broker") throw new TesterError("Limits apply to strategies trading through a broker.", 409);
+        checkLimits(change.limits);
+        await savePermissions(db, userId, id, change.limits);
+        await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { limits: change.limits } });
+        break;
+      }
+      default:
+        throw new TesterError("Unknown change.", 400);
+    }
+    const result = await db.query<DeploymentRow>(`${SELECT_DEPLOYMENT} WHERE d.id = $1`, [id]);
+    return toDeployment(result.rows[0]);
+  }, client);
+}
+
+export type DeploymentEvent = { id: string; kind: string; fromVersionId: string | null; toVersionId: string | null; detail: unknown; createdAt: string };
+
+export async function listDeploymentEvents(userId: string, deploymentId: string, db: Db = getPool()): Promise<DeploymentEvent[]> {
+  const result = await db.query<{ id: string; kind: string; from_version_id: string | null; to_version_id: string | null; detail: unknown; created_at: Date }>(
+    `SELECT id::text, kind, from_version_id, to_version_id, detail, created_at
+       FROM deployment_events WHERE user_id = $1 AND deployment_id = $2
+      ORDER BY created_at DESC, id DESC LIMIT 100`,
+    [userId, deploymentId],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    fromVersionId: row.from_version_id,
+    toVersionId: row.to_version_id,
+    detail: row.detail,
+    createdAt: row.created_at.toISOString(),
+  }));
+}
+
+export type StrategySignal = {
+  id: string;
+  deploymentId: string;
+  symbol: string;
+  direction: "BUY" | "SELL";
+  entryTimeframe: string;
+  signalTime: string;
+  generatedAt: string;
+  entryReference: number;
+  stopLoss: number;
+  takeProfit: number | null;
+  riskReward: number | null;
+  status: "NEW" | "FILLED" | "SKIPPED";
+  statusReason: string | null;
+  paperTradeId: string | null;
+};
+
+export async function listStrategySignals(
+  userId: string,
+  { deploymentId, limit = 50 }: { deploymentId?: string; limit?: number } = {},
+  db: Db = getPool(),
+): Promise<StrategySignal[]> {
+  const result = await db.query<{
+    id: string; deployment_id: string; symbol: string; direction: "BUY" | "SELL"; entry_timeframe: string;
+    signal_time: Date; generated_at: Date; entry_reference: string; stop_loss: string; take_profit: string | null;
+    risk_reward: string | null; status: StrategySignal["status"]; status_reason: string | null; paper_trade_id: string | null;
+  }>(
+    `SELECT id, deployment_id, symbol, direction, entry_timeframe, signal_time, generated_at,
+            entry_reference::text, stop_loss::text, take_profit::text, risk_reward::text,
+            status, status_reason, paper_trade_id
+       FROM strategy_signals
+      WHERE user_id = $1 AND ($2::uuid IS NULL OR deployment_id = $2::uuid)
+      ORDER BY generated_at DESC LIMIT $3`,
+    [userId, deploymentId ?? null, Math.min(Math.max(limit, 1), 200)],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    deploymentId: row.deployment_id,
+    symbol: row.symbol,
+    direction: row.direction,
+    entryTimeframe: row.entry_timeframe,
+    signalTime: row.signal_time.toISOString(),
+    generatedAt: row.generated_at.toISOString(),
+    entryReference: Number(row.entry_reference),
+    stopLoss: Number(row.stop_loss),
+    takeProfit: row.take_profit === null ? null : Number(row.take_profit),
+    riskReward: row.risk_reward === null ? null : Number(row.risk_reward),
+    status: row.status,
+    statusReason: row.status_reason,
+    paperTradeId: row.paper_trade_id,
+  }));
+}
+
+export type DeploymentPerformance = {
+  closedTrades: number;
+  openTrades: number;
+  wins: number;
+  netPnlUsd: number;
+  avgR: number | null;
+  financingUsd: number;
+};
+
+/** Live paper results for each deployment, in R so they compare with backtests. */
+export async function deploymentPerformance(userId: string, db: Db = getPool()): Promise<Record<string, DeploymentPerformance>> {
+  const result = await db.query<{
+    deployment_id: string; closed: string; open: string; wins: string; net: string | null; avg_r: string | null; financing: string | null;
+  }>(
+    `SELECT deployment_id,
+            COUNT(*) FILTER (WHERE status = 'CLOSED')::text AS closed,
+            COUNT(*) FILTER (WHERE status = 'OPEN')::text AS open,
+            COUNT(*) FILTER (WHERE status = 'CLOSED' AND pnl_usd > 0)::text AS wins,
+            SUM(pnl_usd) FILTER (WHERE status = 'CLOSED')::text AS net,
+            AVG(pnl_usd / NULLIF(risk_usd, 0)) FILTER (WHERE status = 'CLOSED')::text AS avg_r,
+            SUM(financing_usd) FILTER (WHERE status = 'CLOSED')::text AS financing
+       FROM paper_trades
+      WHERE session_id = $1 AND deployment_id IS NOT NULL
+      GROUP BY deployment_id`,
+    [userId],
+  );
+  return Object.fromEntries(
+    result.rows.map((row) => [
+      row.deployment_id,
+      {
+        closedTrades: Number(row.closed),
+        openTrades: Number(row.open),
+        wins: Number(row.wins),
+        netPnlUsd: Number(row.net ?? 0),
+        avgR: row.avg_r === null ? null : Number(row.avg_r),
+        financingUsd: Number(row.financing ?? 0),
+      },
+    ]),
+  );
+}
+
+/** The exact rules of a stored version, if it belongs to this user. */
+export async function getVersionDefinition(userId: string, versionId: string, db: Db = getPool()) {
+  const result = await db.query<{ definition: unknown }>(
+    "SELECT definition FROM tester_strategy_versions WHERE id = $1 AND user_id = $2",
+    [versionId, userId],
+  );
+  return result.rows[0]?.definition ?? null;
+}

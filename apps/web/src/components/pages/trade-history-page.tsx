@@ -65,7 +65,7 @@ export function TradeHistory({
                   variant="ghost"
                   size="sm"
                   key={value}
-                  className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === value ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                  className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === value ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
                   aria-pressed={filter === value}
                   onClick={() => setFilter(value)}
                 >
@@ -96,7 +96,7 @@ export function TradeHistory({
             <span>
               {filter === "CLOSED"
                 ? "Closed trades will appear here after you close a position or its stored candle hits a stop or target."
-                : "Paper trades saved to PostgreSQL will appear here."}
+                : "Your paper trades will appear here."}
             </span>
           </div>
         )}

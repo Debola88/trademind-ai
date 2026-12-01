@@ -6,20 +6,58 @@ import {
   type WalkForwardTune,
 } from "@trademind/shared/backtest/walk-forward";
 import type { DslCandle } from "@trademind/shared/strategy-dsl/interpreter";
-import { assertValidStrategy, PAIRS } from "@trademind/shared/strategy-dsl/schema";
+import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
+import {
+  getInstrument,
+  usdConversionSymbol,
+  type Instrument,
+} from "@trademind/shared/instruments/registry";
 
+/** The original FX defaults; each instrument now carries its own (see costsFor). */
 export const DEFAULT_COSTS: WalkForwardCosts = {
   spreadPips: 0.4,
   slippagePips: 0.2,
   commissionPerLotPerSideUsd: 3.5,
 };
 
+/** An instrument's typical costs, in the units the engine expects. */
+export function costsFor(instrument: Instrument): WalkForwardCosts {
+  return {
+    spreadPips: instrument.defaultCosts.spreadPoints,
+    slippagePips: instrument.defaultCosts.slippagePoints,
+    commissionPerLotPerSideUsd: instrument.defaultCosts.commissionPerLotPerSide,
+  };
+}
+
+/**
+ * Exchange rate at any moment from a pair's daily closes: the last close at or
+ * before that moment (the first close before the data starts).
+ */
+export function ratesFromDailyCloses(symbol: string, candles: DslCandle[]) {
+  const times = candles.map((candle) => Date.parse(candle.time));
+  return (timeMs: number) => {
+    if (candles.length === 0) return undefined;
+    let low = 0;
+    let high = candles.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (times[mid] <= timeMs) low = mid;
+      else high = mid - 1;
+    }
+    return { [symbol]: candles[low].close };
+  };
+}
+
 export type TestRequest = {
   definition: unknown;
+  /** Instrument symbols (the name predates CFDs). */
   pairs: string[];
   testDays?: number;
   tune?: WalkForwardTune | null;
+  /** Overrides every instrument's own typical costs. */
   costs?: WalkForwardCosts;
+  /** Overnight financing; on by default, as a real account would charge it. */
+  chargeFinancing?: boolean;
 };
 
 export type TestProgress = {
@@ -71,8 +109,8 @@ export async function runStrategyTest({
   if (pairs.length === 0 || new Set(pairs).size !== pairs.length) {
     throw new Error("Choose at least one pair, each only once.");
   }
-  const unsupported = pairs.filter((pair) => !(PAIRS as readonly string[]).includes(pair));
-  if (unsupported.length > 0) throw new Error(`Unsupported pair: ${unsupported.join(", ")}.`);
+  const unsupported = pairs.filter((pair) => !getInstrument(pair));
+  if (unsupported.length > 0) throw new Error(`Unsupported market: ${unsupported.join(", ")}.`);
   const testDays = request.testDays ?? 60;
   if (!Number.isFinite(testDays) || testDays < 7 || testDays > 365) {
     throw new Error("Test windows must be between 7 and 365 days.");
@@ -83,11 +121,17 @@ export async function runStrategyTest({
     const symbol = pairs[index];
     if (signal?.aborted) throw new TestCancelledError();
     onProgress?.({ stage: "loading", pair: symbol, done: index, total: pairs.length });
-    const [entryCandles, dailyCandles] = await Promise.all([
+    const instrument = getInstrument(symbol)!;
+    const conversionSymbol = usdConversionSymbol(instrument);
+    const [entryCandles, dailyCandles, conversionCandles] = await Promise.all([
       loadCandles(symbol, definition.entryTimeframe),
       loadCandles(symbol, "D1"),
+      conversionSymbol ? loadCandles(conversionSymbol, "D1") : Promise.resolve([]),
     ]);
     if (signal?.aborted) throw new TestCancelledError();
+    if (entryCandles.length === 0 || dailyCandles.length === 0) {
+      throw new Error(`No price history is stored for ${symbol} yet, so it cannot be tested. Choose another market or try again once its data has loaded.`);
+    }
 
     onProgress?.({ stage: "testing", pair: symbol, done: index, total: pairs.length });
     await yieldToEventLoop();
@@ -97,9 +141,11 @@ export async function runStrategyTest({
         symbol,
         entryCandles,
         dailyCandles,
-        costs: request.costs ?? DEFAULT_COSTS,
+        costs: request.costs ?? costsFor(instrument),
         testDays,
         tune: request.tune ?? null,
+        chargeFinancing: request.chargeFinancing ?? true,
+        conversionRatesAt: conversionSymbol ? ratesFromDailyCloses(conversionSymbol, conversionCandles) : undefined,
       }),
     );
   }

@@ -1,0 +1,28 @@
+{
+  "category": "transactional",
+  "description": "Sent when the Terms or Privacy Policy change.",
+  "preheader": "What changed in our Terms and Privacy Policy.",
+  "layout": true,
+  "variables": {
+    "effectiveDate": {
+      "required": true,
+      "sample": "1 December 2026",
+      "description": "When the new terms apply."
+    },
+    "summaryHtml": {
+      "required": true,
+      "sample": "<ul><li>Broker connections are now described.</li></ul>",
+      "description": "The summary of changes as trusted HTML."
+    },
+    "summaryText": {
+      "required": true,
+      "sample": "- Broker connections are now described.",
+      "description": "The same summary as plain text."
+    },
+    "reviewUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/terms",
+      "description": "Link to the terms."
+    }
+  }
+}

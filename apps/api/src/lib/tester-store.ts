@@ -3,8 +3,12 @@ import type { PoolClient } from "pg";
 import {
   assertValidStrategy,
   canonicalizeStrategy,
-  PAIRS,
 } from "@trademind/shared/strategy-dsl/schema";
+import {
+  getInstrument,
+  isInstrumentSymbol,
+  usdConversionSymbol,
+} from "@trademind/shared/instruments/registry";
 import { getPool } from "./market-data-store";
 
 type Db = Pick<PoolClient, "query">;
@@ -148,6 +152,22 @@ export function hashDefinition(definition: unknown) {
   return createHash("sha256").update(canonicalizeStrategy(definition)).digest("hex");
 }
 
+/**
+ * The id of the stored, never-edited version of these exact rules, creating it
+ * the first time. Identical rules (in any key order) share one version.
+ */
+export async function upsertVersion(db: Db, userId: string, strategyId: string | null, definition: unknown) {
+  const version = await db.query<{ id: string }>(
+    `INSERT INTO tester_strategy_versions (user_id, strategy_id, definition, definition_hash)
+     VALUES ($1, $2, $3::jsonb, $4)
+     ON CONFLICT (user_id, definition_hash)
+     DO UPDATE SET strategy_id = COALESCE(EXCLUDED.strategy_id, tester_strategy_versions.strategy_id)
+     RETURNING id`,
+    [userId, strategyId, JSON.stringify(definition), hashDefinition(definition)],
+  );
+  return version.rows[0].id;
+}
+
 export async function monthlyRunCount(userId: string, db: Db = getPool()) {
   const result = await db.query<{ count: string }>(
     `SELECT COUNT(*)::text AS count FROM tester_runs WHERE ${COUNTED_RUNS_SQL}`,
@@ -177,9 +197,10 @@ export async function startRun(
   if (
     pairs.length === 0 ||
     new Set(pairs).size !== pairs.length ||
-    pairs.some((pair) => !(PAIRS as readonly string[]).includes(pair))
+    pairs.length > 4 ||
+    pairs.some((pair) => !isInstrumentSymbol(pair))
   ) {
-    throw new TesterError("Choose between one and four supported pairs, each only once.", 400);
+    throw new TesterError("Choose between one and four supported markets, each only once.", 400);
   }
   const { testDays } = input.settings;
   if (!Number.isInteger(testDays) || testDays < 7 || testDays > 365) {
@@ -214,18 +235,11 @@ export async function startRun(
         throw new TesterError("That saved strategy was not found.", 404);
       }
     }
-    const version = await owned.query<{ id: string }>(
-      `INSERT INTO tester_strategy_versions (user_id, strategy_id, definition, definition_hash)
-       VALUES ($1, $2, $3::jsonb, $4)
-       ON CONFLICT (user_id, definition_hash)
-       DO UPDATE SET strategy_id = COALESCE(EXCLUDED.strategy_id, tester_strategy_versions.strategy_id)
-       RETURNING id`,
-      [input.userId, input.strategyId ?? null, JSON.stringify(definition), hashDefinition(definition)],
-    );
+    const versionId = await upsertVersion(owned, input.userId, input.strategyId ?? null, definition);
     const run = await owned.query<{ id: string }>(
       `INSERT INTO tester_runs (user_id, version_id, pairs, settings)
        VALUES ($1, $2, $3, $4::jsonb) RETURNING id`,
-      [input.userId, version.rows[0].id, pairs, JSON.stringify(input.settings)],
+      [input.userId, versionId, pairs, JSON.stringify(input.settings)],
     );
     await owned.query("COMMIT");
     return { runId: run.rows[0].id, used: used + 1, limit: input.testsPerMonth };
@@ -274,6 +288,15 @@ export async function getRunForDownload(userId: string, runId: string, db: Db = 
 }
 
 /** Whether a registered run may download this pair and timeframe right now. */
+/** Daily closes of the FX pair a tested market needs to convert its P&L into dollars. */
+export function isConversionDownload(run: Pick<RunForDownload, "pairs">, request: { symbol: string; timeframe: string }) {
+  if (request.timeframe !== "D1" || run.pairs.includes(request.symbol)) return false;
+  return run.pairs.some((pair) => {
+    const instrument = getInstrument(pair);
+    return instrument !== null && usdConversionSymbol(instrument) === request.symbol;
+  });
+}
+
 export function authorizeRunDownload(
   run: RunForDownload | null,
   request: { symbol: string; timeframe: string },
@@ -283,7 +306,7 @@ export function authorizeRunDownload(
   if (run.status !== "started" || nowMs - run.createdAt.getTime() > RUN_WINDOW_MS) {
     return { ok: false, status: 403, message: "This test is no longer active. Start a new test." };
   }
-  if (!run.pairs.includes(request.symbol)) {
+  if (!run.pairs.includes(request.symbol) && !isConversionDownload(run, request)) {
     return { ok: false, status: 403, message: `${request.symbol} is not part of this test.` };
   }
   if (request.timeframe !== "D1" && request.timeframe !== run.entryTimeframe) {
@@ -417,4 +440,57 @@ export async function getRun(userId: string, runId: string, db: Db = getPool()) 
         definition: row.definition,
       }
     : null;
+}
+
+export type LatestTest = {
+  runId: string;
+  versionHash: string;
+  createdAt: string;
+  tradeCount: number | null;
+  avgR: number | null;
+  profitFactor: number | null;
+  gatePassed: boolean | null;
+};
+
+/**
+ * The newest completed test of each saved strategy, with the hash of the rules
+ * it tested so the caller can tell whether the current rules were tested.
+ */
+export async function latestTestsByStrategy(userId: string, db: Db = getPool()): Promise<Record<string, LatestTest>> {
+  const result = await db.query<{
+    strategy_id: string;
+    id: string;
+    definition_hash: string;
+    created_at: Date;
+    trade_count: string | null;
+    avg_r: string | null;
+    profit_factor: string | null;
+    gate_passed: boolean | null;
+  }>(
+    `SELECT DISTINCT ON (v.strategy_id)
+            v.strategy_id, r.id, v.definition_hash, r.created_at,
+            r.report->>'tradeCount' AS trade_count,
+            r.report->'pooled'->>'avgR' AS avg_r,
+            r.report->'pooled'->>'profitFactor' AS profit_factor,
+            (r.report->'gate'->>'passed')::boolean AS gate_passed
+       FROM tester_runs r JOIN tester_strategy_versions v ON v.id = r.version_id
+      WHERE r.user_id = $1 AND r.status = 'completed' AND v.strategy_id IS NOT NULL
+      ORDER BY v.strategy_id, r.created_at DESC`,
+    [userId],
+  );
+  const number = (value: string | null) => (value === null || value === "" ? null : Number(value));
+  return Object.fromEntries(
+    result.rows.map((row) => [
+      row.strategy_id,
+      {
+        runId: row.id,
+        versionHash: row.definition_hash,
+        createdAt: row.created_at.toISOString(),
+        tradeCount: number(row.trade_count),
+        avgR: number(row.avg_r),
+        profitFactor: number(row.profit_factor),
+        gatePassed: row.gate_passed,
+      },
+    ]),
+  );
 }

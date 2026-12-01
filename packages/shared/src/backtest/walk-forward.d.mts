@@ -54,4 +54,8 @@ export declare function runWalkForward(options: {
   tune?: WalkForwardTune | null;
   minTrainTrades?: number;
   startingBalance?: number;
+  /** Charge overnight financing using the instrument's rates. */
+  chargeFinancing?: boolean;
+  /** Exchange rates at a moment, for instruments not quoted in USD. */
+  conversionRatesAt?: (timeMs: number) => Record<string, number> | undefined;
 }): StrategyWalkForwardResult;

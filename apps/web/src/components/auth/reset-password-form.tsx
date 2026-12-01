@@ -41,7 +41,7 @@ export default function ResetPasswordForm() {
 
   if (done) {
     return (
-      <AuthCard title="Password changed" footer={<Link href="/login" className="text-cyan-300 hover:underline">Sign in</Link>}>
+      <AuthCard title="Password changed" footer={<Link href="/login" className="text-brand-300 hover:underline">Sign in</Link>}>
         <Notice kind="success">Your password has been changed and you have been signed out everywhere. Sign in with the new one.</Notice>
       </AuthCard>
     );
@@ -51,7 +51,7 @@ export default function ResetPasswordForm() {
     return (
       <AuthCard
         title="This link is not valid"
-        footer={<Link href="/forgot-password" className="text-cyan-300 hover:underline">Request a new link</Link>}
+        footer={<Link href="/forgot-password" className="text-brand-300 hover:underline">Request a new link</Link>}
       >
         <Notice kind="error">The reset link is missing or incomplete. Open the link from your email again, or request a new one.</Notice>
       </AuthCard>
@@ -62,7 +62,7 @@ export default function ResetPasswordForm() {
     <AuthCard
       title="Choose a new password"
       subtitle="You will be signed out of every device after changing it."
-      footer={<Link href="/login" className="text-cyan-300 hover:underline">Back to sign in</Link>}
+      footer={<Link href="/login" className="text-brand-300 hover:underline">Back to sign in</Link>}
     >
       <form className="space-y-5" onSubmit={submit} noValidate>
         <PasswordField id="reset-password" name="password" label="New password" autoComplete="new-password" placeholder="At least 12 characters" />

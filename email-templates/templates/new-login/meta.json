@@ -1,0 +1,28 @@
+{
+  "category": "transactional",
+  "description": "Sent when the account signs in from a new device.",
+  "preheader": "A new device signed in to your account.",
+  "layout": true,
+  "variables": {
+    "time": {
+      "required": true,
+      "sample": "27 Nov 2026, 14:02 UTC",
+      "description": "When."
+    },
+    "device": {
+      "required": true,
+      "sample": "Safari on iPhone",
+      "description": "Device."
+    },
+    "location": {
+      "required": false,
+      "sample": "Lagos, Nigeria",
+      "description": "Approximate location, if known."
+    },
+    "securityUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/settings",
+      "description": "Settings link."
+    }
+  }
+}

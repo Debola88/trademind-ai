@@ -13,7 +13,7 @@ const EMA_BREAKOUT_BASE = {
   },
 };
 
-export const STRATEGY_PRESETS = Object.freeze([
+const LIBRARY_PRESETS = [
   {
     id: "ema-breakout-swing",
     name: "50 EMA breakout (swing)",
@@ -168,7 +168,121 @@ export const STRATEGY_PRESETS = Object.freeze([
       filters: { minRewardRisk: 1.5 },
     },
   },
-]);
+];
+
+// The platform's two official strategies, written in the same rule format as
+// any user strategy so they can be copied, edited, tested and run like one.
+// They follow the hand-coded originals (strategy/trend-pullback.mjs and
+// strategy/trend-trading.mjs) except where the rule format cannot express a
+// detail; each summary says what differs. tests/preset-parity.test.mjs checks
+// how closely their entries agree with the originals.
+const OFFICIAL_PRESETS = [
+  {
+    id: "official-trend-pullback",
+    name: "Trend pullback (official)",
+    official: true,
+    summary:
+      "The platform's main strategy. Daily trend from the 50 and 200 EMAs; on the hourly chart, price must have touched the 20 EMA within the last five candles and close back beyond it, in the trend's direction. Stop 0.25 ATR beyond the low (or high) of the last five candles, skipped if wider than 2 ATR. Differs from the original in one way: the target is a flat 2R rather than the nearest daily swing capped at 2R.",
+    historicalResult: { tested: false },
+    definition: {
+      meta: { name: "Trend pullback (official)", description: "Daily 50/200 EMA trend; hourly 20 EMA pullback; 2R target." },
+      entryTimeframe: "H1",
+      series: {
+        close: { type: "price", field: "close" },
+        low: { type: "price", field: "low" },
+        high: { type: "price", field: "high" },
+        ema20: { type: "ema", period: 20 },
+        dailyClose: { type: "price", field: "close", timeframe: "D1" },
+        dailyEma50: { type: "ema", period: 50, timeframe: "D1" },
+        dailyEma200: { type: "ema", period: 200, timeframe: "D1" },
+        recentLow: { type: "lowest", period: 5, source: "low" },
+        recentHigh: { type: "highest", period: 5, source: "high" },
+      },
+      entry: {
+        long: {
+          all: [
+            { op: ">", left: "dailyClose", right: "dailyEma200" },
+            { op: ">", left: "dailyEma50", right: "dailyEma200" },
+            { any: [0, 1, 2, 3, 4].map((offset) => ({ op: "<=", left: { series: "low", offset }, right: { series: "ema20", offset } })) },
+            { op: ">", left: "close", right: "ema20" },
+            { op: ">", left: "close", right: { series: "close", offset: 1 } },
+          ],
+        },
+        short: {
+          all: [
+            { op: "<", left: "dailyClose", right: "dailyEma200" },
+            { op: "<", left: "dailyEma50", right: "dailyEma200" },
+            { any: [0, 1, 2, 3, 4].map((offset) => ({ op: ">=", left: { series: "high", offset }, right: { series: "ema20", offset } })) },
+            { op: "<", left: "close", right: "ema20" },
+            { op: "<", left: "close", right: { series: "close", offset: 1 } },
+          ],
+        },
+      },
+      stop: { type: "swing", longSeries: "recentLow", shortSeries: "recentHigh", bufferAtr: 0.25, maxStopAtr: 2 },
+      target: { type: "rr", r: 2 },
+      filters: { minRewardRisk: 1.5 },
+    },
+  },
+  {
+    id: "official-trend-trading",
+    name: "Trend trading (official)",
+    official: true,
+    summary:
+      "Momentum in the daily trend's direction. Hourly close beyond the 20 EMA, 20 EMA beyond the 50 EMA, RSI(14) on the right side of 50, and the stochastic %K above %D and rising (mirrored for sells). Stop 0.25 ATR beyond the low (or high) of the last ten candles, skipped if wider than 2 ATR; 2R target; closes early if the opposite setup appears.",
+    historicalResult: { tested: false },
+    definition: {
+      meta: { name: "Trend trading (official)", description: "Daily trend; hourly EMA, RSI and stochastic momentum; 2R target." },
+      entryTimeframe: "H1",
+      series: {
+        close: { type: "price", field: "close" },
+        ema20: { type: "ema", period: 20 },
+        ema50: { type: "ema", period: 50 },
+        rsi14: { type: "rsi", period: 14 },
+        stochK: { type: "stochastic", kPeriod: 14, dPeriod: 3, output: "k" },
+        stochD: { type: "stochastic", kPeriod: 14, dPeriod: 3, output: "d" },
+        dailyClose: { type: "price", field: "close", timeframe: "D1" },
+        dailyEma50: { type: "ema", period: 50, timeframe: "D1" },
+        dailyEma200: { type: "ema", period: 200, timeframe: "D1" },
+        recentLow: { type: "lowest", period: 10, source: "low" },
+        recentHigh: { type: "highest", period: 10, source: "high" },
+      },
+      entry: {
+        long: {
+          all: [
+            { op: ">", left: "dailyClose", right: "dailyEma200" },
+            { op: ">", left: "dailyEma50", right: "dailyEma200" },
+            { op: ">", left: "close", right: "ema20" },
+            { op: ">", left: "ema20", right: "ema50" },
+            { op: ">=", left: "rsi14", right: 50 },
+            { op: ">=", left: "stochK", right: "stochD" },
+            { op: ">=", left: "stochK", right: { series: "stochK", offset: 1 } },
+          ],
+        },
+        short: {
+          all: [
+            { op: "<", left: "dailyClose", right: "dailyEma200" },
+            { op: "<", left: "dailyEma50", right: "dailyEma200" },
+            { op: "<", left: "close", right: "ema20" },
+            { op: "<", left: "ema20", right: "ema50" },
+            { op: "<=", left: "rsi14", right: 50 },
+            { op: "<=", left: "stochK", right: "stochD" },
+            { op: "<=", left: "stochK", right: { series: "stochK", offset: 1 } },
+          ],
+        },
+      },
+      stop: { type: "swing", longSeries: "recentLow", shortSeries: "recentHigh", bufferAtr: 0.25, maxStopAtr: 2 },
+      target: { type: "rr", r: 2 },
+      exits: {
+        long: [{ all: [{ op: "<", left: "close", right: "ema20" }, { op: "<", left: "ema20", right: "ema50" }] }],
+        short: [{ all: [{ op: ">", left: "close", right: "ema20" }, { op: ">", left: "ema20", right: "ema50" }] }],
+      },
+    },
+  },
+];
+
+export const STRATEGY_PRESETS = Object.freeze([...OFFICIAL_PRESETS, ...LIBRARY_PRESETS]);
+
+export const OFFICIAL_PRESET_IDS = Object.freeze(OFFICIAL_PRESETS.map((preset) => preset.id));
 
 export function getPreset(id) {
   return STRATEGY_PRESETS.find((preset) => preset.id === id) ?? null;

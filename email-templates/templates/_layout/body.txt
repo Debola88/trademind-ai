@@ -1,0 +1,9 @@
+{{brandName}}
+
+{{{content}}}
+
+--
+{{#if unsubscribeUrl}}Email preferences: {{preferencesUrl}}
+Unsubscribe: {{unsubscribeUrl}}
+{{/if}}Trading involves risk. Nothing in this email is financial advice.
+© {{year}} {{brandName}}

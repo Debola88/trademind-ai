@@ -1,0 +1,18 @@
+{
+  "category": "community_digest",
+  "description": "Someone asked to connect.",
+  "preheader": "A trader asked to connect with you.",
+  "layout": true,
+  "variables": {
+    "fromUsername": {
+      "required": true,
+      "sample": "fx_tunde",
+      "description": "Who."
+    },
+    "url": {
+      "required": true,
+      "sample": "https://corratrade.example/community",
+      "description": "Link."
+    }
+  }
+}

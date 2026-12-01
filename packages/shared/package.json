@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "dependencies": {
+    "@trademind/email-templates": "*"
+  },
   "exports": {
     "./ai-signal-analysis": "./src/ai-signal-analysis.ts",
     "./market-data-freshness": {
@@ -78,6 +81,70 @@
     "./tester/candle-codec": {
       "types": "./src/tester/candle-codec.d.mts",
       "import": "./src/tester/candle-codec.mjs"
+    },
+    "./instruments/registry": {
+      "types": "./src/instruments/registry.d.mts",
+      "import": "./src/instruments/registry.mjs"
+    },
+    "./instruments/sizing": {
+      "types": "./src/instruments/sizing.d.mts",
+      "import": "./src/instruments/sizing.mjs"
+    },
+    "./instruments/trading-hours": {
+      "types": "./src/instruments/trading-hours.d.mts",
+      "import": "./src/instruments/trading-hours.mjs"
+    },
+    "./instruments/market-access": {
+      "types": "./src/instruments/market-access.d.mts",
+      "import": "./src/instruments/market-access.mjs"
+    },
+    "./strategy-runner/live": {
+      "types": "./src/strategy-runner/live.d.mts",
+      "import": "./src/strategy-runner/live.mjs"
+    },
+    "./strategy-runner/drift": {
+      "types": "./src/strategy-runner/drift.d.mts",
+      "import": "./src/strategy-runner/drift.mjs"
+    },
+    "./backtest/trade-exit": {
+      "types": "./src/backtest/trade-exit.d.mts",
+      "import": "./src/backtest/trade-exit.mjs"
+    },
+    "./nl-strategy/prompt": {
+      "types": "./src/nl-strategy/prompt.d.mts",
+      "import": "./src/nl-strategy/prompt.mjs"
+    },
+    "./nl-strategy/patch": {
+      "types": "./src/nl-strategy/patch.d.mts",
+      "import": "./src/nl-strategy/patch.mjs"
+    },
+    "./nl-strategy/guided": {
+      "types": "./src/nl-strategy/guided.d.mts",
+      "import": "./src/nl-strategy/guided.mjs"
+    },
+    "./email/templates": {
+      "types": "./src/email/templates.d.mts",
+      "import": "./src/email/templates.mjs"
+    },
+    "./analytics/events": {
+      "types": "./src/analytics/events.d.mts",
+      "import": "./src/analytics/events.mjs"
+    },
+    "./execution/plan": {
+      "types": "./src/execution/plan.d.mts",
+      "import": "./src/execution/plan.mjs"
+    },
+    "./execution/agreement": {
+      "types": "./src/execution/agreement.d.mts",
+      "import": "./src/execution/agreement.mjs"
+    },
+    "./community/rules": {
+      "types": "./src/community/rules.d.mts",
+      "import": "./src/community/rules.mjs"
+    },
+    "./flags": {
+      "types": "./src/flags.d.mts",
+      "import": "./src/flags.mjs"
     },
     "./brand": {
       "types": "./src/brand.d.mts",

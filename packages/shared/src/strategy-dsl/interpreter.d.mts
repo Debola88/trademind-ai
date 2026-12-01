@@ -19,6 +19,8 @@ export type PreparedStrategy = {
   entry(index: number): DslSignal | null;
   exit(index: number, direction: "BUY" | "SELL"): boolean;
   timeStopCandles: number | null;
+  /** Close before the weekend close and do not enter into it (engine applies it). */
+  avoidWeekendHold: boolean;
   riskPercent: number;
   maxDailyLosses: number | null;
 };

@@ -1,0 +1,5 @@
+What you missed
+
+{{#each items}}#{{channel}} · {{fromUsername}}: {{excerpt}}
+{{/each}}
+Open the community: {{url}}

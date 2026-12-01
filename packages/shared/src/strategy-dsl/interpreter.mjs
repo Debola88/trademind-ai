@@ -9,6 +9,7 @@
 // candle had closed, and every indicator is causal (see indicators.mjs).
 import { assertValidStrategy } from "./schema.mjs";
 import { atrSeries, computeSeries } from "./indicators.mjs";
+import { getInstrument } from "../instruments/registry.mjs";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -18,7 +19,10 @@ const BUCKET_MS = { M15: 15 * MINUTE, H1: HOUR, H4: 4 * HOUR };
 
 const timeOf = (candle) => Date.parse(candle.time);
 
+/** One point for the symbol, from the instrument registry (FX fallback for unknown symbols). */
 export function defaultPipSize(symbol) {
+  const instrument = getInstrument(symbol);
+  if (instrument) return instrument.pipSize;
   return String(symbol ?? "").endsWith("JPY") ? 0.01 : 0.0001;
 }
 
@@ -207,11 +211,28 @@ export function compileStrategy(input) {
       }
     }
 
+    // Start time of the trading session each candle belongs to: a gap of more
+    // than one and a half candles between neighbours means the market was shut.
+    const openGapMinutes = definition.filters.avoidOpenGapMinutes;
+    const sessionStart = openGapMinutes === undefined ? null : new Array(entryCandles.length);
+    if (sessionStart) {
+      for (let index = 0; index < entryCandles.length; index += 1) {
+        const time = timeOf(entryCandles[index]);
+        const gap = index === 0 ? Infinity : time - timeOf(entryCandles[index - 1]);
+        sessionStart[index] = gap > entryMs * 1.5 ? time : sessionStart[index - 1];
+      }
+    }
+
     function passesFilters(i) {
       const { sessions, days } = definition.filters;
       const date = new Date(timeOf(entryCandles[i]));
       if (days && !days.includes(date.getUTCDay())) return false;
       if (sessions && !sessions.some((session) => inSession(date.getUTCHours(), session))) return false;
+      if (sessionStart && i > 0) {
+        // The signal candle's close is when the trade decision is made.
+        const minutesSinceOpen = (timeOf(entryCandles[i]) + entryMs - sessionStart[i]) / MINUTE;
+        if (sessionStart[i] !== timeOf(entryCandles[0]) && minutesSinceOpen <= openGapMinutes) return false;
+      }
       return true;
     }
 
@@ -234,8 +255,11 @@ export function compileStrategy(input) {
           if (level === null) return null;
           return isBuy ? level - buffer : level + buffer;
         }
-        default:
-          return isBuy ? candle.close - stop.pips * pipSize : candle.close + stop.pips * pipSize;
+        default: {
+          // "pips" and "points" are the same distance in instrument points.
+          const distance = (stop.type === "points" ? stop.points : stop.pips) * pipSize;
+          return isBuy ? candle.close - distance : candle.close + distance;
+        }
       }
     }
 
@@ -307,6 +331,7 @@ export function compileStrategy(input) {
       entry,
       exit,
       timeStopCandles: definition.timeStopCandles ?? null,
+      avoidWeekendHold: definition.filters.avoidWeekendHold === true,
       riskPercent: definition.risk.riskPercent,
       maxDailyLosses: definition.risk.maxDailyLosses ?? null,
     };

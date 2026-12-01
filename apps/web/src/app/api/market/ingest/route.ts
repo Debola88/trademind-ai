@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ingestProviderCandles,
-  marketSymbols,
+  isMarketSymbol,
   marketTimeframes,
 } from "@trademind/api/lib/market-data-store";
 import {
@@ -51,10 +51,10 @@ export async function POST(request: NextRequest) {
   const count = input.count ?? (mode === "backfill" ? 5_000 : 10);
   if (
     typeof symbol !== "string" ||
-    !marketSymbols.includes(symbol as (typeof marketSymbols)[number])
+    !isMarketSymbol(symbol)
   ) {
     return NextResponse.json(
-      { error: "Choose a supported currency pair." },
+      { error: "Choose a supported market." },
       { status: 400 },
     );
   }
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const result = await ingestProviderCandles({
-      symbol: symbol as (typeof marketSymbols)[number],
+      symbol,
       timeframe: timeframe as (typeof marketTimeframes)[number],
       count,
       allowShortfall: mode === "backfill",

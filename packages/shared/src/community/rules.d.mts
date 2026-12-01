@@ -1,0 +1,10 @@
+export declare const USERNAME_PATTERN: RegExp;
+export declare const MAX_MESSAGE_LENGTH: number;
+export declare const POSTS_PER_MINUTE: number;
+export declare const NEW_ACCOUNT_LINK_HOURS: number;
+export declare function usernameProblem(raw: unknown): string | null;
+export declare function normalizeUsername(raw: unknown): string;
+export declare function extractMentions(body: string): string[];
+export declare function containsLink(body: string): boolean;
+export declare function prepareMessage(raw: unknown): { ok: true; body: string } | { ok: false; error: string };
+export declare function messageParts(body: string): Array<{ type: "text" | "mention"; value: string }>;

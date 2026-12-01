@@ -43,8 +43,8 @@ export function RunHistory({
         <p className="micro-disclaimer">No tests yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-xs text-slate-300">
-            <thead className="text-slate-500">
+          <table className="w-full min-w-[640px] text-left text-xs text-zinc-300">
+            <thead className="text-zinc-500">
               <tr>
                 <th className="py-2 pr-3 font-medium">When</th>
                 <th className="py-2 pr-3 font-medium">Strategy</th>
@@ -59,9 +59,9 @@ export function RunHistory({
               {runs.map((run) => {
                 const done = run.status === "completed";
                 return (
-                  <tr key={run.id} className={cx("border-t border-slate-800", run.id === viewingId && "bg-cyan-400/5")}>
+                  <tr key={run.id} className={cx("border-t border-zinc-800", run.id === viewingId && "bg-brand-400/5")}>
                     <td className="py-2 pr-3">{run.createdAt.slice(0, 16).replace("T", " ")}</td>
-                    <td className="py-2 pr-3 text-slate-100">{run.strategyName}</td>
+                    <td className="py-2 pr-3 text-zinc-100">{run.strategyName}</td>
                     <td className="py-2 pr-3">{run.pairs.join(", ")}</td>
                     <td className="py-2 pr-3">{done ? run.tradeCount : "-"}</td>
                     <td className={cx("py-2 pr-3", done && ((run.avgR ?? 0) >= 0 ? "green" : "red"))}>

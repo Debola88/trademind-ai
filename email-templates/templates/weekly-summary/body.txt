@@ -1,0 +1,6 @@
+Your week in review
+
+{{#each rows}}{{name}}: {{trades}} trades, {{pnl}}
+{{/each}}Total: {{totals.trades}} trades, {{totals.pnl}}
+
+Open my strategies: {{strategiesUrl}}

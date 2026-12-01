@@ -1,4 +1,5 @@
 import { PLAN_LIMITS, type PlanLimits } from "@trademind/shared/tester/entitlements";
+import { getInstrument } from "@trademind/shared/instruments/registry";
 
 // Wording for the Plan & billing page, kept as plain functions so it can be tested.
 
@@ -61,16 +62,31 @@ const TIMEFRAME_WORDS: Record<string, string> = { M15: "15-minute", H1: "1-hour"
 export type ComparisonRow = { label: string; free: string; pro: string };
 
 /** The Free versus Pro table, generated from the same limits the server enforces. */
-export function comparisonRows(plans: { free: PlanLimits; pro: PlanLimits } = PLAN_LIMITS): ComparisonRow[] {
-  const pairs = (plan: PlanLimits) => (plan.pairs.length === 1 ? plan.pairs[0] : `${plan.pairs.length} pairs`);
+export function comparisonRows(
+  plans: { free: PlanLimits; pro: PlanLimits } = PLAN_LIMITS,
+  { cfdEnabled = false, nlStrategyEnabled = false }: { cfdEnabled?: boolean; nlStrategyEnabled?: boolean } = {},
+): ComparisonRow[] {
+  // Markets a plan includes that are actually offered: CFDs only once switched on.
+  const pairs = (plan: PlanLimits) => {
+    const offered = plan.pairs.filter((symbol) => cfdEnabled || getInstrument(symbol)?.assetClass === "fx");
+    if (offered.length === 1) return offered[0];
+    const fx = offered.filter((symbol) => getInstrument(symbol)?.assetClass === "fx").length;
+    const cfds = offered.length - fx;
+    return cfds > 0 ? `${fx} FX pairs, ${cfds} CFD markets` : `${fx} FX pairs`;
+  };
   const frames = (plan: PlanLimits) => plan.entryTimeframes.map((frame) => TIMEFRAME_WORDS[frame] ?? frame).join(", ");
   const history = (plan: PlanLimits) =>
     plan.historyDays >= 365 * 2 ? `${Math.round(plan.historyDays / 365)} years` : `${Math.round(plan.historyDays / 30)} months`;
   return [
-    { label: "Currency pairs", free: pairs(plans.free), pro: pairs(plans.pro) },
+    { label: "Markets", free: pairs(plans.free), pro: pairs(plans.pro) },
     { label: "Entry charts", free: frames(plans.free), pro: frames(plans.pro) },
     { label: "History for entry charts", free: history(plans.free), pro: history(plans.pro) },
     { label: "Tests per month", free: countText(plans.free.testsPerMonth), pro: countText(plans.pro.testsPerMonth) },
     { label: "Saved strategies", free: String(plans.free.savedStrategies), pro: String(plans.pro.savedStrategies) },
+    { label: "Strategies running at once", free: String(plans.free.activeDeployments), pro: String(plans.pro.activeDeployments) },
+    // Only listed once describing strategies in words is switched on.
+    ...(nlStrategyEnabled
+      ? [{ label: "Strategies described in words, per day", free: plans.free.translationsPerDay === 0 ? "Not included" : countText(plans.free.translationsPerDay), pro: countText(plans.pro.translationsPerDay) }]
+      : []),
   ];
 }

@@ -5,6 +5,7 @@ import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { authorizeStrategy } from "@trademind/shared/tester/entitlements";
 import { readJson, requireUser } from "../../../../lib/server/http";
 import { isUuid, testerErrorResponse } from "../../../../lib/server/tester-http";
+import { marketAccessFor } from "../../../../lib/server/market-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
   }
   const pairs = body.pairs.filter((pair): pair is string => typeof pair === "string");
   if (pairs.length !== body.pairs.length) {
-    return NextResponse.json({ error: "pairs must be a list of pair names." }, { status: 400 });
+    return NextResponse.json({ error: "pairs must be a list of market symbols." }, { status: 400 });
   }
   const strategyId = body.strategyId === undefined || body.strategyId === null ? null : String(body.strategyId);
   if (strategyId !== null && !isUuid(strategyId)) {
@@ -63,6 +64,10 @@ export async function POST(request: NextRequest) {
   if (!allowed.ok) return NextResponse.json({ error: allowed.message }, { status: allowed.status });
 
   try {
+    const access = await marketAccessFor(auth.user.id, pairs);
+    if (!access.ok) {
+      return NextResponse.json({ error: access.message, code: access.code }, { status: access.status });
+    }
     const started = await startRun({
       userId: auth.user.id,
       definition: checked.definition,

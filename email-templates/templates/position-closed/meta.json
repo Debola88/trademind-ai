@@ -1,0 +1,43 @@
+{
+  "category": "trade_alerts",
+  "description": "A trade was closed (paper or broker).",
+  "preheader": "A position from your strategy was closed.",
+  "layout": true,
+  "variables": {
+    "instrument": {
+      "required": true,
+      "sample": "GBP/USD",
+      "description": "Market."
+    },
+    "pnl": {
+      "required": true,
+      "sample": "+$182.40",
+      "description": "Signed result."
+    },
+    "rMultiple": {
+      "required": true,
+      "sample": "+1.82R",
+      "description": "Result in R."
+    },
+    "exitReason": {
+      "required": true,
+      "sample": "its target",
+      "description": "Stop, target, rule exit, time stop or weekend close."
+    },
+    "strategyName": {
+      "required": true,
+      "sample": "Trend pullback",
+      "description": "Strategy."
+    },
+    "account": {
+      "required": true,
+      "sample": "Paper",
+      "description": "Paper or the broker account."
+    },
+    "tradeUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/strategies",
+      "description": "Link."
+    }
+  }
+}

@@ -5,15 +5,19 @@
   "type": "module",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "email-templates"
   ],
   "scripts": {
     "dev": "npm run dev --workspace @trademind/web",
+    "email:check": "npm run check --workspace @trademind/email-templates",
+    "email:build": "npm run build --workspace @trademind/email-templates",
     "dev:web": "npm run dev --workspace @trademind/web",
     "build": "npm run build --workspace @trademind/web",
     "start": "npm run start --workspace @trademind/web",
     "lint": "eslint apps packages scripts tests",
     "test": "node scripts/run-tests.mjs",
+    "db:migrate": "tsx scripts/db-migrate.mjs",
     "strategy:validate": "tsx scripts/validate-strategy.ts",
     "auth:create-user": "npm run auth:create-user --workspace @trademind/api",
     "market-data:backfill": "npm run market-data:backfill --workspace @trademind/api",

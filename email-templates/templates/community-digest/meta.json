@@ -1,0 +1,29 @@
+{
+  "category": "community_digest",
+  "description": "A digest of community activity.",
+  "preheader": "What you missed in the community.",
+  "layout": true,
+  "variables": {
+    "count": {
+      "required": true,
+      "sample": 12,
+      "description": "Number of new messages."
+    },
+    "items": {
+      "required": true,
+      "sample": [
+        {
+          "channel": "general",
+          "fromUsername": "fx_tunde",
+          "excerpt": "Anyone trading the London open?"
+        }
+      ],
+      "description": "channel, fromUsername, excerpt per item."
+    },
+    "url": {
+      "required": true,
+      "sample": "https://corratrade.example/community",
+      "description": "Link."
+    }
+  }
+}

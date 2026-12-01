@@ -68,7 +68,7 @@ test("invalid requests are rejected before any data is loaded", async () => {
   await assert.rejects(attempt({ definition: {}, pairs: ["EUR/USD"] }), /Invalid strategy definition/);
   await assert.rejects(attempt({ definition, pairs: [] }), /at least one pair/);
   await assert.rejects(attempt({ definition, pairs: ["EUR/USD", "EUR/USD"] }), /each only once/);
-  await assert.rejects(attempt({ definition, pairs: ["EUR/CHF"] }), /Unsupported pair/);
+  await assert.rejects(attempt({ definition, pairs: ["EUR/CHF"] }), /Unsupported market/);
   await assert.rejects(attempt({ definition, pairs: ["EUR/USD"], testDays: 1 }), /between 7 and 365/);
   assert.deepEqual(calls, []);
 });

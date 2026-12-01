@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { STRATEGY_PRESETS, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
-import { PAIRS, validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { isCfd } from "@trademind/shared/instruments/registry";
+import { cfdAccessReady, useMarkets } from "@/lib/client/use-markets";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,6 +27,8 @@ import { ReportView } from "../tester/report-view";
 import { ReportDownload } from "../tester/report-download";
 import { RunHistory } from "../tester/run-history";
 import { SavedStrategies } from "../tester/saved-strategies";
+import { InstrumentPicker } from "../markets/instrument-picker";
+import { CfdAccess } from "../markets/cfd-access";
 import { PanelTitle, cx } from "./shared";
 
 function presetResultLine(preset: StrategyPreset) {
@@ -133,6 +137,10 @@ export function TesterPage() {
       .then((result) => {
         setStrategies(result.strategies);
         setStrategyLimit(result.limit);
+        // /tester?strategy=<id> (from My strategies) opens that strategy for editing.
+        const wanted = new URLSearchParams(window.location.search).get("strategy");
+        const match = wanted ? result.strategies.find((item) => item.id === wanted) : undefined;
+        if (match) openStrategy(match);
       })
       .catch((cause) => {
         setStrategyError(messageOf(cause));
@@ -155,7 +163,10 @@ export function TesterPage() {
   const currentRules = useMemo(() => JSON.stringify(definition), [definition]);
   const days = Number(testDays);
   const daysValid = Number.isInteger(days) && days >= 7 && days <= 365;
-  const canRun = !running && syntaxError === null && validation.valid && pairs.length > 0 && daysValid;
+  const markets = useMarkets();
+  const wantsCfds = pairs.some((pair) => isCfd(pair));
+  const cfdBlocked = wantsCfds && (markets.status.name !== "ready" || !cfdAccessReady(markets.status.data));
+  const canRun = !running && syntaxError === null && validation.valid && pairs.length > 0 && daysValid && !cfdBlocked;
   const canSave = syntaxError === null && validation.valid;
 
   function applyDefinition(next: unknown) {
@@ -189,10 +200,6 @@ export function TesterPage() {
     applyDefinition(newStrategy());
     setOutcome(null);
     setViewing(null);
-  }
-
-  function togglePair(pair: string) {
-    setPairs((current) => (current.includes(pair) ? current.filter((item) => item !== pair) : [...current, pair]));
   }
 
   async function closeRun(runId: string, result: { report: StoredReport } | { error: string }) {
@@ -357,13 +364,13 @@ export function TesterPage() {
               aria-pressed={preset.id === presetId}
               className={cx(
                 "rounded-md border p-3 text-left text-xs transition-colors",
-                preset.id === presetId ? "border-cyan-400 bg-cyan-400/10" : "border-slate-700 hover:border-slate-500",
+                preset.id === presetId ? "border-brand-400 bg-brand-400/10" : "border-zinc-700 hover:border-zinc-500",
               )}
             >
-              <strong className="block text-sm text-slate-100">{preset.name}</strong>
-              <span className="mt-1 block text-slate-400">{preset.summary}</span>
+              <strong className="block text-sm text-zinc-100">{preset.name}</strong>
+              <span className="mt-1 block text-zinc-400">{preset.summary}</span>
               <span
-                className={cx("mt-2 block font-medium", preset.historicalResult.tested ? "red" : "text-slate-500")}
+                className={cx("mt-2 block font-medium", preset.historicalResult.tested ? "red" : "text-zinc-500")}
               >
                 {presetResultLine(preset)}
               </span>
@@ -458,17 +465,23 @@ export function TesterPage() {
 
       <section className="panel">
         <PanelTitle title="Run" subtitle="Each run uses unseen windows of the length below; nothing is tuned." />
+        <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+          {markets.status.name === "ready" ? (
+            <InstrumentPicker state={markets.status.data} value={pairs} onChange={setPairs} disabled={running} />
+          ) : markets.status.name === "loading" ? (
+            <div className="h-72 animate-pulse rounded-lg border border-zinc-800 bg-zinc-900/40" aria-label="Loading markets" />
+          ) : (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 p-3 text-xs text-rose-200">
+              <p role="alert">{markets.status.message}</p>
+              <Button size="sm" variant="secondary" onClick={() => void markets.reload()}>Retry</Button>
+            </div>
+          )}
+          {wantsCfds && markets.status.name === "ready" && !cfdAccessReady(markets.status.data) && (
+            <CfdAccess state={markets.status.data} update={markets.update} />
+          )}
+        </div>
         <div className="flex flex-wrap items-end gap-6">
-          <fieldset className="flex flex-wrap gap-4 text-xs text-slate-200">
-            <legend className="mb-1 text-slate-400">Pairs</legend>
-            {PAIRS.map((pair) => (
-              <label key={pair} className="flex items-center gap-2">
-                <input type="checkbox" checked={pairs.includes(pair)} onChange={() => togglePair(pair)} disabled={running} />
-                {pair}
-              </label>
-            ))}
-          </fieldset>
-          <label className="text-xs text-slate-400">
+          <label className="text-xs text-zinc-400">
             Test window (days)
             <Input
               value={testDays}

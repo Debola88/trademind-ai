@@ -8,13 +8,13 @@ export function cn(...inputs: ClassValue[]) {
 
 const variantClasses = {
   default:
-    "bg-cyan-300 text-slate-950 shadow-sm hover:bg-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+    "bg-brand-300 text-zinc-950 shadow-sm hover:bg-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400",
   secondary:
-    "border border-slate-700 bg-slate-900 text-slate-100 shadow-sm hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+    "border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-sm hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400",
   ghost:
-    "text-slate-300 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+    "text-zinc-300 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400",
   outline:
-    "border border-slate-700 bg-transparent text-slate-100 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+    "border border-zinc-700 bg-transparent text-zinc-100 hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400",
   destructive:
     "bg-rose-500 text-white shadow-sm hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300",
 } as const;

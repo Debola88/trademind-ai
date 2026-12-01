@@ -67,14 +67,14 @@ export function SavedStrategies({
       ) : strategies.length === 0 ? (
         <p className="micro-disclaimer">Nothing saved yet.</p>
       ) : (
-        <ul className="divide-y divide-slate-800 text-xs">
+        <ul className="divide-y divide-zinc-800 text-xs">
           {strategies.map((strategy) => (
             <li key={strategy.id} className="flex flex-wrap items-center gap-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-slate-100">
+              <span className="min-w-0 flex-1 truncate text-zinc-100">
                 {strategy.name}
-                {strategy.id === currentId && <span className="ml-2 text-cyan-300">(open)</span>}
+                {strategy.id === currentId && <span className="ml-2 text-brand-300">(open)</span>}
               </span>
-              <span className="text-slate-500">updated {strategy.updatedAt.slice(0, 10)}</span>
+              <span className="text-zinc-500">updated {strategy.updatedAt.slice(0, 10)}</span>
               <SmallButton onClick={() => onLoad(strategy)} disabled={busy}>
                 Open
               </SmallButton>

@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { decideIntent, handleBrokerSignal, haltTrading, reconcileOpenOrders, AUTO_PAUSE_AFTER_FAILURES } from "../apps/api/src/lib/execution/service.ts";
+import { BrokerError } from "../apps/api/src/lib/brokers/types.ts";
+import { requireInstrument } from "../packages/shared/src/instruments/registry.mjs";
+
+const USER = "11111111-1111-1111-1111-111111111111";
+const NOW = new Date("2026-11-25T12:00:30Z"); // a Wednesday
+
+/** Just enough of the database for the execution service. */
+function fakeDb({ approval = "approve_each", halted = false } = {}) {
+  const state = { intents: [], audit: [], failures: 0, paused: [], halted };
+  const db = {
+    state,
+    async query(sql, params = []) {
+      const text = sql.replace(/\s+/g, " ").trim();
+      if (text.startsWith("SELECT trading_halted_at IS NOT NULL")) return { rows: [{ halted: state.halted }] };
+      if (text.startsWith("UPDATE auth_users SET trading_halted_at = COALESCE")) { state.halted = true; return { rows: [] }; }
+      if (text.startsWith("SELECT approval")) {
+        return { rows: [{ approval, max_risk_percent: "1", max_daily_loss_percent: "3", max_open_positions: 2, max_leverage: "30" }] };
+      }
+      if (text.startsWith("SELECT COUNT(*) FILTER (WHERE state IN ('approved', 'submitted', 'open'))")) {
+        return { rows: [{ open: String(state.intents.filter((i) => ["approved", "submitted", "open"].includes(i.state)).length), loss: null }] };
+      }
+      if (text.startsWith("INSERT INTO order_intents")) {
+        if (state.intents.some((i) => i.signal_id === params[3])) return { rows: [] };
+        const intent = {
+          id: `intent-${state.intents.length + 1}`, user_id: params[0], deployment_id: params[1], connection_id: params[2], signal_id: params[3], symbol: params[5],
+          broker_symbol: params[6], direction: params[7], units: String(params[8]), planned_entry: String(params[9]), stop_loss: String(params[10]),
+          take_profit: params[11] === null ? null : String(params[11]), risk_amount: String(params[12]), account_currency: params[13], state: params[14], expires_at: params[15],
+          broker_position_id: null, fill_price: null,
+        };
+        state.intents.push(intent);
+        return { rows: [{ id: intent.id }] };
+      }
+      if (text.startsWith("INSERT INTO execution_audit_log")) { state.audit.push(params[3]); return { rows: [] }; }
+      if (text.startsWith("UPDATE order_intents SET state = 'submitted'")) {
+        const intent = state.intents.find((i) => i.id === params[0] && i.state === "approved");
+        if (!intent) return { rows: [] };
+        intent.state = "submitted";
+        return { rows: [{ ...intent }] };
+      }
+      if (text.startsWith("UPDATE order_intents SET state = $3, decided_at")) {
+        const intent = state.intents.find((i) => i.id === params[0] && i.state === "pending_approval");
+        if (!intent) return { rows: [] };
+        intent.state = params[2];
+        return { rows: [{ id: intent.id }] };
+      }
+      if (text.startsWith("SELECT v.definition FROM order_intents")) return { rows: [{ definition: { risk: { riskPercent: 1 } } }] };
+      if (text.startsWith("UPDATE order_intents SET state = 'open'")) {
+        Object.assign(state.intents.find((i) => i.id === params[0]), { state: "open", broker_position_id: params[2], fill_price: String(params[3]) });
+        return { rows: [] };
+      }
+      if (text.startsWith("UPDATE order_intents SET state = 'failed'")) { state.intents.find((i) => i.id === params[0]).state = "failed"; return { rows: [] }; }
+      if (text.startsWith("UPDATE order_intents SET state = $2, error")) { state.intents.find((i) => i.id === params[0]).state = params[1]; return { rows: [] }; }
+      if (text.startsWith("UPDATE broker_connections SET consecutive_failures = 0")) { state.failures = 0; return { rows: [] }; }
+      if (text.startsWith("UPDATE broker_connections SET consecutive_failures = consecutive_failures + 1")) {
+        state.failures += 1;
+        return { rows: [{ consecutive_failures: state.failures }] };
+      }
+      if (text.startsWith("UPDATE strategy_deployments SET status = 'paused'")) {
+        state.paused.push(params[0]);
+        return { rows: [{ id: "dep-1", name: "Trend pullback" }] };
+      }
+      if (text.startsWith("INSERT INTO deployment_events")) return { rows: [] };
+      if (text.startsWith("SELECT DISTINCT connection_id")) {
+        return { rows: [...new Set(state.intents.filter((i) => i.state === "open").map((i) => i.connection_id))].map((id) => ({ connection_id: id })) };
+      }
+      if (text.startsWith("SELECT * FROM order_intents WHERE connection_id")) return { rows: state.intents.filter((i) => i.state === "open").map((i) => ({ ...i })) };
+      if (text.startsWith("UPDATE order_intents SET state = 'closed'")) {
+        const intent = state.intents.find((i) => i.id === params[0] && i.state === "open");
+        if (!intent) return { rows: [], rowCount: 0 };
+        Object.assign(intent, { state: "closed", close_price: params[1], realized_pnl: params[2], exit_reason: params[3] });
+        return { rows: [], rowCount: 1 };
+      }
+      if (text.startsWith("UPDATE order_intents SET state = 'cancelled'")) return { rows: [], rowCount: 0 };
+      throw new Error(`Unexpected query: ${text.slice(0, 90)}`);
+    },
+  };
+  return db;
+}
+
+function fakeBroker(overrides = {}) {
+  const calls = [];
+  const adapter = {
+    account: async () => ({ balance: 10_000, equity: 10_000, currency: "USD", marginAvailable: 9_000 }),
+    quote: async () => ({ bid: 1.0999, ask: 1.1, time: NOW.toISOString() }),
+    placeMarketOrder: async (_connection, order) => (calls.push(order), { orderId: "o1", positionId: "p1", fillPrice: 1.1, filledUnits: order.units }),
+    listOpenPositions: async () => [],
+    closedPosition: async () => ({ closePrice: 1.098, realizedPnl: -98.5, closedAt: NOW.toISOString() }),
+    closePosition: async () => ({ closePrice: 1.1 }),
+    ...overrides,
+  };
+  return { adapter, calls };
+}
+
+function deps(broker, notifications = []) {
+  return {
+    open: async () => ({ view: { status: "active", environment: "practice", label: "OANDA · Practice", accountCurrency: "USD", symbolMap: { "EUR/USD": "EUR_USD" } }, userId: USER, adapter: broker.adapter, connection: {}, consecutiveFailures: 0 }),
+    rates: async () => ({}),
+    notify: async (userId, input) => { notifications.push(input); },
+    now: () => NOW,
+  };
+}
+
+const signal = (overrides = {}) => ({
+  signalId: "sig-1", deploymentId: "dep-1", deploymentName: "Trend pullback", userId: USER, versionId: "ver-1", connectionId: "conn-1",
+  instrument: requireInstrument("EUR/USD"), direction: "BUY", stopLoss: 1.098, takeProfit: 1.104, strategyRiskPercent: 1,
+  expiresAt: new Date(NOW.getTime() + 3_600_000), ...overrides,
+});
+
+test("approve-each: the order waits, nothing is sent, and the user is asked", async () => {
+  const db = fakeDb();
+  const broker = fakeBroker();
+  const notifications = [];
+  const outcome = await handleBrokerSignal(db, signal(), deps(broker, notifications));
+  assert.equal(outcome.status, "NEW");
+  assert.equal(db.state.intents[0].state, "pending_approval");
+  assert.equal(broker.calls.length, 0);
+  assert.equal(notifications[0].email.template, "trade-approval-request");
+
+  const approved = await decideIntent(db, USER, outcome.intentId, "approve", deps(broker));
+  assert.equal(approved.ok, true);
+  assert.equal(db.state.intents[0].state, "open");
+  assert.equal(broker.calls[0].stopLoss, 1.098, "the strategy's stop is attached to the order");
+  assert.ok(db.state.audit.includes("approved") && db.state.audit.includes("filled"));
+});
+
+test("automatic mode places the order straight away, once per signal", async () => {
+  const db = fakeDb({ approval: "auto" });
+  const broker = fakeBroker();
+  const first = await handleBrokerSignal(db, signal(), deps(broker));
+  assert.equal(first.status, "FILLED");
+  const again = await handleBrokerSignal(db, signal(), deps(broker));
+  assert.equal(again.status, "SKIPPED");
+  assert.equal(broker.calls.length, 1);
+  assert.ok(broker.calls[0].units > 0 && broker.calls[0].units <= 100_000);
+});
+
+test("the kill switch blocks new orders", async () => {
+  const db = fakeDb({ approval: "auto", halted: true });
+  const outcome = await handleBrokerSignal(db, signal(), deps(fakeBroker()));
+  assert.equal(outcome.status, "SKIPPED");
+  assert.match(outcome.reason, /kill switch/);
+});
+
+test("an order whose levels no longer hold at the live price is not placed", async () => {
+  const db = fakeDb({ approval: "auto" });
+  const broker = fakeBroker({ quote: async () => ({ bid: 1.0975, ask: 1.0976, time: NOW.toISOString() }) });
+  const outcome = await handleBrokerSignal(db, signal(), deps(broker));
+  assert.equal(outcome.status, "SKIPPED");
+  assert.equal(broker.calls.length, 0);
+});
+
+test(`${AUTO_PAUSE_AFTER_FAILURES} failed orders in a row pause the strategy and tell the user`, async () => {
+  const db = fakeDb({ approval: "auto" });
+  const notifications = [];
+  const broker = fakeBroker({ placeMarketOrder: async () => { throw new BrokerError("rejected", "Market halted"); } });
+  for (let index = 1; index <= AUTO_PAUSE_AFTER_FAILURES; index += 1) {
+    await handleBrokerSignal(db, signal({ signalId: `sig-${index}` }), deps(broker, notifications));
+  }
+  assert.equal(db.state.paused.length, 1);
+  assert.ok(notifications.some((item) => item.email?.template === "strategy-paused"));
+});
+
+test("reconcile records a position the broker closed (stop hit) with its result", async () => {
+  const db = fakeDb({ approval: "auto" });
+  const notifications = [];
+  const broker = fakeBroker();
+  await handleBrokerSignal(db, signal(), deps(broker));
+  const summary = await reconcileOpenOrders(db, deps(broker, notifications));
+  assert.equal(summary.closed, 1);
+  const intent = db.state.intents[0];
+  assert.equal(intent.state, "closed");
+  assert.equal(intent.exit_reason, "Stop");
+  assert.equal(intent.realized_pnl, -98.5);
+  assert.equal(notifications.at(-1).email.template, "position-closed");
+});
+
+test("halting closes open positions when asked", async () => {
+  const db = fakeDb({ approval: "auto" });
+  const broker = fakeBroker();
+  await handleBrokerSignal(db, signal(), deps(broker));
+  const original = db.query.bind(db);
+  db.query = async (sql, params) =>
+    sql.includes("SELECT id, symbol FROM order_intents") ? { rows: db.state.intents.filter((i) => i.state === "open").map((i) => ({ id: i.id, symbol: i.symbol })) }
+      : sql.includes("SELECT * FROM order_intents WHERE id = $1 AND state = 'open'") ? { rows: db.state.intents.filter((i) => i.id === params[0] && i.state === "open") }
+      : original(sql, params);
+  const result = await haltTrading(db, USER, { closePositions: true }, deps(broker));
+  assert.equal(db.state.halted, true);
+  assert.equal(result.closed, 1);
+  assert.equal(db.state.intents[0].exit_reason, "Kill switch");
+});

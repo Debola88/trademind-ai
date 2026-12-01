@@ -1,0 +1,7 @@
+We have updated our terms
+
+Our updated terms take effect on {{effectiveDate}}.
+
+{{summaryText}}
+
+Review the changes: {{reviewUrl}}

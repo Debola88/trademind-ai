@@ -1,0 +1,5 @@
+{{fromUsername}} mentioned you in #{{channel}}
+
+"{{excerpt}}"
+
+Reply: {{url}}

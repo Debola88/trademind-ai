@@ -1,5 +1,6 @@
 import { BRAND_NAME } from "@trademind/shared/brand";
-// Sends account emails (verification and password reset) through Resend's
+import { renderEmail } from "@trademind/shared/email/templates";
+// Sends email through Resend's
 // HTTP API. Configure with RESEND_API_KEY, EMAIL_FROM and NEXT_PUBLIC_SITE_URL.
 //
 // In development, with no RESEND_API_KEY, the email is printed to the server
@@ -14,7 +15,14 @@ export class EmailConfigError extends Error {
   }
 }
 
-export type EmailMessage = { to: string; subject: string; text: string; html: string };
+export type EmailMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  /** Extra headers, such as List-Unsubscribe for non-essential email. */
+  headers?: Record<string, string>;
+};
 
 const isProduction = () => process.env.NODE_ENV === "production";
 
@@ -45,43 +53,25 @@ export function buildLink(path: string, token: string) {
   return `${siteUrl()}${path}?${new URLSearchParams({ token })}`;
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-
-function layout(heading: string, intro: string, buttonText: string, link: string, footer: string) {
-  const safeLink = escapeHtml(link);
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#0b0e16;font-family:Arial,sans-serif;color:#e2e8f0">
-<div style="max-width:480px;margin:0 auto;background:#111827;border-radius:12px;padding:28px">
-<h1 style="font-size:20px;margin:0 0 12px;color:#f1f5f9">${escapeHtml(heading)}</h1>
-<p style="font-size:14px;line-height:1.6;margin:0 0 20px;color:#cbd5e1">${escapeHtml(intro)}</p>
-<p style="margin:0 0 20px"><a href="${safeLink}" style="display:inline-block;background:#67e8f9;color:#0b0e16;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">${escapeHtml(buttonText)}</a></p>
-<p style="font-size:12px;line-height:1.6;margin:0 0 8px;color:#94a3b8">If the button does not work, copy this address into your browser:<br>${safeLink}</p>
-<p style="font-size:12px;line-height:1.6;margin:16px 0 0;color:#94a3b8">${escapeHtml(footer)}</p>
-</div></body></html>`;
-  const text = `${heading}\n\n${intro}\n\n${buttonText}: ${link}\n\n${footer}\n`;
-  return { html, text };
+/** An account email (always sent; no unsubscribe) rendered from its template. */
+function accountEmail(to: string, template: string, variables: Record<string, unknown>): EmailMessage {
+  const rendered = renderEmail(template, variables, {
+    brandName: BRAND_NAME,
+    siteUrl: siteUrl(),
+    recipientEmail: to,
+    preferencesUrl: `${siteUrl()}/settings#notifications`,
+    unsubscribeUrl: null,
+  });
+  return { to, subject: rendered.subject, text: rendered.text, html: rendered.html };
 }
 
+// The wording lives in email-templates/templates/verify-email and password-reset.
 export function verificationEmail(to: string, link: string): EmailMessage {
-  const { html, text } = layout(
-    "Confirm your email address",
-    `Welcome to ${BRAND_NAME}. Confirm your email address to finish creating your account. This link works once and expires in 24 hours.`,
-    "Confirm my email",
-    link,
-    "If you did not create this account, you can ignore this email and nothing will happen.",
-  );
-  return { to, subject: `Confirm your ${BRAND_NAME} email address`, text, html };
+  return accountEmail(to, "verify-email", { verifyUrl: link, expiresHours: 24 });
 }
 
 export function passwordResetEmail(to: string, link: string): EmailMessage {
-  const { html, text } = layout(
-    "Reset your password",
-    `We received a request to reset your ${BRAND_NAME} password. This link works once and expires in 1 hour. After resetting, you will be signed out everywhere.`,
-    "Choose a new password",
-    link,
-    "If you did not ask for this, ignore this email. Your password will not change.",
-  );
-  return { to, subject: `Reset your ${BRAND_NAME} password`, text, html };
+  return accountEmail(to, "password-reset", { resetUrl: link, expiresIn: "1 hour" });
 }
 
 /**
@@ -91,7 +81,7 @@ export function passwordResetEmail(to: string, link: string): EmailMessage {
 export async function sendEmail(
   message: EmailMessage,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ delivered: boolean }> {
+): Promise<{ delivered: boolean; providerId?: string }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.EMAIL_FROM?.trim();
   if (!apiKey) {
@@ -110,6 +100,7 @@ export async function sendEmail(
       subject: message.subject,
       text: message.text,
       html: message.html,
+      ...(message.headers ? { headers: message.headers } : {}),
     }),
     signal: AbortSignal.timeout(10_000),
   });
@@ -117,5 +108,6 @@ export async function sendEmail(
     // The provider's response can echo addresses and keys, so it is not logged or returned.
     throw new Error(`The email service rejected the message (HTTP ${response.status}).`);
   }
-  return { delivered: true };
+  const body = (await response.json().catch(() => null)) as { id?: unknown } | null;
+  return typeof body?.id === "string" ? { delivered: true, providerId: body.id } : { delivered: true };
 }

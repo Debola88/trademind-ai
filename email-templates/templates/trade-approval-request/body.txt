@@ -1,0 +1,10 @@
+{{strategyName}} wants to {{side}} {{instrument}}
+
+Entry: {{entry}}
+Stop loss: {{stopLoss}}
+Take profit: {{takeProfit}}
+Risk: {{riskAmount}}
+Expires: {{expiresAt}}
+
+Review and approve: {{approveUrl}}
+If you do nothing, the trade is not placed.

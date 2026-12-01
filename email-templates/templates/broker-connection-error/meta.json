@@ -1,0 +1,18 @@
+{
+  "category": "transactional",
+  "description": "A broker connection stopped working.",
+  "preheader": "We can no longer reach your broker account.",
+  "layout": true,
+  "variables": {
+    "broker": {
+      "required": true,
+      "sample": "OANDA",
+      "description": "Broker."
+    },
+    "fixUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/settings",
+      "description": "Connections link."
+    }
+  }
+}

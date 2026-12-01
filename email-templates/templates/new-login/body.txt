@@ -1,0 +1,7 @@
+New sign-in to your account
+
+When: {{time}}
+Device: {{device}}
+Location: {{location}}
+
+If this was not you, reset your password: {{securityUrl}}

@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getInstrument, ORIGINAL_FX_PAIRS } from "../../../packages/shared/src/instruments/registry.mjs";
+import { isMarketOpen } from "../../../packages/shared/src/instruments/trading-hours.mjs";
 
 async function parseEnvFile(url, targetEnv = process.env) {
   let contents;
@@ -58,6 +60,21 @@ export function isForexMarketOpen(date) {
     (weekday === "Fri" && hour < 17)
   );
 }
+
+/**
+ * Markets to refresh: MARKET_DATA_SYMBOLS (comma-separated registry symbols)
+ * or the original four FX pairs. Each extra Tiingo market adds requests
+ * against the Tiingo budget below; OANDA markets do not count towards it.
+ */
+export function refreshSymbols(value = process.env.MARKET_DATA_SYMBOLS) {
+  if (!value || !value.trim()) return [...ORIGINAL_FX_PAIRS];
+  const symbols = [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
+  const unknown = symbols.filter((symbol) => !getInstrument(symbol));
+  if (unknown.length > 0) throw new Error(`MARKET_DATA_SYMBOLS lists unknown markets: ${unknown.join(", ")}.`);
+  return symbols;
+}
+
+const usesTiingo = (symbol) => getInstrument(symbol)?.dataSource.startsWith("tiingo") ?? true;
 
 export const TIINGO_MAX_REQUESTS_PER_HOUR = 50;
 export const TIINGO_MAX_REQUESTS_PER_DAY = 1_000;
@@ -129,7 +146,7 @@ export async function refreshMarketData({
   ),
   requestDelayMs = Number(process.env.MARKET_DATA_REFRESH_REQUEST_DELAY_MS ?? "8000"),
   secret = process.env.MARKET_DATA_INGEST_SECRET,
-  symbols = ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"],
+  symbols = refreshSymbols(),
   schedule = process.env.MARKET_DATA_SCHEDULE ?? "",
   forceRefresh = process.env.MARKET_DATA_FORCE_REFRESH === "true",
   now = new Date(),
@@ -171,9 +188,10 @@ export async function refreshMarketData({
       `MARKET_DATA_DAILY_API_CALL_BUDGET must be a positive integer no greater than ${TIINGO_MAX_REQUESTS_PER_DAY}.`,
     );
   }
-  const scheduledDailyApiCallUpperBound = getScheduledDailyApiCallUpperBound(symbols.length);
+  const tiingoSymbolCount = symbols.filter(usesTiingo).length;
+  const scheduledDailyApiCallUpperBound = getScheduledDailyApiCallUpperBound(tiingoSymbolCount);
   const scheduledHourlyApiCallUpperBound =
-    getScheduledHourlyApiCallUpperBound(symbols.length);
+    getScheduledHourlyApiCallUpperBound(tiingoSymbolCount);
   if (scheduledHourlyApiCallUpperBound > hourlyApiCallBudget) {
     throw new Error(
       `The configured refresh schedule could make up to ${scheduledHourlyApiCallUpperBound} Tiingo requests per hour, exceeding the hourly budget of ${hourlyApiCallBudget}.`,
@@ -221,11 +239,19 @@ export async function refreshMarketData({
   } else {
     // The hourly and daily schedules each make one provider request per symbol.
     for (const symbol of symbols) {
+      // FX keeps its Sunday-evening grace hour; other markets use their own hours.
+      const instrument = getInstrument(symbol);
+      const symbolOpen = !instrument || instrument.assetClass === "fx" ? marketOpen : isMarketOpen(instrument, checkedAt);
+      if (!symbolOpen && !forceRefresh && !isManualRefresh) {
+        console.log(`${symbol}: market closed; skipping.`);
+        continue;
+      }
       for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of selectedTimeframes) {
-        if (ingestionRequests > 0 && requestDelayMs > 0) {
+        // The delay spaces out Tiingo requests; OANDA has no matching limit.
+        if (usesTiingo(symbol) && ingestionRequests > 0 && requestDelayMs > 0) {
           await sleep(requestDelayMs);
         }
-        ingestionRequests += 1;
+        if (usesTiingo(symbol)) ingestionRequests += 1;
 
         try {
           const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
@@ -275,7 +301,7 @@ export async function refreshMarketData({
             throw new Error("Latest stored candle timestamp is in the future.");
           }
           const ageHours = (checkedAt.getTime() - latestTime) / 3_600_000;
-          if (marketOpen && ageHours > timeframeMaxAgeHours) {
+          if (symbolOpen && ageHours > timeframeMaxAgeHours) {
             throw new Error(
               `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
             );
@@ -293,6 +319,65 @@ export async function refreshMarketData({
           console.error(`${symbol} ${timeframe}: refresh/freshness check failed: ${message}`);
         }
       }
+    }
+  }
+
+  // Run users' own strategies on the candles just stored. Every scheduled run
+  // triggers it: the runner only acts on candles that have just closed and is
+  // safe to call repeatedly.
+  let strategyRunError = null;
+  if (shouldIngest && process.env.STRATEGY_RUNNER_DISABLED !== "true") {
+    try {
+      const runResponse = await fetch(`${apiBaseUrl}/api/jobs/run-strategies`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}`, "x-job-trigger": "market-refresh" },
+        signal: AbortSignal.timeout(60_000),
+      });
+      const runResult = await runResponse.json().catch(() => ({}));
+      if (!runResponse.ok && runResult.status !== "skipped") {
+        throw new Error(`Strategy runner failed with HTTP ${runResponse.status}: ${runResult.error ?? "Unknown response"}`);
+      }
+      const done = runResult.summary ?? {};
+      console.log(
+        runResult.status === "skipped"
+          ? "Strategy runner skipped: already running."
+          : `Strategy runner: ${done.deployments ?? 0} running strateg(ies), ${done.signals ?? 0} new signal(s), ` +
+              `${done.tradesOpened ?? 0} paper trade(s) opened, ${done.tradesClosed ?? 0} closed.`,
+      );
+    } catch (error) {
+      strategyRunError = error instanceof Error ? error.message : String(error);
+      console.error(strategyRunError);
+    }
+  }
+
+  // Broker orders: record positions closed at the broker, expire stale approvals.
+  for (const job of ["reconcile-orders", "expire-approvals"]) {
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/jobs/${job}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}`, "x-job-trigger": "market-refresh" },
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!response.ok && response.status !== 200) console.warn(`${job} answered HTTP ${response.status}.`);
+    } catch (error) {
+      console.warn(`${job} was skipped: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  // Send any queued email (signal alerts, closed trades, broadcasts). Failures
+  // here are logged but never fail the market refresh.
+  if (process.env.EMAIL_SENDER_DISABLED !== "true") {
+    try {
+      const emailResponse = await fetch(`${apiBaseUrl}/api/jobs/send-emails`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}`, "x-job-trigger": "market-refresh" },
+        signal: AbortSignal.timeout(60_000),
+      });
+      const emailResult = await emailResponse.json().catch(() => ({}));
+      const sent = emailResult.summary ?? {};
+      console.log(`Email: ${sent.sent ?? 0} sent, ${sent.retried ?? 0} to retry, ${sent.failed ?? 0} failed.`);
+    } catch (error) {
+      console.warn(`Email sending was skipped: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -332,9 +417,10 @@ export async function refreshMarketData({
     }
   }
 
-  if (failures.length > 0 || autoSyncError) {
+  if (failures.length > 0 || autoSyncError || strategyRunError) {
     const issues = [...failures];
     if (autoSyncError) issues.push(autoSyncError);
+    if (strategyRunError) issues.push(strategyRunError);
     throw new Error(`${issues.length} market refresh/forward sync issue(s): ${issues.join(" | ")}`);
   }
 }

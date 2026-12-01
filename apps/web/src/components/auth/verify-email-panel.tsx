@@ -53,7 +53,7 @@ export default function VerifyEmailPanel() {
 
   if (status === "done") {
     return (
-      <AuthCard title="Email confirmed" footer={<Link href="/login" className="text-cyan-300 hover:underline">Sign in</Link>}>
+      <AuthCard title="Email confirmed" footer={<Link href="/login" className="text-brand-300 hover:underline">Sign in</Link>}>
         <Notice kind="success">Thank you. Your email address is confirmed and you can sign in.</Notice>
       </AuthCard>
     );
@@ -64,7 +64,7 @@ export default function VerifyEmailPanel() {
     <AuthCard
       title="Confirm your email"
       subtitle={token === null ? undefined : "Press the button to finish creating your account."}
-      footer={<Link href="/login" className="text-cyan-300 hover:underline">Back to sign in</Link>}
+      footer={<Link href="/login" className="text-brand-300 hover:underline">Back to sign in</Link>}
     >
       <div className="space-y-5">
         {token === null && <Notice kind="error">This confirmation link is missing or incomplete.</Notice>}
@@ -73,7 +73,7 @@ export default function VerifyEmailPanel() {
             type="button"
             onClick={() => void confirm()}
             disabled={status === "busy"}
-            className="flex h-12 w-full items-center justify-center rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
+            className="flex h-12 w-full items-center justify-center rounded-lg bg-brand-300 px-4 text-sm font-semibold text-zinc-950 transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
           >
             {status === "busy" ? "Confirming…" : "Confirm my email"}
           </button>
@@ -81,7 +81,7 @@ export default function VerifyEmailPanel() {
         {status === "failed" && <Notice kind="error">{error}</Notice>}
         {showResend && (
           <form className="space-y-4 border-t border-white/8 pt-5" onSubmit={resend}>
-            <p className="text-xs leading-5 text-slate-400">Need a new confirmation email? Enter your address.</p>
+            <p className="text-xs leading-5 text-zinc-400">Need a new confirmation email? Enter your address.</p>
             <EmailField id="resend-email" />
             {resendMessage && <Notice kind="info">{resendMessage}</Notice>}
             <SubmitButton busy={resendBusy} busyText="Sending…">

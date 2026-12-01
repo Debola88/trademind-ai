@@ -8,14 +8,29 @@
 //   - A candle that opens beyond the stop (or target) fills at its open.
 //   - Costs: spread + slippage on both sides, plus commission per lot per side.
 //   - Position size risks `riskPercent` of the balance, one trade at a time.
+//   - Optional overnight financing (CFDs and FX swaps) at each 17:00 New York
+//     rollover, using the instrument's annual rates.
+//   - Optional weekend rule: trades are closed on the last candle before the
+//     market's weekend close and none are opened into it.
 //
-// Rule exits and time stops close at the candle close.
+// Rule exits, time stops and weekend closes happen at the candle close.
+//
+// Money is in USD. For instruments quoted in another currency (GER40 in EUR,
+// UK100 in GBP) pass `conversionRates` or `conversionRatesAt(ms)`; FX pairs
+// convert with their own price.
+import { getInstrument } from "../instruments/registry.mjs";
+import { financingAmount, pointValuePerLot } from "../instruments/sizing.mjs";
+import { minutesUntilWeeklyClose, rolloverDays } from "../instruments/trading-hours.mjs";
 import { compileStrategy, defaultPipSize } from "../strategy-dsl/interpreter.mjs";
+import { exitForCandle } from "./trade-exit.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const pipValueUsdPerLot = (symbol, price, pip) =>
-  symbol.endsWith("JPY") ? (100_000 * pip) / price : 100_000 * pip;
+/** USD value of one point on one lot. Unknown symbols keep the original FX formula. */
+function pointValueUsd(instrument, symbol, price, pip, rates) {
+  if (instrument) return pointValuePerLot(instrument, price, "USD", rates);
+  return symbol.endsWith("JPY") ? (100_000 * pip) / price : 100_000 * pip;
+}
 
 const timeOf = (candle) => Date.parse(candle.time);
 
@@ -47,9 +62,21 @@ export function runStrategyBacktest({
   startMs = Number.NEGATIVE_INFINITY,
   endMs = Number.POSITIVE_INFINITY,
   includeEquityCurve = false,
+  chargeFinancing = false,
+  conversionRates,
+  conversionRatesAt,
 }) {
   assertCosts({ startingBalance, spreadPips, slippagePips, commissionPerLotPerSideUsd });
+  const instrument = getInstrument(symbol);
   const pip = defaultPipSize(symbol);
+  const ratesAt = (ms) => conversionRatesAt?.(ms) ?? conversionRates ?? {};
+  const entryMinutes = compiled.entryMs / 60_000;
+  /** True when the candle starting at `time` is the last one before the weekend close. */
+  const lastBeforeWeekend = (time) => {
+    if (!instrument) return false;
+    const minutes = minutesUntilWeeklyClose(instrument, new Date(Date.parse(time) + compiled.entryMs));
+    return minutes !== null && minutes < entryMinutes;
+  };
   const prepared =
     preparedInput ?? compiled.prepare({ entryCandles, dailyCandles, pipSize: pip });
   const candles = prepared.entryCandles;
@@ -70,13 +97,22 @@ export function runStrategyBacktest({
   const lossesByDay = new Map();
   const dayKey = (candle) => Math.floor(timeOf(candle) / DAY_MS);
 
-  function pnlFor(trade, exit, riskAmount, pipValue) {
+  /** Financing owed from entry to the end of `candle` (signed; negative is a charge). */
+  function financingTo(trade, candle) {
+    if (!active?.financingPerDay) return 0;
+    const days = rolloverDays(Date.parse(trade.entryTime), Date.parse(candle.time) + compiled.entryMs, instrument.financing.tripleDay);
+    return active.financingPerDay * days;
+  }
+
+  function pnlFor(trade, exit, riskAmount, pipValue, candle) {
     const isLong = trade.direction === "BUY";
     const gross = (isLong ? exit - trade.entry : trade.entry - exit) * (pipValue / pip) * trade.lots;
-    return gross - transactionCostPips * pipValue * trade.lots - trade.commissionUsd;
+    const financing = candle ? financingTo(trade, candle) : trade.financingUsd;
+    return gross - transactionCostPips * pipValue * trade.lots - trade.commissionUsd + financing;
   }
 
   function close(trade, exit, reason, candle, riskAmount, pipValue) {
+    trade.financingUsd = financingTo(trade, candle);
     const pnl = pnlFor(trade, exit, riskAmount, pipValue);
     trade.result = "Closed";
     trade.exitReason = reason;
@@ -97,29 +133,21 @@ export function runStrategyBacktest({
 
     if (active) {
       const { trade, riskAmount, pipValue } = active;
-      const isLong = trade.direction === "BUY";
-      const hasTarget = trade.takeProfit !== null;
-      const stopGapped = isLong ? candle.open <= trade.stopLoss : candle.open >= trade.stopLoss;
-      const targetGapped = hasTarget && (isLong ? candle.open >= trade.takeProfit : candle.open <= trade.takeProfit);
-      const stopTouched = stopGapped || (isLong ? candle.low <= trade.stopLoss : candle.high >= trade.stopLoss);
-      const targetTouched = hasTarget && (targetGapped || (isLong ? candle.high >= trade.takeProfit : candle.low <= trade.takeProfit));
-      const held = index - active.entryIndex + 1;
-      const timeStopped = prepared.timeStopCandles !== null && held >= prepared.timeStopCandles;
+      const exit = exitForCandle({
+        trade,
+        candle,
+        heldCandles: index - active.entryIndex + 1,
+        ruleExit: prepared.exit(index, trade.direction),
+        timeStopCandles: prepared.timeStopCandles,
+        weekendClose: prepared.avoidWeekendHold && lastBeforeWeekend(candle.time),
+      });
 
-      if (stopTouched) {
-        close(trade, stopGapped ? candle.open : trade.stopLoss, "Stop", candle, riskAmount, pipValue);
-        active = null;
-      } else if (targetTouched) {
-        close(trade, targetGapped ? candle.open : trade.takeProfit, "Target", candle, riskAmount, pipValue);
-        active = null;
-      } else if (prepared.exit(index, trade.direction)) {
-        close(trade, candle.close, "Rule exit", candle, riskAmount, pipValue);
-        active = null;
-      } else if (timeStopped) {
-        close(trade, candle.close, "Time stop", candle, riskAmount, pipValue);
+      if (exit) {
+        close(trade, exit.price, exit.reason, candle, riskAmount, pipValue);
         active = null;
       } else {
         trade.exit = candle.close;
+        trade.financingUsd = financingTo(trade, candle);
         trade.netR = pnlFor(trade, candle.close, riskAmount, pipValue) / riskAmount;
         equity = balance + pnlFor(trade, candle.close, riskAmount, pipValue);
       }
@@ -127,7 +155,8 @@ export function runStrategyBacktest({
       const blocked =
         prepared.maxDailyLosses !== null &&
         (lossesByDay.get(dayKey(candle)) ?? 0) >= prepared.maxDailyLosses;
-      const signal = blocked ? null : prepared.entry(index - 1);
+      const intoWeekend = prepared.avoidWeekendHold && lastBeforeWeekend(candle.time);
+      const signal = blocked || intoWeekend ? null : prepared.entry(index - 1);
       if (signal) {
         const isLong = signal.direction === "BUY";
         const entry = candle.open;
@@ -143,7 +172,8 @@ export function runStrategyBacktest({
 
         if (validLevels && meetsReward && risk > 0) {
           const riskPips = risk / pip;
-          const pipValue = pipValueUsdPerLot(symbol, entry, pip);
+          const rates = ratesAt(Date.parse(candle.time));
+          const pipValue = pointValueUsd(instrument, symbol, entry, pip, rates);
           const riskAmount = balance * (prepared.riskPercent / 100);
           const lots =
             riskAmount /
@@ -158,6 +188,7 @@ export function runStrategyBacktest({
             takeProfit: target,
             lots,
             commissionUsd: commissionPerLotPerSideUsd * 2 * lots,
+            financingUsd: 0,
             result: "Open",
             exitReason: null,
             exitTime: null,
@@ -166,7 +197,11 @@ export function runStrategyBacktest({
             netR: 0,
           };
           trades.push(trade);
-          active = { trade, riskAmount, pipValue, entryIndex: index };
+          const financingPerDay =
+            chargeFinancing && instrument
+              ? financingAmount({ instrument, direction: signal.direction, lots, price: entry, days: 1, rates })
+              : 0;
+          active = { trade, riskAmount, pipValue, entryIndex: index, financingPerDay };
 
           const stopHit = isLong ? candle.low <= stop : candle.high >= stop;
           const targetHit = target !== null && (isLong ? candle.high >= target : candle.low <= target);
@@ -210,6 +245,8 @@ export function runStrategyBacktest({
     endingBalance: balance,
     endingEquity,
     commissionPaidUsd: trades.reduce((sum, trade) => sum + trade.commissionUsd, 0),
+    // Signed: negative means financing was paid overall.
+    financingUsd: trades.reduce((sum, trade) => sum + trade.financingUsd, 0),
     firstCandleTime: candles[firstIndex]?.time ?? null,
     lastCandleTime: candles[lastIndex]?.time ?? null,
     equityCurve,

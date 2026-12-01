@@ -16,16 +16,16 @@ export function Field({
   className?: string;
 }) {
   return (
-    <label className={cx("flex flex-col gap-1 text-xs text-slate-400", className)}>
+    <label className={cx("flex flex-col gap-1 text-xs text-zinc-400", className)}>
       <span>{label}</span>
       {children}
-      {hint && <span className="text-[11px] text-slate-500">{hint}</span>}
+      {hint && <span className="text-[11px] text-zinc-500">{hint}</span>}
     </label>
   );
 }
 
 const selectClass =
-  "h-9 min-w-0 rounded-md border border-slate-700 bg-slate-950/80 px-2 text-xs text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-50";
+  "h-9 min-w-0 rounded-md border border-zinc-700 bg-zinc-950/80 px-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-50";
 
 export function Select<T extends string>({
   value,
@@ -139,7 +139,7 @@ export function SmallButton({
         "rounded-md border px-2 py-1 text-xs transition-colors disabled:opacity-50",
         danger
           ? "border-rose-500/50 text-rose-300 hover:bg-rose-500/10"
-          : "border-slate-700 text-slate-200 hover:bg-slate-800",
+          : "border-zinc-700 text-zinc-200 hover:bg-zinc-800",
       )}
     >
       {children}

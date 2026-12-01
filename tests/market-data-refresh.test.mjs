@@ -135,6 +135,12 @@ test("manual dispatch refreshes only the selected timeframe, including outside m
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
+    if (url.pathname.startsWith("/api/jobs/") && url.pathname !== "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: {} }), { status: 200 });
+    }
+    if (url.pathname === "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: { deployments: 0 } }), { status: 200 });
+    }
     throw new Error(`Unexpected manual workflow request: ${url.toString()}`);
   };
 
@@ -313,6 +319,12 @@ test("hourly refresh syncs forward testing even when the forex market is closed"
       );
     }
 
+    if (url.pathname.startsWith("/api/jobs/") && url.pathname !== "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: {} }), { status: 200 });
+    }
+    if (url.pathname === "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: { deployments: 0 } }), { status: 200 });
+    }
     throw new Error(`Unexpected test request: ${url.toString()}`);
   };
 
@@ -351,6 +363,12 @@ test("daily refresh uses one provider call per pair", async () => {
       return new Response(JSON.stringify({
         latestCandleAt: new Date(checkedAt.getTime() - 12 * 3_600_000).toISOString(),
       }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.startsWith("/api/jobs/") && url.pathname !== "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: {} }), { status: 200 });
+    }
+    if (url.pathname === "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: { deployments: 0 } }), { status: 200 });
     }
     throw new Error(`Unexpected test request: ${url.toString()}`);
   };
@@ -392,6 +410,12 @@ test("15-minute and 4-hour schedules refresh every pair without invoking forward
       return new Response(JSON.stringify({
         latestCandleAt: new Date(checkedAt.getTime() - ageHours * 3_600_000).toISOString(),
       }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.startsWith("/api/jobs/") && url.pathname !== "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: {} }), { status: 200 });
+    }
+    if (url.pathname === "/api/jobs/run-strategies") {
+      return new Response(JSON.stringify({ status: "succeeded", summary: { deployments: 0 } }), { status: 200 });
     }
     throw new Error(`Unexpected test request: ${url.toString()}`);
   };

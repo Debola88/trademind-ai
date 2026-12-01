@@ -1,0 +1,37 @@
+{
+  "category": "product_updates",
+  "description": "Weekly results across running strategies.",
+  "preheader": "How your strategies did this week.",
+  "layout": true,
+  "variables": {
+    "rows": {
+      "required": true,
+      "sample": [
+        {
+          "name": "Trend pullback",
+          "trades": 4,
+          "pnl": "+$210.00"
+        },
+        {
+          "name": "Gold breakout",
+          "trades": 2,
+          "pnl": "−$95.40"
+        }
+      ],
+      "description": "One row per strategy: name, trades, pnl."
+    },
+    "totals": {
+      "required": true,
+      "sample": {
+        "trades": 6,
+        "pnl": "+$114.60"
+      },
+      "description": "trades and pnl."
+    },
+    "strategiesUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/strategies",
+      "description": "Link."
+    }
+  }
+}

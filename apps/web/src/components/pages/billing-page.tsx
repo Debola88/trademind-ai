@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { billingApi } from "@/lib/billing/api";
+import { useFeatures } from "@/lib/client/use-features";
 import { comparisonRows, describePlan, type BillingView } from "@/lib/billing/format";
 import { PanelTitle } from "./shared";
 
@@ -15,6 +16,7 @@ const CONFIRM_POLL_MS = 3000;
 const CONFIRM_POLL_LIMIT = 20;
 
 export function BillingPage() {
+  const features = useFeatures();
   const [view, setView] = useState<BillingView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"stripe" | "paystack" | "portal" | "cancel" | null>(null);
@@ -100,7 +102,7 @@ export function BillingPage() {
   return (
     <div className="dashboard-stack">
       <section className="panel">
-        <PanelTitle title="Plan & billing" subtitle="Your plan decides which pairs, charts, history and tests you can use." />
+        <PanelTitle title="Plan & billing" subtitle="Your plan decides which markets, charts, history and tests you can use." />
         {error && (
           <p role="alert" className="micro-disclaimer red">
             {error}
@@ -119,10 +121,10 @@ export function BillingPage() {
           </p>
         )}
         {view && (
-          <div className="mt-2 space-y-1 text-sm text-slate-200">
-            <p className="text-lg font-semibold text-slate-100">{view.plan === "pro" ? "Pro" : "Free"} plan</p>
+          <div className="mt-2 space-y-1 text-sm text-zinc-200">
+            <p className="text-lg font-semibold text-zinc-100">{view.plan === "pro" ? "Pro" : "Free"} plan</p>
             {describePlan(view).map((line) => (
-              <p key={line} className="text-xs text-slate-400">
+              <p key={line} className="text-xs text-zinc-400">
                 {line}
               </p>
             ))}
@@ -169,7 +171,7 @@ export function BillingPage() {
               !subscription.cancelAtPeriodEnd &&
               (confirmingCancel ? (
                 <>
-                  <span className="text-xs text-slate-300">Stop renewing? You keep Pro until the paid period ends.</span>
+                  <span className="text-xs text-zinc-300">Stop renewing? You keep Pro until the paid period ends.</span>
                   <Button variant="destructive" size="sm" onClick={() => void cancel()} disabled={busy !== null}>
                     {busy === "cancel" ? "Cancelling…" : "Yes, cancel"}
                   </Button>
@@ -189,8 +191,8 @@ export function BillingPage() {
       <section className="panel">
         <PanelTitle title="What each plan includes" />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-left text-xs text-slate-300">
-            <thead className="text-slate-500">
+          <table className="w-full min-w-[420px] text-left text-xs text-zinc-300">
+            <thead className="text-zinc-500">
               <tr>
                 <th className="py-2 pr-3 font-medium" />
                 <th className="py-2 pr-3 font-medium">Free</th>
@@ -198,9 +200,9 @@ export function BillingPage() {
               </tr>
             </thead>
             <tbody>
-              {comparisonRows().map((row) => (
-                <tr key={row.label} className="border-t border-slate-800">
-                  <td className="py-2 pr-3 text-slate-100">{row.label}</td>
+              {comparisonRows(undefined, { cfdEnabled: features?.cfd, nlStrategyEnabled: features?.nlStrategy }).map((row) => (
+                <tr key={row.label} className="border-t border-zinc-800">
+                  <td className="py-2 pr-3 text-zinc-100">{row.label}</td>
                   <td className="py-2 pr-3">{row.free}</td>
                   <td className="py-2">{row.pro}</td>
                 </tr>

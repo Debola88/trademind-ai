@@ -149,7 +149,8 @@ test("bad requests are rejected before touching the database", async () => {
   };
   await bad({ pairs: [] }, /between one and four/, 400);
   await bad({ pairs: ["EUR/USD", "EUR/USD"] }, /each only once/, 400);
-  await bad({ pairs: ["EUR/CHF"] }, /supported pairs/, 400);
+  await bad({ pairs: ["EUR/CHF"] }, /supported markets/, 400);
+  await bad({ pairs: ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "XAU/USD"] }, /between one and four/, 400);
   await bad({ settings: { testDays: 3 } }, /7 to 365/, 400);
   await bad({ settings: { testDays: 60.5 } }, /7 to 365/, 400);
   await bad({ definition: {} }, /Invalid strategy definition/);

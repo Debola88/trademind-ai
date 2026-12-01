@@ -1,0 +1,566 @@
+/*
+ * The public home page. Everything that moves lives here: entrances on scroll,
+ * the strategy canvas, marquees, beams and charts. Motion uses transform and
+ * opacity only, and stops for visitors who ask for reduced motion.
+ */
+
+.page {
+  --bg: #06070a;
+  --panel: #0c0e12;
+  --panel-2: #111419;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.12);
+  --text: #f4f6f8;
+  --muted: #8b929c;
+  --dim: #5c636d;
+  --lime: #d4f94a;
+  --lime-soft: rgba(212, 249, 74, 0.14);
+  --cyan: #5fe3f2;
+  --violet: #8f80ff;
+  --rose: #ff6b81;
+  background: var(--bg);
+  color: var(--text);
+  overflow-x: clip;
+}
+
+/* ------------------------------------------------------------ type */
+
+.display {
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+}
+
+.serif {
+  font-family: var(--font-serif), Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+
+/* "discipline": a slow-moving lime → cyan gradient. */
+.gradientText {
+  background: linear-gradient(100deg, var(--lime) 0%, #a5f56a 35%, var(--cyan) 65%, var(--lime) 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradientShift 7s ease-in-out infinite;
+}
+
+@keyframes gradientShift {
+  0%,
+  100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+/* ------------------------------------------------------------ backgrounds */
+
+.dotGrid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, black 30%, transparent 75%);
+}
+
+.heroGlow {
+  background:
+    radial-gradient(ellipse 45% 40% at 38% 18%, rgba(212, 249, 74, 0.16), transparent 70%),
+    radial-gradient(ellipse 40% 45% at 72% 8%, rgba(143, 128, 255, 0.16), transparent 70%),
+    radial-gradient(ellipse 50% 30% at 50% 70%, rgba(212, 249, 74, 0.07), transparent 70%);
+  animation: glowDrift 16s ease-in-out infinite alternate;
+}
+
+@keyframes glowDrift {
+  from { transform: translate3d(-2%, 0, 0) scale(1); }
+  to { transform: translate3d(2%, 2%, 0) scale(1.06); }
+}
+
+/* The spotlight follows the pointer over the hero (set by Hero via CSS vars). */
+.spotlight {
+  background: radial-gradient(520px circle at var(--x, 50%) var(--y, 30%), rgba(212, 249, 74, 0.07), transparent 60%);
+  transition: opacity 0.4s ease;
+}
+
+/* ------------------------------------------------------------ entrances */
+
+.reveal {
+  opacity: 0;
+  transform: translate3d(0, 28px, 0);
+  filter: blur(6px);
+  transition:
+    opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--delay, 0ms);
+}
+
+.reveal[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* Headline words rise in one after another. */
+.word {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 0.5em, 0) rotate(2deg);
+  animation: wordIn 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes wordIn {
+  to { opacity: 1; transform: none; }
+}
+
+/* Whole blocks (paragraphs, buttons) enter the same way without becoming inline. */
+.enter {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  animation: wordIn 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* ------------------------------------------------------------ badge & buttons */
+
+.badge {
+  position: relative;
+  isolation: isolate;
+}
+
+/* A light runs around the badge border. */
+.badge::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(from var(--angle, 0deg), transparent 0 70%, var(--lime) 82%, transparent 92%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: spinBorder 4s linear infinite;
+  z-index: -1;
+}
+
+@property --angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes spinBorder {
+  to { --angle: 360deg; }
+}
+
+.primaryButton {
+  background: var(--lime);
+  color: #0b0d07;
+  box-shadow: 0 0 0 0 rgba(212, 249, 74, 0.45), 0 10px 40px -8px rgba(212, 249, 74, 0.55);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  animation: buttonPulse 3.2s ease-in-out infinite;
+}
+
+.primaryButton:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 6px rgba(212, 249, 74, 0.12), 0 16px 50px -8px rgba(212, 249, 74, 0.7);
+}
+
+.primaryButton:hover .arrow {
+  transform: translateX(3px);
+}
+
+.arrow {
+  transition: transform 0.25s ease;
+}
+
+@keyframes buttonPulse {
+  0%,
+  100% { box-shadow: 0 0 0 0 rgba(212, 249, 74, 0.35), 0 10px 40px -8px rgba(212, 249, 74, 0.55); }
+  50% { box-shadow: 0 0 0 7px rgba(212, 249, 74, 0), 0 10px 40px -8px rgba(212, 249, 74, 0.55); }
+}
+
+/* ------------------------------------------------------------ strategy canvas */
+
+.canvasFrame {
+  transform: perspective(1600px) rotateX(var(--tilt-x, 8deg)) rotateY(var(--tilt-y, 0deg));
+  transform-origin: 50% 0;
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    0 40px 120px -30px rgba(0, 0, 0, 0.9),
+    0 -20px 80px -40px rgba(212, 249, 74, 0.25);
+}
+
+.node {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.96);
+  animation: nodeIn 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) forwards, float 6s ease-in-out infinite;
+  animation-delay: var(--delay, 0ms), calc(var(--delay, 0ms) + 0.7s);
+}
+
+@keyframes nodeIn {
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes float {
+  0%,
+  100% { translate: 0 0; }
+  50% { translate: 0 -4px; }
+}
+
+/* Dashed wires flow towards the logic and action blocks. */
+.wire {
+  stroke-dasharray: 4 6;
+  animation: flow 1.4s linear infinite;
+}
+
+@keyframes flow {
+  to { stroke-dashoffset: -20; }
+}
+
+.check {
+  opacity: 0.25;
+  animation: tick 6s ease-in-out infinite;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes tick {
+  0%,
+  8% { opacity: 0.25; }
+  14%,
+  88% { opacity: 1; }
+  100% { opacity: 0.25; }
+}
+
+.toast {
+  animation: toastIn 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both, float 7s ease-in-out infinite;
+  animation-delay: var(--delay, 0ms), calc(var(--delay, 0ms) + 0.8s);
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+
+.blink {
+  animation: blink 1s steps(2) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+/* ------------------------------------------------------------ marquees */
+
+.marquee {
+  mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent);
+}
+
+.marqueeTrack {
+  display: flex;
+  width: max-content;
+  animation: marquee var(--duration, 40s) linear infinite;
+}
+
+.marqueeTrack[data-reverse="true"] {
+  animation-direction: reverse;
+}
+
+.marquee:hover .marqueeTrack {
+  animation-play-state: paused;
+}
+
+@keyframes marquee {
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+/* ------------------------------------------------------------ cards */
+
+.card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.008));
+  border: 1px solid var(--line);
+  transition: border-color 0.3s ease, transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-3px);
+}
+
+/* A soft light follows the pointer inside cards (CSS vars set by SpotlightCard). */
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(360px circle at var(--x, 50%) var(--y, 0%), rgba(212, 249, 74, 0.06), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.card:hover::after {
+  opacity: 1;
+}
+
+/* Workflow: rule blocks slide in, one after another, again and again. */
+.ruleBlock {
+  opacity: 0;
+  animation: ruleIn 6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes ruleIn {
+  0% { opacity: 0; transform: translate3d(-12px, 0, 0); }
+  10%,
+  80% { opacity: 1; transform: none; }
+  95%,
+  100% { opacity: 0; transform: none; }
+}
+
+/* Workflow: test bars grow from the floor. */
+.bar {
+  transform-origin: bottom;
+  animation: grow 3.6s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes grow {
+  0% { transform: scaleY(0.1); }
+  35%,
+  75% { transform: scaleY(1); }
+  100% { transform: scaleY(0.1); }
+}
+
+/* Workflow: the live beacon sends out rings. */
+.beacon::before,
+.beacon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--lime);
+  animation: ring 2.8s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
+.beacon::after {
+  animation-delay: 1.4s;
+}
+
+@keyframes ring {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(3.2); opacity: 0; }
+}
+
+/* Platform: the risk ring fills to its value. */
+.ringValue {
+  stroke-dasharray: var(--length) var(--length);
+  stroke-dashoffset: var(--length);
+  transition: stroke-dashoffset 2.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-visible="true"] .ringValue {
+  stroke-dashoffset: var(--offset);
+}
+
+/* Platform: brokers orbit the CorraTrade mark. */
+.orbit {
+  animation: spin 40s linear infinite;
+}
+
+.orbit > * {
+  animation: spin 40s linear infinite reverse;
+}
+
+@keyframes spin {
+  to { rotate: 360deg; }
+}
+
+/* Platform: the paper → live switch flips on a loop. */
+.switchKnob {
+  animation: switchFlip 5s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+
+.switchTrack {
+  animation: switchTrack 5s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+
+@keyframes switchFlip {
+  0%,
+  35% { transform: translateX(0); }
+  45%,
+  90% { transform: translateX(20px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes switchTrack {
+  0%,
+  35% { background: rgba(255, 255, 255, 0.1); }
+  45%,
+  90% { background: rgba(212, 249, 74, 0.9); }
+  100% { background: rgba(255, 255, 255, 0.1); }
+}
+
+.liveLabel {
+  animation: liveLabel 5s step-end infinite;
+}
+
+@keyframes liveLabel {
+  0%,
+  40% { opacity: 0.35; }
+  41%,
+  90% { opacity: 1; }
+  91%,
+  100% { opacity: 0.35; }
+}
+
+/* ------------------------------------------------------------ backtest replay */
+
+.curve {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 3.4s cubic-bezier(0.45, 0, 0.2, 1) forwards;
+}
+
+@keyframes draw {
+  to { stroke-dashoffset: 0; }
+}
+
+.curveArea {
+  opacity: 0;
+  animation: fadeIn 1.2s ease 2.2s forwards;
+}
+
+@keyframes fadeIn {
+  to { opacity: 1; }
+}
+
+.replayDot {
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------ final call to action */
+
+.beam {
+  background: linear-gradient(90deg, transparent, var(--lime) 30%, var(--cyan) 60%, var(--violet) 85%, transparent);
+  animation: beam 4.5s ease-in-out infinite;
+  transform-origin: left;
+}
+
+@keyframes beam {
+  0% { transform: scaleX(0); opacity: 0; }
+  20% { opacity: 1; }
+  60% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+
+.aurora {
+  background:
+    radial-gradient(ellipse 35% 60% at 30% 100%, rgba(212, 249, 74, 0.32), transparent 70%),
+    radial-gradient(ellipse 35% 55% at 65% 100%, rgba(95, 227, 242, 0.22), transparent 70%),
+    radial-gradient(ellipse 30% 50% at 85% 100%, rgba(143, 128, 255, 0.2), transparent 70%);
+  filter: blur(10px);
+  animation: aurora 12s ease-in-out infinite alternate;
+}
+
+@keyframes aurora {
+  from { transform: translate3d(-4%, 4%, 0) scale(1); }
+  to { transform: translate3d(4%, 0, 0) scale(1.1); }
+}
+
+.underlineGlow {
+  background: linear-gradient(90deg, var(--lime), var(--cyan), var(--violet));
+  filter: blur(18px);
+  opacity: 0.55;
+  animation: gradientShift 6s ease-in-out infinite;
+  background-size: 200% 100%;
+}
+
+/* ------------------------------------------------------------ footer wordmark */
+
+.wordmark {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.015) 80%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: -0.07em;
+  line-height: 0.8;
+}
+
+/* ------------------------------------------------------------ nav */
+
+/* A floating glass pill; more solid once the page scrolls under it. */
+.navPill {
+  background: rgba(12, 14, 18, 0.45);
+  backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.navPill[data-scrolled="true"] {
+  background: rgba(12, 14, 18, 0.78);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 20px 60px -20px rgba(0, 0, 0, 0.8);
+}
+
+.menuPanel {
+  background: rgba(12, 14, 18, 0.92);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
+  animation: menuIn 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transform-origin: top;
+}
+
+@keyframes menuIn {
+  from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.menuItem {
+  opacity: 0;
+  animation: wordIn 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* ------------------------------------------------------------ reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .page *,
+  .page *::before,
+  .page *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .reveal,
+  .word,
+  .enter,
+  .menuItem,
+  .node,
+  .ruleBlock,
+  .toast,
+  .curveArea {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .curve {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .marqueeTrack {
+    animation: none !important;
+  }
+}

@@ -36,8 +36,8 @@ function BreakdownTable({
     <section className="panel">
       <PanelTitle title={title} />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-xs text-slate-300">
-          <thead className="text-slate-500">
+        <table className="w-full min-w-[560px] text-left text-xs text-zinc-300">
+          <thead className="text-zinc-500">
             <tr>
               <th className="py-2 pr-3 font-medium">Group</th>
               <th className="py-2 pr-3 font-medium">Trades</th>
@@ -50,8 +50,8 @@ function BreakdownTable({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.key} className="border-t border-slate-800">
-                <td className="py-2 pr-3 text-slate-100">{row.key}</td>
+              <tr key={row.key} className="border-t border-zinc-800">
+                <td className="py-2 pr-3 text-zinc-100">{row.key}</td>
                 <td className="py-2 pr-3">{row.summary.trades}</td>
                 {extra && <td className="py-2 pr-3">{formatPercent(row.sharePct ?? null)}</td>}
                 <td className={cx("py-2 pr-3", (row.summary.avgR ?? 0) >= 0 ? "green" : "red")}>
@@ -158,7 +158,7 @@ export function ReportView({
               <XAxis dataKey="trade" stroke="#64748b" fontSize={11} tickLine={false} />
               <YAxis stroke="#64748b" fontSize={11} tickLine={false} width={44} />
               <Tooltip
-                contentStyle={{ background: "#0f172a", border: "1px solid #334155", fontSize: 12 }}
+                contentStyle={{ background: "#111318", border: "1px solid #334155", fontSize: 12 }}
                 formatter={(value) => [`${Number(value).toFixed(2)}R`, "Total"]}
                 labelFormatter={(label, payload) => `Trade ${label}${payload?.[0] ? ` · ${payload[0].payload.time}` : ""}`}
               />

@@ -1,0 +1,10 @@
+{{side}} {{instrument}}
+
+{{strategyName}} signalled on the {{timeframe}} candle that closed at {{candleTime}}.
+Entry around: {{entry}}
+Stop loss: {{stopLoss}}
+Take profit: {{takeProfit}}
+Reward to risk: {{rewardRisk}}
+{{outcome}}
+
+View signal: {{signalUrl}}

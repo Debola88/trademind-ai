@@ -79,7 +79,7 @@ function OperandEditor({
       {isNumber ? (
         <NumberInput ariaLabel={`${label} number`} value={value} min={-1_000_000} max={1_000_000} onChange={(n) => onChange(n ?? 0)} />
       ) : (
-        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+        <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
           <NumberInput
             ariaLabel={`${label}: candles ago`}
             value={offset}
@@ -110,7 +110,7 @@ function LeafEditor({
   onRemove?: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md bg-slate-900/60 p-2">
+    <div className="flex flex-wrap items-center gap-2 rounded-md bg-zinc-900/60 p-2">
       <Select
         ariaLabel="Kind of rule"
         value={kind}
@@ -127,16 +127,16 @@ function LeafEditor({
             onChange={(series) => onChange({ ...value, series })}
             className="w-36"
           />
-          <span className="text-xs text-slate-400">for</span>
+          <span className="text-xs text-zinc-400">for</span>
           <NumberInput ariaLabel="Candles in a row" value={value.candles} min={1} max={50} integer onChange={(n) => onChange({ ...value, candles: n ?? 1 })} className="w-16" />
-          <span className="text-xs text-slate-400">candles in a row</span>
+          <span className="text-xs text-zinc-400">candles in a row</span>
         </>
       ) : value.op === "between" ? (
         <>
           <OperandEditor label="Value" value={value.value} seriesNames={seriesNames} onChange={(next) => onChange({ ...value, value: next })} />
-          <span className="text-xs text-slate-400">between</span>
+          <span className="text-xs text-zinc-400">between</span>
           <OperandEditor label="Low" value={value.low} seriesNames={seriesNames} onChange={(next) => onChange({ ...value, low: next })} />
-          <span className="text-xs text-slate-400">and</span>
+          <span className="text-xs text-zinc-400">and</span>
           <OperandEditor label="High" value={value.high} seriesNames={seriesNames} onChange={(next) => onChange({ ...value, high: next })} />
         </>
       ) : (
@@ -178,7 +178,7 @@ function GroupEditor({
   const children = "all" in value ? value.all : value.any;
   const make = (list: Condition[]): Condition => (mode === "all" ? { all: list } : { any: list });
   return (
-    <div className="space-y-2 rounded-md border border-slate-700 p-2">
+    <div className="space-y-2 rounded-md border border-zinc-700 p-2">
       <div className="flex flex-wrap items-center gap-2">
         <Select
           ariaLabel="Group type"
@@ -201,7 +201,7 @@ function GroupEditor({
         )}
       </div>
       <div className="space-y-2 pl-3">
-        {children.length === 0 && <p className="text-xs text-slate-500">Empty. Add a rule.</p>}
+        {children.length === 0 && <p className="text-xs text-zinc-500">Empty. Add a rule.</p>}
         {children.map((child, index) => (
           <ConditionNode
             key={index}
@@ -235,8 +235,8 @@ export function ConditionNode({
   }
   if ("not" in value) {
     return (
-      <div className="space-y-2 rounded-md border border-slate-700 p-2">
-        <div className="flex items-center gap-2 text-xs text-slate-300">
+      <div className="space-y-2 rounded-md border border-zinc-700 p-2">
+        <div className="flex items-center gap-2 text-xs text-zinc-300">
           <strong>Not:</strong> the following must be false
           {onRemove && (
             <SmallButton danger onClick={onRemove} label="Remove not">
@@ -267,7 +267,7 @@ export function RuleSide({
 }) {
   if (!value) {
     return (
-      <div className="flex items-center gap-3 text-xs text-slate-400">
+      <div className="flex items-center gap-3 text-xs text-zinc-400">
         <span>No {label} rule.</span>
         <SmallButton onClick={() => onChange({ all: [defaultLeaf("compare", seriesNames)] })}>Add {label} rule</SmallButton>
       </div>
@@ -277,7 +277,7 @@ export function RuleSide({
   return (
     <div className="space-y-2">
       <ConditionNode value={root} seriesNames={seriesNames} onChange={onChange} />
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-zinc-500">
         In words: {describeCondition(root)}.{" "}
         <SmallButton danger onClick={() => onChange(undefined)}>
           Remove {label} rule
@@ -301,12 +301,12 @@ export function ExitRules({
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2 text-xs text-slate-300">
+      <div className="flex items-center gap-2 text-xs text-zinc-300">
         <strong>{label}</strong>
         <SmallButton disabled={rules.length >= 5} onClick={() => onChange([...rules, defaultLeaf("compare", seriesNames)])}>
           Add exit rule
         </SmallButton>
-        {rules.length === 0 && <span className="text-slate-500">None. The trade ends at the stop, target or time stop.</span>}
+        {rules.length === 0 && <span className="text-zinc-500">None. The trade ends at the stop, target or time stop.</span>}
       </div>
       {rules.map((rule, index) => (
         <ConditionNode

@@ -1,0 +1,38 @@
+{
+  "category": "marketing",
+  "description": "Admin broadcast: offers and promotions.",
+  "preheader": "{{preheaderText}}",
+  "layout": true,
+  "variables": {
+    "title": {
+      "required": true,
+      "sample": "Pro is 20% off this month",
+      "description": "Headline."
+    },
+    "preheaderText": {
+      "required": false,
+      "sample": "Unlimited tests and all CFD markets.",
+      "description": "Inbox preview line."
+    },
+    "bodyHtml": {
+      "required": true,
+      "sample": "<p>Upgrade to Pro for unlimited tests.</p>",
+      "description": "Body as trusted HTML."
+    },
+    "bodyText": {
+      "required": true,
+      "sample": "Upgrade to Pro for unlimited tests.",
+      "description": "Body as plain text."
+    },
+    "ctaUrl": {
+      "required": false,
+      "sample": "https://corratrade.example/billing",
+      "description": "Optional button link."
+    },
+    "ctaLabel": {
+      "required": false,
+      "sample": "See Pro",
+      "description": "Button label."
+    }
+  }
+}

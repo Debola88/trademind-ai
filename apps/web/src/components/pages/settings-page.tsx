@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { ShieldCheck, Trash2 } from "lucide-react";
+import { MarketsPanel } from "../settings/markets-panel";
+import { NotificationsPanel } from "../settings/notifications-panel";
+import { ConnectionsPanel } from "../settings/connections-panel";
+import { TwoFactorPanel } from "../settings/two-factor-panel";
 import { PanelTitle } from "./shared";
 
 export function SettingsPage({ accountEmail }: { accountEmail: string }) {
@@ -36,36 +40,38 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
       <section className="panel">
         <PanelTitle
           title="Data & safety"
-          subtitle="Current prototype capabilities and limits"
+          subtitle="What CorraTrade does with your data and your trades"
         />
         <div className="settings-info">
           <span>Market data</span>
-          <strong>Historical candles stored in PostgreSQL</strong>
+          <strong>Closed candles, refreshed through the day</strong>
         </div>
         <div className="settings-info">
-          <span>Signal review</span>
-          <strong>OpenAI model via server-side API</strong>
+          <span>Signals</span>
+          <strong>Your strategy&apos;s rules, checked on every closed candle</strong>
         </div>
         <div className="settings-info">
-          <span>Broker execution</span>
-          <strong className="red">Disabled</strong>
+          <span>Orders</span>
+          <strong>Only through brokers you connect, within your permissions</strong>
         </div>
         <div className="settings-info">
-          <span>Persistence</span>
-          <strong>Trades in PostgreSQL; strategy and results in browser storage</strong>
+          <span>Saved</span>
+          <strong>Strategies, tests and trades are stored on your account</strong>
         </div>
         <div className="notice-box">
           <ShieldCheck size={17} />
           <p>
-            OpenAI reviews historical indicator and rule context only. Its
-            qualitative score is not a probability, prediction, or trade order.
-            Configure OPENAI_API_KEY on the server; if the provider is
-            unavailable, the interface labels the local rules fallback.
-            Broker credentials, live order endpoints, and a hard
-            maximum-drawdown stop are not part of this prototype.
+            AI turns your words into rules and explains signals. It never
+            opens, changes or sizes a trade: every order comes from your
+            strategy&apos;s rules and the limits you set. Broker logins are
+            encrypted, and past results do not predict future ones.
           </p>
         </div>
       </section>
+      <NotificationsPanel />
+      <ConnectionsPanel />
+      <TwoFactorPanel />
+      <MarketsPanel />
       <section className="panel">
         <PanelTitle
           title="Account and data"
@@ -93,7 +99,7 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
           </button>
         ) : (
           <div className="mt-4 space-y-3">
-            <label className="block text-xs text-slate-300" htmlFor="delete-confirmation">
+            <label className="block text-xs text-zinc-300" htmlFor="delete-confirmation">
               Type <strong>DELETE</strong> to confirm
             </label>
             <input
@@ -102,7 +108,7 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
               onChange={(event) => setConfirmation(event.target.value)}
               disabled={busy}
               autoComplete="off"
-              className="w-full rounded-lg border border-rose-400/30 bg-slate-950/70 px-3 py-2 text-sm text-slate-100"
+              className="w-full rounded-lg border border-rose-400/30 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-100"
             />
             {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
             <div className="flex gap-2">

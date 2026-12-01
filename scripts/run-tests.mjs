@@ -6,7 +6,8 @@ const testFiles = readdirSync("tests")
   .map((file) => `tests/${file}`);
 const result = spawnSync(
   process.execPath,
-  ["--import", "tsx", "--test", ...testFiles],
+  // The second import lets components with CSS modules or next/font render in Node.
+  ["--import", "tsx", "--import", "./tests/fixtures/register-next-assets.mjs", "--test", ...testFiles],
   {
     stdio: "inherit",
     // Lets tests import the app's components: the app's tsconfig has the JSX

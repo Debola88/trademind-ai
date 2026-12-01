@@ -1,0 +1,63 @@
+{
+  "category": "trade_alerts",
+  "description": "A running strategy produced a signal.",
+  "preheader": "A new signal from your strategy.",
+  "layout": true,
+  "variables": {
+    "strategyName": {
+      "required": true,
+      "sample": "Trend pullback",
+      "description": "Strategy."
+    },
+    "side": {
+      "required": true,
+      "sample": "Buy",
+      "description": "Buy or Sell."
+    },
+    "instrument": {
+      "required": true,
+      "sample": "EUR/USD",
+      "description": "Market."
+    },
+    "timeframe": {
+      "required": true,
+      "sample": "H1",
+      "description": "Entry timeframe."
+    },
+    "candleTime": {
+      "required": true,
+      "sample": "14:00 UTC",
+      "description": "When the candle closed."
+    },
+    "entry": {
+      "required": true,
+      "sample": "1.08420",
+      "description": "Reference entry."
+    },
+    "stopLoss": {
+      "required": true,
+      "sample": "1.08120",
+      "description": "Stop."
+    },
+    "takeProfit": {
+      "required": true,
+      "sample": "1.09020",
+      "description": "Target or \"None\"."
+    },
+    "rewardRisk": {
+      "required": true,
+      "sample": "2.00",
+      "description": "R:R or \"–\"."
+    },
+    "outcome": {
+      "required": true,
+      "sample": "A paper trade was opened.",
+      "description": "What happened next."
+    },
+    "signalUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/ai-signals",
+      "description": "Link."
+    }
+  }
+}

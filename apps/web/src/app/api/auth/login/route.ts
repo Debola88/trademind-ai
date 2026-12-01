@@ -1,19 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@trademind/api/lib/market-data-store";
 import {
-  authCookieName,
   clearLoginAttempts,
-  createAuthSession,
-  legacyPaperSessionId,
   loginRateLimitKey,
   recordLoginAttempt,
 } from "@trademind/api/lib/auth";
+import { createSignInChallenge, isTwoFactorEnabled } from "@trademind/api/lib/two-factor/store";
 import {
   hashPassword,
   verifyPassword,
 } from "@trademind/api/lib/auth-password.mjs";
 import { loginBlockReason } from "@trademind/api/lib/account-store";
-import { clearCookie, clientIp, readJson } from "../../../../lib/server/http";
+import { clientIp, readJson } from "../../../../lib/server/http";
+import { completeSignIn, twoFactorRequiredResponse } from "../../../../lib/server/sign-in";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,26 +94,10 @@ export async function POST(request: NextRequest) {
     }
 
     await clearLoginAttempts(rateKey);
-    const previousPaperSession = legacyPaperSessionId(
-      request.cookies.get("trademind-paper-session")?.value,
-    );
-    if (previousPaperSession) {
-      await getPool().query(
-        "UPDATE paper_trades SET session_id = $1 WHERE session_id = $2",
-        [user.id, previousPaperSession],
-      );
+    if (await isTwoFactorEnabled(user.id)) {
+      return twoFactorRequiredResponse(await createSignInChallenge(user.id, remember));
     }
-    const session = await createAuthSession(user.id, remember);
-    const response = NextResponse.json({ success: true });
-    response.cookies.set(authCookieName, session.token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: session.maxAgeSeconds,
-    });
-    clearCookie(response, "trademind-paper-session");
-    return response;
+    return await completeSignIn(request, user.id, remember);
   } catch (error) {
     console.error("Unable to authenticate user.", error);
     return NextResponse.json(

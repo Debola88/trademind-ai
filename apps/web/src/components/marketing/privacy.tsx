@@ -4,7 +4,7 @@ import { ContactLine, LegalLayout, Section } from "./legal-layout";
 export function Privacy() {
   return (
     <LegalLayout title="Privacy Policy">
-      <p className="mt-6 text-sm leading-7 text-slate-300">
+      <p className="mt-6 text-sm leading-7 text-zinc-300">
         This explains what personal information {BRAND_NAME} collects, why, who else handles it, and the choices you
         have. We collect as little as the service needs to work.
       </p>

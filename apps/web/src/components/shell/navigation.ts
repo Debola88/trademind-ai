@@ -1,0 +1,133 @@
+// Every page of the signed-in app: its address, sidebar entry, title and
+// one-line description. Adding a page means adding it here (and to PageId).
+
+import {
+  BrainCircuit, CandlestickChart, ClipboardCheck, CreditCard, FileChartColumn, FlaskConical, History,
+  Landmark, LayoutDashboard, Layers, MessagesSquare, Settings, SlidersHorizontal, Wallet,
+} from "lucide-react";
+import type { PageId } from "@trademind/shared/trademind-types";
+
+export const pageRouteMap: Record<PageId, string> = {
+  overview: "/overview",
+  "market-analysis": "/market-analysis",
+  "ai-signals": "/ai-signals",
+  strategies: "/strategies",
+  "strategy-new": "/strategies/new",
+  approvals: "/approvals",
+  positions: "/positions",
+  community: "/community",
+  "strategy-builder": "/strategy-builder",
+  backtesting: "/backtesting",
+  tester: "/tester",
+  "paper-trading": "/paper-trading",
+  "trade-history": "/trade-history",
+  billing: "/billing",
+  settings: "/settings",
+};
+
+export const pathToPage: Record<string, PageId> = Object.fromEntries(
+  Object.entries(pageRouteMap).map(([key, value]) => [value, key as PageId]),
+);
+
+/** The page an address belongs to; profiles (/u/<name>) belong to the community. */
+export function pageForPath(pathname: string): PageId {
+  return pathToPage[pathname] ?? (pathname.startsWith("/u/") ? "community" : "overview");
+}
+
+export const navGroups = [
+  {
+    // Watching markets, acting on signals, and the trades that followed.
+    label: "TRADE",
+    items: [
+      { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
+      { id: "ai-signals" as const, label: "Technical Signals", icon: BrainCircuit },
+      { id: "market-analysis" as const, label: "Market Analysis", icon: CandlestickChart },
+      { id: "approvals" as const, label: "Approvals", icon: ClipboardCheck },
+      { id: "positions" as const, label: "Positions", icon: Landmark },
+      { id: "paper-trading" as const, label: "Paper Trading", icon: Wallet },
+      { id: "trade-history" as const, label: "Trade History", icon: History },
+    ],
+  },
+  {
+    // Building, testing and running the user's own rules.
+    label: "STRATEGIES",
+    items: [
+      { id: "strategies" as const, label: "My Strategies", icon: Layers },
+      { id: "tester" as const, label: "Strategy Tester", icon: FlaskConical },
+    ],
+  },
+  {
+    // The original hand-coded tools, kept while their features move to the
+    // pages above. The official strategies are now presets in My Strategies.
+    label: "CLASSIC TOOLS",
+    items: [
+      { id: "strategy-builder" as const, label: "Official Signal Settings", icon: SlidersHorizontal },
+      { id: "backtesting" as const, label: "Classic Backtest", icon: FileChartColumn },
+    ],
+  },
+  {
+    // Shown only while the community feature is switched on (see Sidebar).
+    label: "COMMUNITY",
+    items: [{ id: "community" as const, label: "Community", icon: MessagesSquare }],
+  },
+  {
+    // Broker connections, notifications and security live in Settings.
+    label: "ACCOUNT",
+    items: [
+      // The paid page stays hidden until NEXT_PUBLIC_BILLING_ENABLED=true.
+      ...(process.env.NEXT_PUBLIC_BILLING_ENABLED === "true"
+        ? [{ id: "billing" as const, label: "Plan & Billing", icon: CreditCard }]
+        : []),
+      { id: "settings" as const, label: "Settings", icon: Settings },
+    ],
+  },
+];
+
+export const pageTitle: Record<PageId, string> = {
+  overview: "Overview",
+  "market-analysis": "Market Analysis",
+  "ai-signals": "Technical Signals",
+  strategies: "My Strategies",
+  "strategy-new": "New Strategy",
+  approvals: "Approvals",
+  positions: "Positions",
+  community: "Community",
+  "strategy-builder": "Official Signal Settings",
+  backtesting: "Classic Backtest",
+  tester: "Strategy Tester",
+  "paper-trading": "Paper Trading",
+  "trade-history": "Trade History",
+  billing: "Plan & Billing",
+  settings: "Settings",
+};
+
+export const pageDescriptions: Record<PageId, string> = {
+  overview: "Your strategies, the latest setups and your paper trades at a glance.",
+  "market-analysis": "Price action and the official strategy's read of each market.",
+  "ai-signals": "Signals from your strategies and the official strategy, with the reasons behind each.",
+  strategies: "Your strategies, what is running, and how each one is doing live.",
+  "strategy-new": "Describe a strategy in words, answer six questions, or build it rule by rule.",
+  approvals: "Orders your strategies want to place, waiting for your decision.",
+  positions: "Real positions on your broker accounts, and every order your strategies made.",
+  community: "Talk markets and strategies with other traders. Nothing here is financial advice.",
+  "strategy-builder": "Choose and tune the official strategy that the classic tools use.",
+  backtesting: "Test the official strategies on past prices, with trading costs included.",
+  tester: "Test any strategy on history it was not shaped around, with costs included.",
+  "paper-trading": "Practise placing trades with no real money at risk.",
+  "trade-history": "Every paper trade you took, with your notes on each.",
+  billing: "Your plan, what it includes, and how you pay for it.",
+  settings: "Your account, notifications, broker connections and security.",
+};
+
+/**
+ * Pages that load their own data. The shell's market feed and official-signal
+ * loop (16 candle requests) is skipped on them so their own requests go first.
+ */
+export const PAGES_WITHOUT_MARKET_FEED = new Set<PageId>([
+  "strategies", "strategy-new", "tester", "approvals", "positions", "community", "billing", "settings",
+]);
+
+/** The nav entry to highlight: a page's own entry, or its parent's. */
+export function isNavItemActive(itemId: PageId, page: PageId) {
+  return page === itemId || (itemId === "strategies" && page === "strategy-new");
+}

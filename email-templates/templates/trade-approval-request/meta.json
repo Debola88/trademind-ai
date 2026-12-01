@@ -1,0 +1,53 @@
+{
+  "category": "trade_alerts",
+  "description": "A strategy wants to place a trade that needs your approval.",
+  "preheader": "Your strategy has a trade waiting for approval.",
+  "layout": true,
+  "variables": {
+    "strategyName": {
+      "required": true,
+      "sample": "Trend pullback",
+      "description": "Strategy name."
+    },
+    "side": {
+      "required": true,
+      "sample": "buy",
+      "description": "buy or sell."
+    },
+    "instrument": {
+      "required": true,
+      "sample": "EUR/USD",
+      "description": "Market."
+    },
+    "entry": {
+      "required": true,
+      "sample": "1.08420",
+      "description": "Planned entry."
+    },
+    "stopLoss": {
+      "required": true,
+      "sample": "1.08120",
+      "description": "Stop."
+    },
+    "takeProfit": {
+      "required": true,
+      "sample": "1.09020",
+      "description": "Target, or \"None\"."
+    },
+    "riskAmount": {
+      "required": true,
+      "sample": "$100.00",
+      "description": "Money at risk."
+    },
+    "expiresAt": {
+      "required": true,
+      "sample": "15:00 UTC",
+      "description": "When the request lapses."
+    },
+    "approveUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/approvals",
+      "description": "Approval link."
+    }
+  }
+}

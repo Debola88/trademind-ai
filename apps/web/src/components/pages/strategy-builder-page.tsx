@@ -233,8 +233,8 @@ export function StrategyBuilder({
           <div className="notice-box">
             <ShieldCheck size={17} />
             <p>
-              Paper-trade sizing follows the server risk policy. The configured
-              paper balance is{" "}
+              Paper trade sizes follow your paper risk settings. Your paper
+              balance is{" "}
               {paperRiskPolicy
                 ? `$${paperRiskPolicy.accountBalanceUsd.toFixed(2)}`
                 : "loading"}

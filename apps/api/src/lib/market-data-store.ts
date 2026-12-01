@@ -1,17 +1,28 @@
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
-import { fetchTiingoCandles } from "./tiingo-market-data.mjs";
+import {
+  INSTRUMENT_SYMBOLS,
+  isInstrumentSymbol,
+  requireInstrument,
+} from "@trademind/shared/instruments/registry";
+import { fetchProviderCandles, providerLabel } from "./market-data/providers";
 
-export const marketSymbols = [
-  "EUR/USD",
-  "GBP/USD",
-  "USD/JPY",
-  "AUD/USD",
-] as const;
+/** Every market with stored candles: the instrument registry's symbols. */
+export const marketSymbols = INSTRUMENT_SYMBOLS;
 
 export const marketTimeframes = ["15min", "1h", "4h", "1day"] as const;
 
-export type MarketSymbol = (typeof marketSymbols)[number];
+/** A registry symbol ("EUR/USD", "XAU/USD", "US500"); check with isMarketSymbol. */
+export type MarketSymbol = string;
+
+export function isMarketSymbol(value: unknown): value is MarketSymbol {
+  return isInstrumentSymbol(value);
+}
+
+/** The stored-candle `source` label for a market (each market has one data source). */
+export function candleSource(symbol: MarketSymbol) {
+  return providerLabel(requireInstrument(symbol).dataSource);
+}
 export type MarketTimeframe = (typeof marketTimeframes)[number];
 
 /**
@@ -130,7 +141,7 @@ function getBulkPool() {
 }
 
 /**
- * All stored Tiingo candles for a pair and timeframe from `sinceMs` on,
+ * All stored candles for a market and timeframe, from its own data source, from `sinceMs` on,
  * oldest first. Used by the strategy tester.
  */
 export async function getCandlesForTester(options: {
@@ -144,10 +155,10 @@ export async function getCandlesForTester(options: {
   const result = await getBulkPool().query<StoredCandleRow>(
     `SELECT candle_time, open::text, high::text, low::text, close::text
      FROM market_candles
-     WHERE symbol = $1 AND timeframe = $2 AND source = 'Tiingo'
+     WHERE symbol = $1 AND timeframe = $2 AND source = $4
        AND ($3::timestamptz IS NULL OR candle_time >= $3)
      ORDER BY candle_time`,
-    [options.symbol, options.timeframe, since],
+    [options.symbol, options.timeframe, since, candleSource(options.symbol)],
   );
   return result.rows.map((row) => ({
     time: row.candle_time.toISOString(),
@@ -231,6 +242,36 @@ export async function saveCandles(
   }
 }
 
+/** Stored candles between two times, oldest first: the window a trade chart shows. */
+export async function getCandlesBetween(options: { symbol: MarketSymbol; timeframe: MarketTimeframe; from: Date; to: Date; limit?: number }) {
+  const limit = Math.min(Math.max(options.limit ?? 600, 1), 2000);
+  const result = await getPool().query<StoredCandleRow>(
+    `SELECT candle_time, open::text, high::text, low::text, close::text
+       FROM market_candles
+      WHERE symbol = $1 AND timeframe = $2 AND source = $5 AND candle_time >= $3 AND candle_time <= $4
+      ORDER BY candle_time
+      LIMIT $6`,
+    [options.symbol, options.timeframe, options.from, options.to, candleSource(options.symbol), limit],
+  );
+  return result.rows.map((row) => ({
+    time: row.candle_time.toISOString(),
+    open: Number(row.open),
+    high: Number(row.high),
+    low: Number(row.low),
+    close: Number(row.close),
+  }));
+}
+
+/** Which of these markets have any stored daily history, so the app can say which can be tested yet. */
+export async function symbolsWithStoredHistory(symbols: readonly string[]): Promise<Set<string>> {
+  const result = await getPool().query<{ symbol: string }>(
+    `SELECT s.symbol FROM unnest($1::text[]) AS s(symbol)
+      WHERE EXISTS (SELECT 1 FROM market_candles AS m WHERE m.symbol = s.symbol AND m.timeframe = '1day')`,
+    [symbols],
+  );
+  return new Set(result.rows.map((row) => row.symbol));
+}
+
 export async function getCandles(options: {
   symbol: MarketSymbol;
   timeframe: MarketTimeframe;
@@ -254,11 +295,11 @@ export async function getCandles(options: {
        ON sync.symbol = candle.symbol AND sync.timeframe = candle.timeframe
      WHERE candle.symbol = $1
        AND candle.timeframe = $2
-       AND candle.source = 'Tiingo'
+       AND candle.source = $5
        AND ($3::integer IS NULL OR candle.candle_time >= now() - ($3::integer * interval '1 day'))
      ORDER BY candle.candle_time DESC
      LIMIT $4`,
-    [symbol, timeframe, days ?? null, limit],
+    [symbol, timeframe, days ?? null, limit, candleSource(symbol)],
   );
   const rows = result.rows.reverse();
   const candles = rows.map((row) => ({
@@ -289,20 +330,16 @@ export async function ingestProviderCandles(options: {
    *  routine refreshes still fail on a large shortfall. */
   allowShortfall?: boolean;
 }) {
-  const apiKey = process.env.TIINGO_API_KEY;
-  if (!apiKey) {
-    throw new Error("TIINGO_API_KEY is not configured on the server.");
-  }
-
-  const { candles, skippedInvalidCandleTimes } = await fetchTiingoCandles({
-    apiKey,
-    symbol: options.symbol,
-    timeframe: options.timeframe,
-    count: options.count,
-  });
+  const instrument = requireInstrument(options.symbol);
+  const provider = providerLabel(instrument.dataSource);
+  const { candles, skippedInvalidCandleTimes } = await fetchProviderCandles(
+    instrument,
+    options.timeframe,
+    options.count,
+  );
   if (candles.length === 0) {
     throw new Error(
-      `Tiingo returned no ${options.symbol} ${options.timeframe} candles. Check your FX data access.`,
+      `${provider} returned no ${options.symbol} ${options.timeframe} candles. Check your data access for this market.`,
     );
   }
   // A handful of missing candles (skipped bad bars, or a provider that stops
@@ -313,7 +350,7 @@ export async function ingestProviderCandles(options: {
   const allowedShortfall = Math.max(10, Math.ceil(options.count * 0.01));
   if (shortfallCandles > allowedShortfall && !options.allowShortfall) {
     throw new Error(
-      `Tiingo returned only ${candles.length} of ${options.count} requested candles (${candles[0].time} to ${candles[candles.length - 1].time}). Check your FX data access and requested history.`,
+      `${provider} returned only ${candles.length} of ${options.count} requested candles (${candles[0].time} to ${candles[candles.length - 1].time}). Check your data access and requested history.`,
     );
   }
   if (shortfallCandles > 0) {
@@ -326,11 +363,11 @@ export async function ingestProviderCandles(options: {
     options.symbol,
     options.timeframe,
     candles,
-    "Tiingo",
+    provider,
   );
   if (skippedInvalidCandleTimes.length > 0) {
     console.warn(
-      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from Tiingo: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
+      `Skipped ${skippedInvalidCandleTimes.length} invalid ${options.symbol} ${options.timeframe} candle(s) from ${provider}: ${skippedInvalidCandleTimes.slice(0, 20).join(", ")}`,
     );
   }
   return {

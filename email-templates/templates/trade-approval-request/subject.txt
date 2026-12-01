@@ -1,0 +1,1 @@
+Approve {{side}} {{instrument}}? ({{strategyName}})

@@ -1,0 +1,23 @@
+{
+  "category": "transactional",
+  "description": "A strategy was paused automatically or by the kill switch.",
+  "preheader": "Your strategy stopped taking new trades.",
+  "layout": true,
+  "variables": {
+    "strategyName": {
+      "required": true,
+      "sample": "Trend pullback",
+      "description": "Strategy."
+    },
+    "reason": {
+      "required": true,
+      "sample": "The daily loss limit was reached.",
+      "description": "Why."
+    },
+    "manageUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/strategies",
+      "description": "Link."
+    }
+  }
+}

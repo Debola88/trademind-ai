@@ -144,11 +144,13 @@ test("a token is spent in one conditional statement and malformed ones never rea
   assert.equal(await consumeToken(VALID_TOKEN, "reset_password", fakeDb()), null);
 });
 
-test("verifying an email marks the account only when the token is good", async () => {
+test("verifying an email marks the account, and starts the trial, only when the token is good", async () => {
   const good = fakeDb([[/UPDATE auth_email_tokens/, { rows: [{ user_id: "u1" }] }]]);
   assert.equal(await verifyEmail(VALID_TOKEN, good), true);
   assert.match(good.calls[1].sql, /SET email_verified_at = COALESCE\(email_verified_at, now\(\)\)/);
-  assert.deepEqual(good.calls[1].params, ["u1"]);
+  // Confirming starts the 3-day trial, once, only for an eligible account.
+  assert.match(good.calls[1].sql, /trial_ends_at = CASE WHEN trial_eligible AND trial_ends_at IS NULL/);
+  assert.deepEqual(good.calls[1].params, ["u1", 3]);
 
   const bad = fakeDb();
   assert.equal(await verifyEmail(VALID_TOKEN, bad), false);

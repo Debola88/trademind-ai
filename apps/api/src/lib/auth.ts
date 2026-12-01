@@ -11,6 +11,8 @@ export type AuthUser = {
   email: string;
   role: "user" | "admin";
   plan: "free" | "pro";
+  /** When the free Pro trial ends (ISO time), if the account has had one. */
+  trialEndsAt?: string | null;
 };
 
 function tokenHash(token: string) {
@@ -93,13 +95,15 @@ export async function createAuthSession(userId: string, remember: boolean) {
  * are never read.
  */
 export function sessionUserSql(billingOn: boolean) {
+  // A running free trial counts as Pro either way.
   const plan = billingOn
-    ? `CASE WHEN users.plan = 'pro' OR EXISTS (
+    ? `CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR EXISTS (
               SELECT 1 FROM billing_subscriptions AS s
               WHERE s.user_id = users.id AND ${ENTITLED_SQL}
             ) THEN 'pro' ELSE 'free' END`
-    : "users.plan";
-  return `SELECT users.id, users.email, users.role, ${plan} AS plan
+    : "CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() THEN 'pro' ELSE users.plan END";
+  return `SELECT users.id, users.email, users.role, ${plan} AS plan,
+            to_char(users.trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "trialEndsAt"
      FROM auth_sessions AS sessions
      JOIN auth_users AS users ON users.id = sessions.user_id
      WHERE sessions.token_hash = $1

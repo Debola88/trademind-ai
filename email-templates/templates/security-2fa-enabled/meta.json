@@ -1,0 +1,28 @@
+{
+  "category": "transactional",
+  "description": "Sent when two-step sign-in is turned on or off.",
+  "preheader": "A security change on your account.",
+  "layout": true,
+  "variables": {
+    "state": {
+      "required": true,
+      "sample": "on",
+      "description": "\"on\" or \"off\"."
+    },
+    "time": {
+      "required": true,
+      "sample": "27 Nov 2026, 14:02 UTC",
+      "description": "When."
+    },
+    "device": {
+      "required": true,
+      "sample": "Chrome on Windows",
+      "description": "Browser and system."
+    },
+    "securityUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/settings",
+      "description": "Settings link."
+    }
+  }
+}

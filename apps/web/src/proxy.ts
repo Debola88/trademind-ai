@@ -10,6 +10,8 @@ const publicPages = new Set([
   "/reset-password",
   "/terms",
   "/privacy",
+  // Reached from email footers, often on a device that is not signed in.
+  "/unsubscribe",
   // Search-engine files must be readable without signing in.
   "/robots.txt",
   "/sitemap.xml",

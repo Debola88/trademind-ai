@@ -6,6 +6,7 @@ import {
   unauthorizedResponse,
   type AuthUser,
 } from "@trademind/api/lib/auth";
+import { isTwoFactorEnabled } from "@trademind/api/lib/two-factor/store";
 
 const maxRequestBodyBytes = 100 * 1024;
 
@@ -47,13 +48,27 @@ export async function requireAdmin(request: NextRequest): Promise<
 > {
   const auth = await requireUser(request);
   if (auth.response) return auth;
-  return auth.user.role === "admin"
-    ? auth
-    : { response: NextResponse.json({ error: "This area is for administrators." }, { status: 403 }) };
+  const refusal = await adminRefusal(auth.user);
+  return refusal ? { response: NextResponse.json(refusal.body, { status: refusal.status }) } : auth;
 }
 
-export function hasValidBearerToken(request: Request) {
-  const secret = process.env.MARKET_DATA_INGEST_SECRET;
+/**
+ * Why a user may not use admin tools, or null if they may: they must be an
+ * admin and have two-step sign-in turned on, so a stolen password alone
+ * cannot reach them.
+ */
+export async function adminRefusal(user: AuthUser): Promise<{ status: number; body: { error: string; code?: string } } | null> {
+  if (user.role !== "admin") return { status: 403, body: { error: "This area is for administrators." } };
+  if (!(await isTwoFactorEnabled(user.id))) {
+    return { status: 403, body: { error: "Turn on two-step sign-in in Settings before using admin tools.", code: "ADMIN_NEEDS_2FA" } };
+  }
+  return null;
+}
+
+export function hasValidBearerToken(
+  request: Request,
+  secret = process.env.MARKET_DATA_INGEST_SECRET,
+) {
   if (!secret) return false;
 
   const authorization = request.headers.get("authorization") ?? "";
@@ -137,4 +152,15 @@ export function clearCookie(response: NextResponse, name: string) {
     maxAge: 0,
     expires: new Date(0),
   });
+}
+
+/**
+ * Scheduled callers: Vercel Cron sends `Authorization: Bearer $CRON_SECRET`;
+ * the GitHub Actions workflow uses the ingest secret. Either is accepted.
+ */
+export function hasCronAuthorization(request: Request) {
+  return (
+    hasValidBearerToken(request, process.env.CRON_SECRET) ||
+    hasValidBearerToken(request, process.env.MARKET_DATA_INGEST_SECRET)
+  );
 }

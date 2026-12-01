@@ -1,0 +1,18 @@
+{
+  "category": "transactional",
+  "description": "Sent at signup to confirm the address.",
+  "preheader": "Confirm your address to finish creating your account.",
+  "layout": true,
+  "variables": {
+    "verifyUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/verify-email?token=abc",
+      "description": "The confirmation link."
+    },
+    "expiresHours": {
+      "required": true,
+      "sample": 24,
+      "description": "Hours until the link expires."
+    }
+  }
+}

@@ -1,43 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  marketSymbols,
-  type MarketSymbol,
-} from "@trademind/api/lib/market-data-store";
-import { fetchTiingoFxQuote } from "@trademind/api/lib/tiingo-market-data.mjs";
+import { fetchProviderQuote } from "@trademind/api/lib/market-data/providers";
 import { isCurrentQuoteFresh } from "@trademind/shared/trade-plan-window";
 import { requireUser } from "../../../../lib/server/http";
+import { availableInstrument, UNSUPPORTED_MARKET } from "../../../../lib/server/markets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** The current bid and ask for a market, from that market's own data source. */
 export async function GET(request: NextRequest) {
   const auth = await requireUser(request);
   if (auth.response) return auth.response;
 
   const symbol = request.nextUrl.searchParams.get("symbol");
-  if (!marketSymbols.includes(symbol as MarketSymbol)) {
-    return NextResponse.json(
-      { error: "Unsupported currency pair." },
-      { status: 400 },
-    );
-  }
-
-  const apiKey = process.env.TIINGO_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: "TIINGO_API_KEY is not configured on the server." },
-      { status: 503 },
-    );
+  const instrument = availableInstrument(symbol);
+  if (!instrument) {
+    return NextResponse.json({ error: UNSUPPORTED_MARKET }, { status: 400 });
   }
 
   try {
-    const quote = await fetchTiingoFxQuote({
-      apiKey,
-      symbol: symbol as MarketSymbol,
-    });
+    const quote = await fetchProviderQuote(instrument);
     return NextResponse.json(
       {
-        symbol,
+        symbol: instrument.symbol,
         ...quote,
         fresh: isCurrentQuoteFresh(quote.quoteTimestamp),
         priceType: "LIVE_PROVIDER_QUOTE",
@@ -46,14 +31,9 @@ export async function GET(request: NextRequest) {
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
-    console.error("Unable to fetch the current Tiingo FX quote.", error);
+    console.error(`Unable to fetch the current ${instrument.symbol} quote.`, error);
     return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "The current Tiingo quote is unavailable.",
-      },
+      { error: error instanceof Error ? error.message : "The current quote is unavailable." },
       { status: 503 },
     );
   }

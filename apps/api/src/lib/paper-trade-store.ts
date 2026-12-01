@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
-import { getPool } from "./market-data-store";
+import { candleSource, getPool } from "./market-data-store";
+import { latestConversionRates } from "./market-data/conversion";
 import { calculatePaperTradePnl } from "@trademind/shared/paper-trade-math";
 import {
   getSignalPlanExpiresAt,
@@ -24,7 +25,8 @@ export type PaperTradeRow = {
   size_lots: string;
   entry_price: string;
   stop_price: string;
-  target_price: string;
+  /** Null for strategy trades without a fixed target. */
+  target_price: string | null;
   current_price: string;
   status: "OPEN" | "CLOSED";
   opened_at: Date;
@@ -38,6 +40,7 @@ export type PaperTradeRow = {
 function calculatePnl(
   row: Pick<PaperTradeRow, "symbol" | "side" | "size_lots" | "entry_price">,
   price: number,
+  rates: Record<string, number> = {},
 ) {
   return calculatePaperTradePnl({
     symbol: row.symbol,
@@ -45,9 +48,15 @@ function calculatePnl(
     sizeLots: Number(row.size_lots),
     entry: Number(row.entry_price),
     price,
+    rates,
   });
 }
 
+/**
+ * Settles open manual and forward-test trades at their stop or target.
+ * Trades opened by a strategy deployment are skipped: the strategy runner
+ * manages those, including rule exits, time stops and weekend closes.
+ */
 async function progressOpenTrades(
   client: PoolClient,
   sessionId?: string,
@@ -58,14 +67,14 @@ async function progressOpenTrades(
             status, opened_at, closed_at, close_price::text,
             pnl_usd::text, journal, last_candle_time
      FROM paper_trades
-     WHERE session_id = $1 AND status = 'OPEN'
+     WHERE session_id = $1 AND status = 'OPEN' AND deployment_id IS NULL
      FOR UPDATE`
     : `SELECT id, symbol, side, size_lots::text, entry_price::text,
             stop_price::text, target_price::text, current_price::text,
             status, opened_at, closed_at, close_price::text,
             pnl_usd::text, journal, last_candle_time
      FROM paper_trades
-     WHERE status = 'OPEN'
+     WHERE status = 'OPEN' AND deployment_id IS NULL
      FOR UPDATE`;
 
   const openTrades = await client.query<PaperTradeRow>(
@@ -74,6 +83,7 @@ async function progressOpenTrades(
   );
 
   let settledCount = 0;
+  const rates = await latestConversionRates([...new Set(openTrades.rows.map((trade) => trade.symbol))], client);
 
   for (const trade of openTrades.rows) {
     const candles = await client.query<{
@@ -86,11 +96,11 @@ async function progressOpenTrades(
       `SELECT candle_time, open::text, high::text, low::text, close::text
        FROM market_candles
        WHERE symbol = $1 AND timeframe = '1h'
-         AND source = 'Tiingo'
+         AND source = $4
          AND candle_time > COALESCE($2::timestamptz, $3::timestamptz)
          AND candle_time + interval '1 hour' <= now()
        ORDER BY candle_time ASC`,
-      [trade.symbol, trade.last_candle_time, trade.opened_at],
+      [trade.symbol, trade.last_candle_time, trade.opened_at, candleSource(trade.symbol)],
     );
 
     let currentPrice = Number(trade.current_price);
@@ -133,7 +143,7 @@ async function progressOpenTrades(
        closed_at = $3::timestamptz + interval '1 hour',
        last_candle_time = $3
    WHERE id = $4`,
-        [closePrice, calculatePnl(trade, closePrice), lastCandleTime, trade.id],
+        [closePrice, calculatePnl(trade, closePrice, rates), lastCandleTime, trade.id],
       );
     } else if (lastCandleTime) {
       await client.query(
@@ -142,7 +152,7 @@ async function progressOpenTrades(
          WHERE id = $4`,
         [
           currentPrice,
-          calculatePnl(trade, currentPrice),
+          calculatePnl(trade, currentPrice, rates),
           lastCandleTime,
           trade.id,
         ],
@@ -211,11 +221,11 @@ export async function createPaperTrade(
        target_price, current_price, last_candle_time, journal)
      SELECT $1, $2, $3, $4, $5, $6, $7, $5,
             (SELECT MAX(candle_time) FROM market_candles
-             WHERE symbol = $2 AND timeframe = '1h' AND source = 'Tiingo'),
+             WHERE symbol = $2 AND timeframe = '1h' AND source = $9),
             $8
      WHERE EXISTS (
        SELECT 1 FROM market_candles
-       WHERE symbol = $2 AND timeframe = '1h' AND source = 'Tiingo'
+       WHERE symbol = $2 AND timeframe = '1h' AND source = $9
      )
      RETURNING id`,
     [
@@ -227,6 +237,7 @@ export async function createPaperTrade(
       trade.stop,
       trade.target,
       trade.journal ?? "",
+      candleSource(trade.symbol),
     ],
   );
   if (result.rowCount === 0) {
@@ -279,6 +290,7 @@ export async function closePaperTrade(sessionId: string, id: string) {
         sizeLots: Number(trade.size_lots),
         entry: Number(trade.entry_price),
         price: closePrice,
+        rates: await latestConversionRates([trade.symbol], client),
       });
       await client.query(
         `UPDATE paper_trades
@@ -597,11 +609,11 @@ export async function syncForwardTestTrades(options?: {
           `SELECT candle_time, open::text, high::text, low::text, close::text
            FROM market_candles
            WHERE symbol = $1 AND timeframe = $2
-             AND source = 'Tiingo'
+             AND source = $4
              AND candle_time + $3::interval <= now()
            ORDER BY candle_time DESC
            LIMIT ${FORWARD_TEST_CANDLE_WINDOW}`,
-          [symbol, timeframe, duration],
+          [symbol, timeframe, duration, candleSource(symbol)],
         );
         return result.rows.reverse().map((candle) => ({
           time: candle.candle_time.toISOString(),

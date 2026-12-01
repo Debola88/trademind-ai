@@ -277,7 +277,7 @@ export function SignalsPage({
                 variant="ghost"
                 size="sm"
                 key={v}
-                className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === v ? "selected bg-slate-800 text-cyan-300" : "text-slate-400"}`}
+                className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === v ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
                 aria-pressed={filter === v}
                 onClick={() => setFilter(v)}
               >
@@ -299,7 +299,7 @@ export function SignalsPage({
         <div className="signal-cards">
           {signals.map((s) => (
             <article
-              className="signal-card w-full border border-slate-800 bg-linear-to-br from-slate-900/90 to-slate-950/90 p-3.5 text-left"
+              className="signal-card w-full border border-zinc-800 bg-linear-to-br from-zinc-900/90 to-zinc-950/90 p-3.5 text-left"
               key={s.pair}
             >
               <div className="signal-card-top">
@@ -335,7 +335,7 @@ export function SignalsPage({
                   </strong>
                   <span>{s.dataFreshness.reason}</span>
                   <small>
-                    DB sync · D1 {formatWat(s.dataFreshness.dailyFetchedAt)} · {s.timeframe} {formatWat(s.dataFreshness.entryFetchedAt)} · 15m {formatWat(s.dataFreshness.monitoringFetchedAt)}
+                    Prices updated · D1 {formatWat(s.dataFreshness.dailyFetchedAt)} · {s.timeframe} {formatWat(s.dataFreshness.entryFetchedAt)} · 15m {formatWat(s.dataFreshness.monitoringFetchedAt)}
                   </small>
                   <small>
                     Latest candles · D1 {formatWat(s.dataFreshness.latestDailyCandleAt)} · {s.timeframe} {formatWat(s.dataFreshness.latestEntryCandleAt)} · 15m {formatWat(s.dataFreshness.latestMonitoringCandleAt)}

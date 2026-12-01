@@ -11,7 +11,7 @@ import { proxy } from "../apps/web/src/proxy.ts";
 import ForgotPasswordForm from "../apps/web/src/components/auth/forgot-password-form.tsx";
 import LoginForm from "../apps/web/src/components/auth/login-form.tsx";
 import SignupForm from "../apps/web/src/components/auth/signup-form.tsx";
-import { Landing } from "../apps/web/src/components/marketing/landing.tsx";
+import { Landing } from "../apps/web/src/components/marketing/landing/landing.tsx";
 import { Privacy } from "../apps/web/src/components/marketing/privacy.tsx";
 import { Terms } from "../apps/web/src/components/marketing/terms.tsx";
 import { EXAMPLE_RESULTS } from "../apps/web/src/lib/launch/example-results.ts";
@@ -46,8 +46,9 @@ test("the landing page leads with the honest results and offers sign-up only whe
   const closed = render(createElement(Landing, { signupOpen: false }));
   for (const text of [
     "CorraTrade",
-    "Find out if a trading idea works",
-    "Most trading strategies lose money",
+    "Engineer",
+    "discipline.",
+    "None passed, and every report said so plainly",
     "Did not pass",
     "not financial advice",
     "Registration opens soon",
@@ -62,7 +63,7 @@ test("the landing page leads with the honest results and offers sign-up only whe
 
   const open = render(createElement(Landing, { signupOpen: true }));
   assert.ok(open.includes('href="/signup"'));
-  assert.ok(open.includes("Create a free account"));
+  assert.ok(open.includes("Create your free account"));
   assert.equal(open.includes("Registration opens soon"), false);
 });
 

@@ -18,25 +18,25 @@ export function AuthCard({
   footer?: ReactNode;
 }) {
   return (
-    <main className="grid min-h-svh place-items-center bg-[#0b0e16] bg-[radial-gradient(ellipse_at_18%_10%,rgba(0,219,233,0.09),transparent_32rem),radial-gradient(ellipse_at_82%_90%,rgba(0,83,219,0.1),transparent_30rem)] p-4">
+    <main className="grid min-h-svh place-items-center bg-[#07080b] bg-[radial-gradient(ellipse_at_18%_10%,rgba(0,219,233,0.09),transparent_32rem),radial-gradient(ellipse_at_82%_90%,rgba(0,83,219,0.1),transparent_30rem)] p-4">
       <section
         aria-labelledby="account-title"
-        className="w-full max-w-md rounded-2xl border border-white/8 bg-slate-900/60 p-6 shadow-[0_24px_90px_rgba(0,0,0,0.45)] sm:p-9"
+        className="w-full max-w-md rounded-2xl border border-white/8 bg-zinc-900/60 p-6 shadow-[0_24px_90px_rgba(0,0,0,0.45)] sm:p-9"
       >
         <div className="mb-7 flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl border border-cyan-200/10 bg-slate-800/80 text-cyan-300 shadow-inner">
+          <span className="grid h-10 w-10 place-items-center rounded-xl border border-brand-200/10 bg-zinc-800/80 text-brand-300 shadow-inner">
             <Activity size={22} />
           </span>
-          <span className="text-lg font-semibold tracking-tight text-slate-100">
+          <span className="text-lg font-semibold tracking-tight text-zinc-100">
             {BRAND_NAME}
           </span>
         </div>
-        <h1 id="account-title" className="text-2xl font-semibold tracking-[-0.03em] text-slate-100">
+        <h1 id="account-title" className="text-2xl font-semibold tracking-[-0.03em] text-zinc-100">
           {title}
         </h1>
-        {subtitle && <p className="mt-2 text-sm leading-6 text-slate-400">{subtitle}</p>}
+        {subtitle && <p className="mt-2 text-sm leading-6 text-zinc-400">{subtitle}</p>}
         <div className="mt-6">{children}</div>
-        {footer && <div className="mt-7 text-center text-xs leading-5 text-slate-400">{footer}</div>}
+        {footer && <div className="mt-7 text-center text-xs leading-5 text-zinc-400">{footer}</div>}
         <LegalLinks className="mt-5 text-center" />
       </section>
     </main>
@@ -44,10 +44,10 @@ export function AuthCard({
 }
 
 const fieldShell =
-  "flex h-12 items-center gap-3 rounded-lg border border-white/6 bg-slate-900/80 px-3.5 text-slate-500 shadow-inner transition focus-within:border-cyan-300/50 focus-within:ring-2 focus-within:ring-cyan-300/10";
+  "flex h-12 items-center gap-3 rounded-lg border border-white/6 bg-zinc-900/80 px-3.5 text-zinc-500 shadow-inner transition focus-within:border-brand-300/50 focus-within:ring-2 focus-within:ring-brand-300/10";
 const fieldInput =
-  "h-full min-w-0 flex-1 border-0 bg-transparent text-base text-slate-100 outline-none placeholder:text-slate-600 sm:text-sm";
-const fieldLabel = "mb-2 block text-xs font-medium text-slate-300";
+  "h-full min-w-0 flex-1 border-0 bg-transparent text-base text-zinc-100 outline-none placeholder:text-zinc-600 sm:text-sm";
+const fieldLabel = "mb-2 block text-xs font-medium text-zinc-300";
 
 export function EmailField({ id = "account-email", autoComplete = "email" }: { id?: string; autoComplete?: string }) {
   return (
@@ -112,7 +112,7 @@ export function PasswordField({
           aria-label={shown ? "Hide password" : "Show password"}
           aria-pressed={shown}
           onClick={() => setShown((value) => !value)}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
         >
           {shown ? <EyeOff size={17} /> : <Eye size={17} />}
         </button>
@@ -126,7 +126,7 @@ export function SubmitButton({ busy, children, busyText }: { busy: boolean; chil
     <button
       type="submit"
       disabled={busy}
-      className="flex h-12 w-full items-center justify-center rounded-lg bg-cyan-300 px-4 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/10 transition hover:brightness-105 active:scale-[0.99] disabled:cursor-wait disabled:opacity-60"
+      className="flex h-12 w-full items-center justify-center rounded-lg bg-brand-300 px-4 text-sm font-semibold text-zinc-950 shadow-lg shadow-brand-500/10 transition hover:brightness-105 active:scale-[0.99] disabled:cursor-wait disabled:opacity-60"
     >
       {busy ? busyText : children}
     </button>
@@ -137,7 +137,7 @@ export function Notice({ kind, children }: { kind: "error" | "success" | "info";
   const styles = {
     error: "border-rose-400/20 bg-rose-400/[0.07] text-rose-200",
     success: "border-emerald-400/20 bg-emerald-400/[0.07] text-emerald-200",
-    info: "border-white/10 bg-white/[0.04] text-slate-300",
+    info: "border-white/10 bg-white/[0.04] text-zinc-300",
   }[kind];
   return (
     <p role={kind === "error" ? "alert" : "status"} className={`rounded-lg border px-3 py-2.5 text-xs leading-5 ${styles}`}>

@@ -1,0 +1,48 @@
+{
+  "category": "trade_alerts",
+  "description": "A broker order was filled.",
+  "preheader": "Your order was filled.",
+  "layout": true,
+  "variables": {
+    "side": {
+      "required": true,
+      "sample": "Buy",
+      "description": "Buy or Sell."
+    },
+    "instrument": {
+      "required": true,
+      "sample": "XAU/USD",
+      "description": "Market."
+    },
+    "qty": {
+      "required": true,
+      "sample": "0.50 lots",
+      "description": "Size."
+    },
+    "fillPrice": {
+      "required": true,
+      "sample": "2,401.35",
+      "description": "Fill price."
+    },
+    "stopLoss": {
+      "required": true,
+      "sample": "2,389.10",
+      "description": "Stop."
+    },
+    "takeProfit": {
+      "required": true,
+      "sample": "2,425.85",
+      "description": "Target or \"None\"."
+    },
+    "broker": {
+      "required": true,
+      "sample": "OANDA (practice)",
+      "description": "Broker and account type."
+    },
+    "positionUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/positions",
+      "description": "Positions link."
+    }
+  }
+}

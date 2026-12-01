@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { getPool } from "./market-data-store";
+import { TRIAL_DAYS } from "./signup-guard";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -76,7 +77,8 @@ export async function createAccount(
     `INSERT INTO auth_users (
        email, password_hash, terms_version, privacy_version, consented_at
      )
-     VALUES ($1, $2, $3, $4, CASE WHEN $3 IS NULL THEN NULL ELSE now() END)
+     -- $3 is typed: Postgres cannot infer a parameter's type inside IS NULL.
+     VALUES ($1, $2, $3::text, $4::text, CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)
      ON CONFLICT (email) DO NOTHING
      RETURNING id`,
     [
@@ -154,10 +156,15 @@ export async function consumeToken(
 export async function verifyEmail(token: unknown, db: Db = getPool()) {
   const userId = await consumeToken(token, "verify_email", db);
   if (!userId) return false;
+  // Confirming the address starts the free Pro trial, once, if the device
+  // the account was opened on had not had one.
   await db.query(
-    `UPDATE auth_users SET email_verified_at = COALESCE(email_verified_at, now())
-     WHERE id = $1`,
-    [userId],
+    `UPDATE auth_users
+        SET email_verified_at = COALESCE(email_verified_at, now()),
+            trial_ends_at = CASE WHEN trial_eligible AND trial_ends_at IS NULL
+                                 THEN now() + make_interval(days => $2) ELSE trial_ends_at END
+      WHERE id = $1`,
+    [userId, TRIAL_DAYS],
   );
   return true;
 }
