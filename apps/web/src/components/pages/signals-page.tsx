@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Activity, BrainCircuit, ChevronRight, Clock3, Database, Filter, LoaderCircle, Search, ShieldCheck, TrendingDown } from "lucide-react";
-import { ExperimentalNotice, MetricCard, PanelTitle, cx } from "./shared";
+import { ASSET_CLASS_LABELS } from "@trademind/shared/instruments/registry";
+import { ExperimentalNotice, MetricCard, PanelTitle, cx, priceDigits } from "./shared";
 import type { Signal } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,10 @@ export function SignalsPage({
   loading: boolean;
   error: string | null;
 }) {
+  const [assetClass, setAssetClass] = useState("all");
+  // Market types present, in the registry's order (Forex, Commodities, ...).
+  const assetClasses = Object.keys(ASSET_CLASS_LABELS).filter((value) => signals.some((signal) => signal.assetClass === value));
+  const shown = assetClass === "all" ? signals : signals.filter((signal) => signal.assetClass === assetClass);
   const [evidence, setEvidence] = useState<SignalEvidence[]>([]);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [liveGate, setLiveGate] = useState<LiveGoLiveGate | null>(null);
@@ -110,10 +115,9 @@ export function SignalsPage({
     }).format(new Date(timestamp))} WAT`;
   };
 
+  // Closed markets and out-of-date prices are explained in the box below the
+  // label, so the label itself always describes the setup.
   const planLabel = (signal: Signal) => {
-    if (signal.dataFreshness?.status === "STALE") {
-      return "DATA STALE — NO NEW TRADE";
-    }
     if (signal.direction === "WAIT") {
       if (signal.dailyTrend === "Neutral") return "NO QUALIFIED DIRECTIONAL SETUP";
       if (signal.pullbackDetected === "Not evaluated") {
@@ -139,10 +143,10 @@ export function SignalsPage({
       <ExperimentalNotice />
       <div className="metrics-grid compact-metrics">
         <MetricCard
-          label="Pairs analysed"
+          label="Markets analysed"
           value={String(signals.length).padStart(2, "0")}
           icon={Activity}
-          foot="With sufficient stored hourly history"
+          foot={`${signals.filter((signal) => signal.marketOpen !== false).length} open now`}
           tone="blue"
         />
         <MetricCard
@@ -160,10 +164,10 @@ export function SignalsPage({
           tone="green"
         />
         <MetricCard
-          label="Hourly candles used"
+          label="Entry candles used"
           value={signals.reduce((total, signal) => total + signal.candleCount, 0).toLocaleString()}
           icon={Database}
-          foot="Across pairs with sufficient stored history"
+          foot="Across every market analysed"
           tone="purple"
         />
       </div>
@@ -268,7 +272,7 @@ export function SignalsPage({
               className="h-8.5 border-0 bg-transparent px-0 py-0 text-[10px] shadow-none"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search pair or market regime"
+              placeholder="Search market or regime"
             />
           </div>
           <div className="filter-pills">
@@ -296,8 +300,27 @@ export function SignalsPage({
             <Filter size={14} /> Reset
           </Button>
         </div>
+        {assetClasses.length > 1 && (
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Market type">
+            {["all", ...assetClasses].map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={assetClass === value}
+                onClick={() => setAssetClass(value)}
+                className={cx(
+                  "rounded-full border px-2.5 py-1 text-[11px] transition-colors",
+                  assetClass === value ? "border-brand-300/50 bg-brand-300/10 text-brand-200" : "border-zinc-800 text-zinc-400 hover:text-zinc-200",
+                )}
+              >
+                {value === "all" ? "All markets" : ASSET_CLASS_LABELS[value as keyof typeof ASSET_CLASS_LABELS] ?? value}
+                <span className="ml-1 font-mono text-zinc-500">{value === "all" ? signals.length : signals.filter((signal) => signal.assetClass === value).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="signal-cards">
-          {signals.map((s) => (
+          {shown.map((s) => (
             <article
               className="signal-card w-full border border-zinc-800 bg-linear-to-br from-zinc-900/90 to-zinc-950/90 p-3.5 text-left"
               key={s.pair}
@@ -314,10 +337,11 @@ export function SignalsPage({
               </div>
               <div className="signal-card-pair">
                 {s.pair}
-                <span>{s.timeframe}</span>
+                {s.marketName && s.marketName !== s.pair && <span>{s.marketName}</span>}
               </div>
               <div className="signal-card-facts">
                 <span>{s.strategyName}</span>
+                <span>{s.checked ?? `Daily trend · ${s.timeframe} entry`}</span>
               </div>
               {s.entryStatus && (
                 <div className="signal-card-facts">
@@ -330,10 +354,12 @@ export function SignalsPage({
               )}
               {s.dataFreshness && (
                 <div className="signal-data-status" role="status">
-                  <strong className={s.dataFreshness.status === "FRESH" ? "green" : "red"}>
-                    {s.dataFreshness.status === "FRESH" ? "DATA FRESH" : "DATA STALE — NO NEW TRADE"}
+                  <strong className={s.dataFreshness.status === "FRESH" ? "green" : s.marketOpen === false ? "text-zinc-400" : "red"}>
+                    {s.dataFreshness.status === "FRESH" ? "PRICES UP TO DATE" : s.marketOpen === false ? "MARKET CLOSED" : "PRICES OUT OF DATE — NO NEW TRADE"}
                   </strong>
                   <span>{s.dataFreshness.reason}</span>
+                  <details className="mt-1">
+                  <summary className="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300">Price data details</summary>
                   <small>
                     Prices updated · D1 {formatWat(s.dataFreshness.dailyFetchedAt)} · {s.timeframe} {formatWat(s.dataFreshness.entryFetchedAt)} · 15m {formatWat(s.dataFreshness.monitoringFetchedAt)}
                   </small>
@@ -345,9 +371,10 @@ export function SignalsPage({
                   </small>
                   {s.dataFreshness.storedPrice != null && (
                     <small>
-                      Stored 15m close · {s.dataFreshness.storedPrice.toFixed(s.pair.endsWith("JPY") ? 3 : 5)} · {formatWat(s.dataFreshness.storedPriceAt)} · Not a live quote
+                      Stored 15m close · {s.dataFreshness.storedPrice.toFixed(priceDigits(s.pair))} · {formatWat(s.dataFreshness.storedPriceAt)} · Not a live quote
                     </small>
                   )}
+                  </details>
                 </div>
               )}
               <div className="signal-stage-grid">
@@ -388,7 +415,7 @@ export function SignalsPage({
                 <span>
                   {s.passed}/{s.total} rules passed
                 </span>
-                <span>EMA20 {s.ema20.toFixed(s.pair.endsWith("JPY") ? 3 : 5)}</span>
+                <span>EMA20 {s.ema20.toFixed(priceDigits(s.pair))}</span>
               </div>
               <div className="signal-card-footer flex flex-wrap justify-between gap-2">
                 <Button

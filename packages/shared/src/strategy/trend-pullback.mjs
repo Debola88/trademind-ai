@@ -1,3 +1,4 @@
+import { getInstrument } from "../instruments/registry.mjs";
 import { getSignalPlanExpiresAt } from "../trade-plan-window.mjs";
 
 /**
@@ -172,7 +173,7 @@ export function chooseTakeProfit({
       reason: "The stop distance is invalid. Wait for a setup with measurable risk.",
     };
   }
-  const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
+  const pip = getInstrument(symbol)?.pipSize ?? (symbol.endsWith("JPY") ? 0.01 : 0.0001);
   const dailyAtr = atr(dailyCandles, 14);
   const targetBuffer = Math.max(dailyAtr * 0.1, pip * 0.5);
   const recentDaily = dailyCandles.slice(-120);

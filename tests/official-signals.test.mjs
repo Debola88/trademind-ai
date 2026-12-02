@@ -75,27 +75,32 @@ const { officialSignalsFlow, clearOfficialSignalsCache } = await import("../apps
 
 const STEP = { "1h": HOUR, "4h": 4 * HOUR, "1day": 24 * HOUR, "15min": HOUR / 4 };
 
-function fakeFeeds({ fail = [] } = {}) {
+function feed(symbol, timeframe) {
+  return {
+    symbol,
+    interval: timeframe,
+    candles: candles(timeframe === "1day" ? 220 : 120, STEP[timeframe]),
+    freshness: { status: "STALE", reason: "test", candleAgeMs: null, fetchAgeMs: null },
+    fetchedAt: null,
+    latestCandleAt: new Date(NOW).toISOString(),
+    latestClosedCandleAt: null,
+    latestClosedCandleCloseAt: null,
+    storedPrice: 1.1,
+    priceType: "STORED_CANDLE_CLOSE",
+    source: "test",
+  };
+}
+
+/** One database query per timeframe; `fail` timeframes throw, `missing` "SYMBOL timeframe" entries have no candles. */
+function fakeFeeds({ fail = [], missing = [] } = {}) {
   const calls = [];
   return {
     calls,
     now: () => NOW,
-    async loadFeed(symbol, timeframe) {
-      calls.push(`${symbol} ${timeframe}`);
-      if (fail.includes(`${symbol} ${timeframe}`)) throw new Error("database down");
-      return {
-        symbol,
-        interval: timeframe,
-        candles: candles(timeframe === "1day" ? 220 : 120, STEP[timeframe]),
-        freshness: { status: "STALE", reason: "test", candleAgeMs: null, fetchAgeMs: null },
-        fetchedAt: null,
-        latestCandleAt: new Date(NOW).toISOString(),
-        latestClosedCandleAt: null,
-        latestClosedCandleCloseAt: null,
-        storedPrice: 1.1,
-        priceType: "STORED_CANDLE_CLOSE",
-        source: "test",
-      };
+    async loadFeeds(symbols, timeframe) {
+      calls.push(timeframe);
+      if (fail.includes(timeframe)) throw new Error("database down");
+      return new Map(symbols.filter((symbol) => !missing.includes(`${symbol} ${timeframe}`)).map((symbol) => [symbol, feed(symbol, timeframe)]));
     },
   };
 }
@@ -109,22 +114,27 @@ test("the server builds all four pairs' signals in one response, and reuses them
   assert.ok(first.body.signals.every((signal) => signal.strategyName === "Trend Trading"));
   assert.deepEqual(Object.keys(first.body.requests).sort(), ["AUD/USD", "EUR/USD", "GBP/USD", "USD/JPY"]);
   assert.equal(first.body.error, null);
-  assert.equal(deps.calls.length, 16, "4 pairs × 4 timeframes");
+  assert.equal(deps.calls.length, 4, "one query per timeframe, for every pair at once");
 
   await officialSignalsFlow(new URLSearchParams({ strategy: "trend-trading" }), deps);
-  assert.equal(deps.calls.length, 16, "the second request within a minute reuses the first");
+  assert.equal(deps.calls.length, 4, "the second request within a minute reuses the first");
   await officialSignalsFlow(new URLSearchParams({ strategy: "trend-trading", h1: "1.5" }), deps);
-  assert.equal(deps.calls.length, 32, "different stop limits are a different result");
+  assert.equal(deps.calls.length, 8, "different stop limits are a different result");
 });
 
-test("a feed that fails is named, the other pairs still come back, and the result is not reused", async () => {
+test("a timeframe that fails, or a market missing required candles, is named; the rest still come back and nothing is reused", async () => {
   clearOfficialSignalsCache();
-  const deps = fakeFeeds({ fail: ["USD/JPY 4h"] });
+  const deps = fakeFeeds({ fail: ["4h"] });
   const result = await officialSignalsFlow(new URLSearchParams(), deps);
-  assert.match(result.body.error, /Partial signal data: Unable to load USD\/JPY four-hour candles\./);
+  assert.match(result.body.error, /Partial signal data: Unable to load four-hour candles\./);
   assert.equal(result.body.signals.length, 4, "a missing four-hour feed still leaves a signal from the hourly one");
   await officialSignalsFlow(new URLSearchParams(), deps);
-  assert.equal(deps.calls.length, 32, "a partial result is fetched again next time");
+  assert.equal(deps.calls.length, 8, "a partial result is fetched again next time");
+
+  clearOfficialSignalsCache();
+  const gap = await officialSignalsFlow(new URLSearchParams(), fakeFeeds({ missing: ["USD/JPY 1h", "AUD/USD 15min"] }));
+  assert.match(gap.body.error, /No USD\/JPY hourly candles are stored\./);
+  assert.doesNotMatch(gap.body.error, /AUD\/USD/, "15-minute candles are optional (crypto and stocks have none)");
 });
 
 test("stop limits outside 0.1–10 ATR fall back to the defaults", async () => {
@@ -133,4 +143,27 @@ test("stop limits outside 0.1–10 ATR fall back to the defaults", async () => {
   const sane = await officialSignalsFlow(new URLSearchParams({ h1: "2", h4: "2.5" }), deps);
   const wild = await officialSignalsFlow(new URLSearchParams({ h1: "999", h4: "-1" }), deps);
   assert.deepEqual(wild.body, sane.body, "out-of-range limits are the defaults, so the cached default result is reused");
+});
+
+test("a closed market suggests no trade and says it is closed; cards say what was checked", () => {
+  const closed = buildOfficialSignal(input({ marketOpen: false }));
+  assert.equal(closed.signal.direction, "WAIT");
+  assert.equal(closed.signal.marketOpen, false);
+  assert.match(closed.signal.dataFreshness.reason, /market is closed/);
+  const open = buildOfficialSignal(input());
+  assert.match(open.signal.checked, /^Daily trend · /);
+  assert.doesNotMatch(open.signal.checked, /1H entry/, "a waiting setup does not claim an entry timeframe");
+  assert.equal(open.signal.assetClass, "fx");
+  assert.equal(open.signal.marketName, "Euro / US Dollar");
+});
+
+test("signals cover every market the server lists, gold and indices included, and know when each is open", async () => {
+  clearOfficialSignalsCache();
+  const deps = { ...fakeFeeds(), markets: async () => ["EUR/USD", "XAU/USD", "GER40"] };
+  // Wednesday 25 Nov 2026 12:05 UTC: FX, gold and the German index are all open.
+  const result = await officialSignalsFlow(new URLSearchParams(), deps);
+  assert.deepEqual(result.body.signals.map((signal) => signal.pair), ["EUR/USD", "XAU/USD", "GER40"]);
+  assert.deepEqual(result.body.signals.map((signal) => signal.assetClass), ["fx", "commodity", "index"]);
+  assert.ok(result.body.signals.every((signal) => signal.marketOpen === true));
+  assert.equal(deps.calls.length, 4);
 });

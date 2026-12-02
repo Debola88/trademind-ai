@@ -57,6 +57,13 @@ export type Signal = {
   ruleScore: number;
   ruleGrade: "A" | "B" | "C" | "D";
   rationale: string[];
+  /** What was checked, in words: "Daily trend · 4H entry". */
+  checked?: string;
+  /** The registry's asset class and full name ("commodity", "Gold"). */
+  assetClass?: string;
+  marketName?: string;
+  /** False while the market is closed: no new trade is suggested then. */
+  marketOpen?: boolean;
   aiAnalysis?: AiSignalAnalysis;
   aiDisagreement?: boolean;
   dataFreshness?: {

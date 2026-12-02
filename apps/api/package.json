@@ -45,7 +45,8 @@
     "./lib/community/store": "./src/lib/community/store.ts",
     "./lib/signup-guard": "./src/lib/signup-guard.ts",
     "./lib/disposable-email": "./src/lib/disposable-email.ts",
-    "./lib/admin-audit": "./src/lib/admin-audit.ts"
+    "./lib/admin-audit": "./src/lib/admin-audit.ts",
+    "./scripts/refresh-market-data": "./scripts/refresh-market-data.mjs"
   },
   "scripts": {
     "auth:create-user": "node scripts/create-auth-user.mjs",

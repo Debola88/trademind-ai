@@ -333,6 +333,51 @@ export async function getCandles(options: {
   };
 }
 
+export type StoredCandles = Awaited<ReturnType<typeof getCandles>>;
+
+/**
+ * The latest `limit` candles of one timeframe for many markets, in a single
+ * query (the serverless pool has one connection, so one query per market
+ * would queue). Markets without candles are left out.
+ */
+export async function getLatestCandlesForMarkets(symbols: readonly MarketSymbol[], timeframe: MarketTimeframe, limit = 500): Promise<Map<string, StoredCandles>> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2_000) throw new Error("Candle query limit is outside the supported range.");
+  const result = await getPool().query<StoredCandleRow & { symbol: string }>(
+    `SELECT market.symbol, candle.candle_time, candle.open::text, candle.high::text,
+            candle.low::text, candle.close::text, candle.source,
+            candle.updated_at, sync.synced_at AS fetched_at
+       FROM unnest($1::text[], $2::text[]) AS market(symbol, source)
+       CROSS JOIN LATERAL (
+         SELECT m.candle_time, m.open, m.high, m.low, m.close, m.source, m.updated_at
+           FROM market_candles AS m
+          WHERE m.symbol = market.symbol AND m.timeframe = $3 AND m.source = market.source
+          ORDER BY m.candle_time DESC
+          LIMIT $4
+       ) AS candle
+       LEFT JOIN market_candle_syncs AS sync
+         ON sync.symbol = market.symbol AND sync.timeframe = $3`,
+    [symbols, symbols.map((symbol) => candleSource(symbol)), timeframe, limit],
+  );
+  const bySymbol = new Map<string, Array<StoredCandleRow & { symbol: string }>>();
+  for (const row of result.rows) {
+    const rows = bySymbol.get(row.symbol) ?? [];
+    rows.push(row);
+    bySymbol.set(row.symbol, rows);
+  }
+  const markets = new Map<string, StoredCandles>();
+  for (const [symbol, rows] of bySymbol) {
+    rows.sort((a, b) => a.candle_time.getTime() - b.candle_time.getTime());
+    const latest = rows.at(-1)!;
+    markets.set(symbol, {
+      candles: rows.map((row) => ({ time: row.candle_time.toISOString(), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close) })),
+      source: latest.source,
+      updatedAt: latest.updated_at.toISOString(),
+      fetchedAt: latest.fetched_at?.toISOString() ?? null,
+    });
+  }
+  return markets;
+}
+
 export async function ingestProviderCandles(options: {
   symbol: MarketSymbol;
   timeframe: MarketTimeframe;

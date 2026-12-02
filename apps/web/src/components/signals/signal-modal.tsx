@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, BrainCircuit, ChevronRight, X } from "lucide-react";
 import { BRAND_NAME } from "@trademind/shared/brand";
+import { getInstrument, ORIGINAL_FX_PAIRS } from "@trademind/shared/instruments/registry";
 import { isCurrentQuoteFresh, validateActualEntryPrice } from "@trademind/shared/trade-plan-window";
 import type { Signal } from "@trademind/shared/trademind-types";
 import { cx, formatPrice } from "@/components/pages/shared";
@@ -85,13 +86,17 @@ export function SignalModal({
     }
   }, [signal.direction, signal.pair]);
 
+  // Paper orders are taken on the original four FX pairs; other markets show
+  // their plan but no order form (and no quote is fetched for them).
+  const paperOrders = (ORIGINAL_FX_PAIRS as readonly string[]).includes(signal.pair);
+
   useEffect(() => {
     const controller = new AbortController();
     setQuote(null);
     setActualEntryInput("");
-    void refreshQuote(controller.signal);
+    if (paperOrders) void refreshQuote(controller.signal);
     return () => controller.abort();
-  }, [refreshQuote, signal.signalKey]);
+  }, [refreshQuote, signal.signalKey, paperOrders]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(serverNow()), 5_000);
@@ -119,6 +124,7 @@ export function SignalModal({
         takeProfit: signal.target,
       });
   const canLoadPaperOrder =
+    paperOrders &&
     signal.direction !== "WAIT" &&
     signal.dataFreshness?.status === "FRESH" &&
     quoteIsFresh &&
@@ -257,8 +263,8 @@ export function SignalModal({
         <div>
           <span>{signal.dataFreshness?.status === "STALE" || signal.direction === "WAIT" ? "Stop loss" : `Stop loss · ${(
             Math.abs(signal.entry - signal.stop) /
-            (signal.pair.endsWith("JPY") ? 0.01 : 0.0001)
-          ).toFixed(1)} pips`}</span>
+            (getInstrument(signal.pair)?.pipSize ?? 0.0001)
+          ).toFixed(1)} ${getInstrument(signal.pair)?.assetClass === "fx" ? "pips" : "points"}`}</span>
           <strong>{signal.dataFreshness?.status === "STALE" || signal.direction === "WAIT" ? "—" : formatPrice(signal.pair, signal.stop)}</strong>
         </div>
         <div>
@@ -274,7 +280,12 @@ export function SignalModal({
           </strong>
         </div>
       </div>
-      {signal.direction !== "WAIT" && (
+      {signal.direction !== "WAIT" && !paperOrders && (
+        <p className="rounded-md border border-zinc-800 bg-zinc-900/60 p-3 text-[11px] leading-5 text-zinc-400">
+          Paper orders for {signal.marketName ?? signal.pair} are not available yet; they are taken on EUR/USD, GBP/USD, USD/JPY and AUD/USD. The plan above is shown for study.
+        </p>
+      )}
+      {signal.direction !== "WAIT" && paperOrders && (
         <div className="space-y-2 rounded-md border border-zinc-700 bg-zinc-900/70 p-3">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -311,7 +322,7 @@ export function SignalModal({
             id="actual-mt5-entry"
             type="number"
             min="0"
-            step={signal.pair.endsWith("JPY") ? "0.001" : "0.00001"}
+            step={String(10 ** -(getInstrument(signal.pair)?.priceDecimals ?? 5))}
             placeholder={
               quote
                 ? formatPrice(signal.pair, signal.direction === "BUY" ? quote.ask : quote.bid)
@@ -419,6 +430,8 @@ export function SignalModal({
         >
           {signal.direction === "WAIT"
             ? "Await setup"
+            : !paperOrders
+              ? "Paper orders: FX majors only"
             : signal.dataFreshness?.status !== "FRESH"
               ? "Strategy data stale"
               : !entryWindowValid || signal.entryStatus === "EXPIRED"

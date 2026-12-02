@@ -1,3 +1,4 @@
+import { getInstrument } from "../instruments/registry.mjs";
 import {
   identifyDailyTrend,
   resolveMaxStopAtrByTimeframe,
@@ -172,7 +173,7 @@ export function buildTrendTradingSignal({
   }
 
   const recent = candles.slice(-10);
-  const pip = symbol.endsWith("JPY") ? 0.01 : 0.0001;
+  const pip = getInstrument(symbol)?.pipSize ?? (symbol.endsWith("JPY") ? 0.01 : 0.0001);
   const stopLoss = isBuy
     ? Math.min(...recent.map((candle) => candle.low)) - atr * 0.25
     : Math.max(...recent.map((candle) => candle.high)) + atr * 0.25;

@@ -5,6 +5,7 @@
 // Pure: the caller loads the candles and supplies the server clock.
 
 import type { AiSignalRequest } from "@trademind/shared/ai-signal-analysis";
+import { getInstrument } from "@trademind/shared/instruments/registry";
 import { buildTrendPullbackSignal } from "@trademind/shared/strategy/trend-pullback";
 import { buildTrendTradingSignal } from "@trademind/shared/strategy/trend-trading";
 import { evaluateTradePlanWindow, filterClosedCandles, type TradePlanWindowStatus } from "@trademind/shared/trade-plan-window";
@@ -14,7 +15,9 @@ import { calculateTechnicalIndicators, evaluateSignalRuleScore } from "@/lib/tec
 export type OfficialStrategyMode = "trend-pullback" | "trend-trading";
 
 export type OfficialSignalInput = {
-  pair: AiSignalRequest["pair"];
+  pair: string;
+  /** False while the market is closed (default open). */
+  marketOpen?: boolean;
   strategyMode: OfficialStrategyMode;
   maxStopAtrByTimeframe: { H1: number; H4: number };
   /** Candles as stored, including any still-forming candle (filtered here). */
@@ -26,7 +29,7 @@ export type OfficialSignalInput = {
 };
 
 /** The signal for one pair, or null when none of its candles loaded. */
-export function buildOfficialSignal({ pair, strategyMode, maxStopAtrByTimeframe, candles, feeds, nowMs }: OfficialSignalInput): { signal: Signal; request: AiSignalRequest } | null {
+export function buildOfficialSignal({ pair, marketOpen = true, strategyMode, maxStopAtrByTimeframe, candles, feeds, nowMs }: OfficialSignalInput): { signal: Signal; request: AiSignalRequest } | null {
   const daily: MarketCandle[] = candles.daily;
   const hourly = filterClosedCandles(
     candles.hourly,
@@ -89,7 +92,9 @@ export function buildOfficialSignal({ pair, strategyMode, maxStopAtrByTimeframe,
   const monitorCloseAgeMs = monitorCloseAt == null
     ? null
     : nowMs - monitorCloseAt;
+  // A closed market suggests nothing new, however fresh its last candles.
   const strategyFeedsFresh =
+    marketOpen &&
     dailyFeed?.freshness.status === "FRESH" &&
     entryFeed?.freshness.status === "FRESH";
   const monitoringFeedFresh =
@@ -97,7 +102,9 @@ export function buildOfficialSignal({ pair, strategyMode, maxStopAtrByTimeframe,
     monitorCloseAgeMs !== null &&
     monitorCloseAgeMs >= 0 &&
     monitorCloseAgeMs <= 20 * 60 * 1000;
-  const freshnessReason = !dailyFeed || dailyFeed.freshness.status !== "FRESH"
+  const freshnessReason = !marketOpen
+    ? "The market is closed, so no new trade is suggested until it reopens."
+    : !dailyFeed || dailyFeed.freshness.status !== "FRESH"
     ? "Daily prices are out of date, so no new trade is suggested."
     : !entryFeed || entryFeed.freshness.status !== "FRESH"
       ? `${entryDataTimeframe.toUpperCase()} prices are out of date, so no new trade is suggested.`
@@ -290,6 +297,7 @@ export function buildOfficialSignal({ pair, strategyMode, maxStopAtrByTimeframe,
     ruleScore: ruleScore.ruleScore,
   } satisfies AiSignalRequest;
 
+  const instrument = getInstrument(pair);
   const signal = {
     signalKey,
     signalTime,
@@ -349,6 +357,14 @@ export function buildOfficialSignal({ pair, strategyMode, maxStopAtrByTimeframe,
     ruleScore: ruleScore.ruleScore,
     ruleGrade: ruleScore.ruleGrade,
     rationale: ruleScore.rationale,
+    // The strategy names an entry timeframe even with no setup; only claim
+    // one when there is a setup.
+    checked: trendSignal.direction === "WAIT" || trendSignal.entryTimeframe === "WAIT"
+      ? "Daily trend · no entry setup yet"
+      : `Daily trend · ${trendSignal.entryTimeframe} entry`,
+    assetClass: instrument?.assetClass,
+    marketName: instrument?.name,
+    marketOpen,
   } satisfies Signal;
 
   return { signal, request: signalRequest };

@@ -2,7 +2,7 @@
 
 import { Activity, ChevronRight, CircleHelp, Clock3, SlidersHorizontal, Sparkles, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ExperimentalNotice, MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, pairDetails, money } from "./shared";
+import { ExperimentalNotice, MetricCard, PanelTitle, CandlestickChartView, SignalRow, PositionsTable, pairDetails, money, priceDigits } from "./shared";
 import type { PageId, Signal, Position } from "@trademind/shared/trademind-types";
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { Button } from "@/components/ui/button";
@@ -98,7 +98,7 @@ export function Dashboard({
             </div>
             <div className="quote">
                 <strong>
-                  {marketSignal?.dataFreshness?.storedPrice?.toFixed(pair.endsWith("JPY") ? 3 : 5) ?? "—"}
+                  {marketSignal?.dataFreshness?.storedPrice?.toFixed(priceDigits(pair)) ?? "—"}
                 </strong>
                 <span className="muted small">
                   <CircleHelp size={13} />

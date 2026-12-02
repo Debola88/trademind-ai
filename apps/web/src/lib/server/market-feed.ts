@@ -1,4 +1,4 @@
-import { getCandles, type MarketSymbol, type MarketTimeframe } from "@trademind/api/lib/market-data-store";
+import { getCandles, getLatestCandlesForMarkets, type MarketSymbol, type MarketTimeframe, type StoredCandles } from "@trademind/api/lib/market-data-store";
 import { assessMarketDataFreshness } from "@trademind/shared/market-data-freshness";
 import type { MarketDataResponse } from "@trademind/shared/trademind-types";
 
@@ -16,10 +16,22 @@ export class NoCandlesError extends Error {
 }
 
 /** The latest stored candles (the last `days`, or the latest 500) and how fresh they are. */
-export async function loadMarketFeed(symbol: MarketSymbol, timeframe: MarketTimeframe, days?: number): Promise<MarketDataResponse & { updatedAt: string | null; current: number; serverTime: string }> {
+export type MarketFeed = MarketDataResponse & { updatedAt: string | null; current: number; serverTime: string };
+
+export async function loadMarketFeed(symbol: MarketSymbol, timeframe: MarketTimeframe, days?: number): Promise<MarketFeed> {
   const limit = days ? Math.min(days * CANDLES_PER_DAY[timeframe] + 100, 20_000) : 500;
   const stored = await getCandles({ symbol, timeframe, days, limit });
   if (stored.candles.length === 0) throw new NoCandlesError(symbol, timeframe);
+  return toFeed(symbol, timeframe, stored);
+}
+
+/** The latest `limit` candles of one timeframe for many markets, in one database query. Markets without candles are left out. */
+export async function loadMarketFeeds(symbols: readonly MarketSymbol[], timeframe: MarketTimeframe, limit = 500): Promise<Map<string, MarketFeed>> {
+  const stored = await getLatestCandlesForMarkets(symbols, timeframe, limit);
+  return new Map([...stored].map(([symbol, candles]) => [symbol, toFeed(symbol, timeframe, candles)]));
+}
+
+function toFeed(symbol: MarketSymbol, timeframe: MarketTimeframe, stored: StoredCandles): MarketFeed {
   const latestCandle = stored.candles.at(-1)!;
   const freshness = assessMarketDataFreshness({ timeframe, candles: stored.candles, fetchedAt: stored.fetchedAt });
   const latestClosedCandle = freshness.latestClosedCandleAt ? stored.candles.find((candle) => candle.time === freshness.latestClosedCandleAt) : null;

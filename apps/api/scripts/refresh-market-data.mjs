@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { getInstrument, INSTRUMENT_SYMBOLS } from "../../../packages/shared/src/instruments/registry.mjs";
 import { isMarketOpen } from "../../../packages/shared/src/instruments/trading-hours.mjs";
 
@@ -35,9 +35,14 @@ async function parseEnvFile(url, targetEnv = process.env) {
   }
 }
 
+// The repository root, as a folder URL. Built from a path rather than
+// new URL("../../../", import.meta.url), which bundlers try to include as a
+// file when a server route imports this module.
+const repositoryRootUrl = () => pathToFileURL(`${path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")}${path.sep}`);
+
 export async function loadProjectEnv(
   targetEnv = process.env,
-  rootUrl = new URL("../../../", import.meta.url),
+  rootUrl = repositoryRootUrl(),
 ) {
   await parseEnvFile(new URL(".env.local", rootUrl), targetEnv);
   await parseEnvFile(new URL(".env", rootUrl), targetEnv);

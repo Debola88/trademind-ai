@@ -1,6 +1,7 @@
 "use client";
 
 import { BRAND_NAME } from "@trademind/shared/brand";
+import { getInstrument } from "@trademind/shared/instruments/registry";
 import { useEffect, useState } from "react";
 import { PriceChart } from "@/components/charts/price-chart";
 import { TradeCard } from "@/components/ui/trade-card";
@@ -19,8 +20,13 @@ export const pairDetails: Record<string, { label: string; symbol: string }> = {
   "AUD/USD": { label: "Australian Dollar / US Dollar", symbol: "A$" },
 };
 
+/** Decimal places a market's prices are shown with (5 for EUR/USD, 2 for gold, 1 for US500). */
+export function priceDigits(pair: string) {
+  return getInstrument(pair)?.priceDecimals ?? (pair.endsWith("JPY") ? 3 : 5);
+}
+
 export function formatPrice(pair: string, value: number) {
-  return value.toFixed(pair.endsWith("JPY") ? 3 : 5);
+  return value.toFixed(priceDigits(pair));
 }
 
 export function estimateFxRiskUsd(
@@ -294,7 +300,7 @@ export function CandlestickChartView({
   }, [pair, timeframe, retry]);
 
 
-  const digits = pair.endsWith("JPY") ? 3 : 5;
+  const digits = priceDigits(pair);
 
   const formatPrice = (price: number) =>
     price.toFixed(digits);
@@ -462,7 +468,7 @@ export function CandlestickChartView({
       <PriceChart
         candles={data.candles}
         lastClose={data.storedPrice}
-        decimals={pair.endsWith("JPY") ? 3 : 5}
+        decimals={priceDigits(pair)}
         onHover={setHoveredCandle}
         className="price-canvas"
       />

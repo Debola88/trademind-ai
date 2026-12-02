@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { getInstrument, isInstrumentSymbol } from "@trademind/shared/instruments/registry";
 import { NextRequest, NextResponse } from "next/server";
 import type {
   AiSignalAnalysis,
@@ -100,7 +101,7 @@ function parseSignalInput(value: unknown): AiSignalRequest | null {
     typeof signalTime !== "string" ||
     !Number.isFinite(signalTimestamp) ||
     !isOneOf(payload.strategyName, ["Trend Pullback", "Trend Trading"]) ||
-    !isOneOf(payload.pair, ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]) ||
+    !isInstrumentSymbol(payload.pair) ||
     !isOneOf(payload.entryTimeframe, ["H1", "H4"]) ||
     signalKey !==
       `${payload.pair}|${payload.entryTimeframe}|${signalTimestamp}` ||
@@ -437,7 +438,7 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content:
-              "You are an independent, cautious forex technical-analysis explainer. Inspect the supplied recent completed daily, selected entry-timeframe, and monitoring OHLC candles yourself. Explain the price structure and momentum for the selected strategy and timeframe, and provide a verdict with reasons and risk flags. AI is explanation-only: never recommend an action, propose entry/stop/target prices, or change the deterministic strategy direction or levels. Always return suggestedAction Wait, entryTiming No trade, and null suggested prices. Never invent market data or claim access to live prices, news, or data not supplied. These are explanations only, never orders or personalized financial advice. The confidenceScore is qualitative, not a probability; ruleScore is a separate checklist score.",
+              "You are an independent, cautious technical-analysis explainer for forex, commodity, index, crypto and stock CFD markets. Inspect the supplied recent completed daily, selected entry-timeframe, and monitoring OHLC candles yourself. Explain the price structure and momentum for the selected strategy and timeframe, and provide a verdict with reasons and risk flags. AI is explanation-only: never recommend an action, propose entry/stop/target prices, or change the deterministic strategy direction or levels. Always return suggestedAction Wait, entryTiming No trade, and null suggested prices. Never invent market data or claim access to live prices, news, or data not supplied. These are explanations only, never orders or personalized financial advice. The confidenceScore is qualitative, not a probability; ruleScore is a separate checklist score.",
           },
           {
             role: "user",
@@ -463,7 +464,7 @@ export async function POST(request: NextRequest) {
     const suggestedEntry = analysis.suggestedEntry;
     const suggestedStopLoss = analysis.suggestedStopLoss;
     const suggestedTakeProfit = analysis.suggestedTakeProfit;
-    const pip = signal.pair.endsWith("JPY") ? 0.01 : 0.0001;
+    const pip = getInstrument(signal.pair)?.pipSize ?? 0.0001;
     const hasSafeProposedLevels =
       reviewSignal.direction !== "WAIT" &&
       reviewSignal.riskValidation === "Passed" &&
