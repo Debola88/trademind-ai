@@ -1241,7 +1241,16 @@
   }
 
   .backtest-actions > span {
-    @apply flex items-center gap-[6px];
+    @apply flex min-w-0 flex-1 items-center gap-[6px];
+  }
+
+  /* The buttons keep their full width and wrap as a group, never over the note. */
+  .backtest-buttons {
+    @apply flex shrink-0 flex-wrap justify-end gap-2;
+  }
+
+  .backtest-buttons > button {
+    @apply whitespace-nowrap;
   }
 
   .backtest-chart {
@@ -1710,6 +1719,14 @@
 
   .backtest-actions {
     @apply flex-col items-stretch;
+  }
+
+  .backtest-buttons {
+    @apply justify-stretch;
+  }
+
+  .backtest-buttons > button {
+    @apply flex-auto;
   }
 
   .backtest-chart {

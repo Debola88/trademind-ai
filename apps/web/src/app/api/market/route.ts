@@ -6,7 +6,12 @@ import { availableInstrument, UNSUPPORTED_MARKET } from "../../../lib/server/mar
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Chart spellings ("1H"), stored names ("1h") and strategy names ("H1") all work.
 const timeframeMap: Record<string, MarketTimeframe> = {
+  M15: "15min",
+  H1: "1h",
+  H4: "4h",
+  D1: "1day",
   "15m": "15min",
   "15min": "15min",
   "1H": "1h",

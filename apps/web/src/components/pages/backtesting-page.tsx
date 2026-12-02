@@ -987,6 +987,7 @@ export function Backtesting({
               <strong>All 4 pairs</strong> aggregates trade count and portfolio equity.
             </span>
           </span>
+          <div className="backtest-buttons">
           <Button
             variant="default"
             className="button primary-button h-auto px-3 py-2.25 text-[11px]"
@@ -1004,6 +1005,7 @@ export function Backtesting({
             <Scale size={14} />{" "}
             {loading ? "Comparing..." : "Compare Trend Pullback vs London Momentum"}
           </Button>
+          </div>
         </div>
       </section>
 
