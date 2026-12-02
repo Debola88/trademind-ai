@@ -78,7 +78,7 @@ test("the login form links to password reset and keeps the invite-only note when
   const closed = render(createElement(LoginForm, { signupOpen: false }));
   assert.ok(closed.includes('href="/forgot-password"'));
   assert.ok(closed.includes("Forgot password?"));
-  assert.ok(closed.includes("Accounts are provisioned by your workspace administrator."));
+  assert.ok(closed.includes("New accounts are by invitation for now."));
   assert.equal(closed.includes('href="/signup"'), false);
   assert.equal(closed.includes("Contact your administrator"), false);
 

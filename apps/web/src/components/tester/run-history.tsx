@@ -4,6 +4,7 @@ import type { RunSummary } from "@/lib/tester/api";
 import { formatR } from "@/lib/tester/format";
 import { SmallButton } from "../builder/controls";
 import { PanelTitle, cx } from "../pages/shared";
+import { StackTable } from "../ui/stack-table";
 
 const STATUS_LABEL: Record<string, string> = {
   started: "Running or unfinished",
@@ -43,7 +44,7 @@ export function RunHistory({
         <p className="micro-disclaimer">No tests yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-xs text-zinc-300">
+          <StackTable className="w-full min-w-[640px] text-left text-xs text-zinc-300">
             <thead className="text-zinc-500">
               <tr>
                 <th className="py-2 pr-3 font-medium">When</th>
@@ -82,7 +83,7 @@ export function RunHistory({
                 );
               })}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
     </section>

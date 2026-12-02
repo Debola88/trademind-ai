@@ -8,6 +8,7 @@ import { billingApi } from "@/lib/billing/api";
 import { useFeatures } from "@/lib/client/use-features";
 import { comparisonRows, describePlan, type BillingView } from "@/lib/billing/format";
 import { PanelTitle } from "./shared";
+import { StackTable } from "../ui/stack-table";
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : "Something went wrong.");
 
@@ -191,7 +192,7 @@ export function BillingPage() {
       <section className="panel">
         <PanelTitle title="What each plan includes" />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-left text-xs text-zinc-300">
+          <StackTable className="w-full min-w-[420px] text-left text-xs text-zinc-300">
             <thead className="text-zinc-500">
               <tr>
                 <th className="py-2 pr-3 font-medium" />
@@ -208,7 +209,7 @@ export function BillingPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
         <p className="micro-disclaimer">
           {BRAND_NAME} is an educational tool. Test results describe the past and are not predictions or financial advice.

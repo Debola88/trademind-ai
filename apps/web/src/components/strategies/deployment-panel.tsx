@@ -163,8 +163,33 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                 <RulesList definition={detail.runningRules} />
               </Tabs.Content>
 
-              <Tabs.Content value="signals" className="max-h-80 overflow-y-auto pt-2 focus:outline-none">
-                <table className="w-full">
+              <Tabs.Content value="signals" className="max-h-80 overflow-auto pt-2 focus:outline-none">
+                <ul className="space-y-2 sm:hidden">
+                  {detail.signals.length === 0 && <li className="py-4 text-center text-[11px] text-zinc-500">No signals yet. They appear here when a candle closes with your entry conditions met.</li>}
+                  {detail.signals.map((signal) => (
+                    <li key={signal.id} className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <span className={signal.direction === "BUY" ? "text-emerald-300" : "text-rose-300"}>{signal.direction === "BUY" ? "▲ Buy" : "▼ Sell"}</span>
+                          <span className="font-mono text-zinc-100">{signal.symbol}</span>
+                        </span>
+                        <span className="text-zinc-500">{dateTime(signal.signalTime)}</span>
+                      </div>
+                      <dl className="mt-2 grid grid-cols-3 gap-2 font-mono tabular-nums">
+                        {([["Entry", signal.entryReference], ["Stop", signal.stopLoss], ["Target", signal.takeProfit]] as const).map(([label, value]) => (
+                          <div key={label}>
+                            <dt className="font-sans text-[10px] text-zinc-500">{label}</dt>
+                            <dd className="text-zinc-200">{price(value, decimalsFor(signal.symbol))}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <p className="mt-2 text-zinc-400">
+                        {signal.status === "FILLED" ? "Paper trade opened" : signal.status === "SKIPPED" ? `Skipped · ${signal.statusReason ?? ""}` : "Shown"}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <table className="hidden w-full min-w-[560px] sm:table">
                   <thead className="sticky top-0 bg-zinc-950">
                     <tr><th className={th}>Candle</th><th className={th}>Market</th><th className={th}>Side</th><th className={thNum}>Entry</th><th className={thNum}>Stop</th><th className={thNum}>Target</th><th className={th}>Outcome</th></tr>
                   </thead>
@@ -187,8 +212,66 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                 </table>
               </Tabs.Content>
 
-              <Tabs.Content value="trades" className="max-h-80 overflow-y-auto pt-2 focus:outline-none">
-                <table className="w-full">
+              <Tabs.Content value="trades" className="max-h-80 overflow-auto pt-2 focus:outline-none">
+                <ul className="space-y-2 sm:hidden">
+                  {detail.trades.length === 0 && (
+                    <li className="py-4 text-center text-[11px] text-zinc-500">
+                      {deployment.mode === "paper" ? "No paper trades yet." : "Signals only: switch to paper trading to simulate trades."}
+                    </li>
+                  )}
+                  {detail.trades.map((trade) => {
+                    const r = trade.riskUsd ? trade.pnl / trade.riskUsd : null;
+                    const charted = chartFor === trade.id;
+                    return (
+                      <li key={trade.id} className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3 text-[11px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-2">
+                            <span className={trade.side === "Long" ? "text-emerald-300" : "text-rose-300"}>{trade.side === "Long" ? "▲ Long" : "▼ Short"}</span>
+                            <span className="font-mono text-zinc-100">{trade.symbol}</span>
+                          </span>
+                          {trade.status === "OPEN" ? <StatusPill tone="info">Open</StatusPill> : <span className="text-zinc-400">{trade.exitReason}</span>}
+                        </div>
+                        <p className="mt-1 text-zinc-500">{dateTime(trade.openedAt)} · {trade.sizeLots} lots</p>
+                        <dl className="mt-2 grid grid-cols-3 gap-2 font-mono tabular-nums">
+                          <div>
+                            <dt className="font-sans text-[10px] text-zinc-500">Entry</dt>
+                            <dd className="text-zinc-200">{price(trade.entry, decimalsFor(trade.symbol))}</dd>
+                          </div>
+                          <div>
+                            <dt className="font-sans text-[10px] text-zinc-500">{trade.status === "OPEN" ? "Now" : "Exit"}</dt>
+                            <dd className="text-zinc-200">{price(trade.current, decimalsFor(trade.symbol))}</dd>
+                          </div>
+                          <div className="text-right">
+                            <dt className="font-sans text-[10px] text-zinc-500">P&amp;L · R</dt>
+                            <dd className={trade.pnl > 0 ? "text-emerald-300" : trade.pnl < 0 ? "text-rose-300" : "text-zinc-200"}>
+                              {signedMoney(trade.pnl)} <span className="text-zinc-500">{signedR(r)}</span>
+                            </dd>
+                          </div>
+                        </dl>
+                        <button type="button" className="mt-2 text-[11px] text-brand-300 hover:underline" aria-expanded={charted} onClick={() => setChartFor(charted ? null : trade.id)}>
+                          {charted ? "Hide chart" : "Show chart"}
+                        </button>
+                        {charted && (
+                          <div className="mt-2">
+                            <TradeChart
+                              timeframe={storedTimeframe(deployment.entryTimeframe)}
+                              trade={{
+                                symbol: trade.symbol,
+                                direction: trade.side === "Long" ? "long" : "short",
+                                entry: { time: trade.openedAt, price: trade.entry },
+                                exit: trade.status === "CLOSED" && trade.closedAt ? { time: trade.closedAt, price: trade.current } : null,
+                                stop: trade.stop,
+                                target: trade.target,
+                                decimals: decimalsFor(trade.symbol),
+                              }}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <table className="hidden w-full min-w-[680px] sm:table">
                   <thead className="sticky top-0 bg-zinc-950">
                     <tr><th className={th}>Opened</th><th className={th}>Market</th><th className={th}>Side</th><th className={thNum}>Lots</th><th className={thNum}>Entry</th><th className={thNum}>Now / exit</th><th className={th}>Exit</th><th className={thNum}>R</th><th className={thNum}>P&L</th><th className={th}><span className="sr-only">Chart</span></th></tr>
                   </thead>

@@ -7,13 +7,26 @@ import { cn } from "../ui/button";
 
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value)}%`);
 
-function Row({ label, live, test }: { label: string; live: string; test: string }) {
+/**
+ * One measure, live beside its test. A card rather than a table row, so it
+ * stacks on a phone and sits in a grid wherever there is room.
+ */
+function Measure({ label, live, test, range }: { label: string; live: string; test: string; range?: string }) {
   return (
-    <tr>
-      <th scope="row" className="py-1 pr-3 text-left text-[10px] font-normal text-zinc-500">{label}</th>
-      <td className="py-1 pr-3 text-right font-mono text-[12px] tabular-nums text-zinc-100">{live}</td>
-      <td className="py-1 text-right font-mono text-[12px] tabular-nums text-zinc-400">{test}</td>
-    </tr>
+    <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 px-3 py-2.5">
+      <dt className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">{label}</dt>
+      <dd className="mt-1.5 flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[10px] text-zinc-500">Live</span>
+          <span className="block truncate font-mono text-[15px] tabular-nums text-zinc-50">{live}</span>
+        </span>
+        <span className="min-w-0 text-right">
+          <span className="block text-[10px] text-zinc-500">Test</span>
+          <span className="block truncate font-mono text-[13px] tabular-nums text-zinc-400">{test}</span>
+        </span>
+      </dd>
+      {range && <p className="mt-1 text-right font-mono text-[10px] tabular-nums text-zinc-600">range {range}</p>}
+    </div>
   );
 }
 
@@ -39,25 +52,21 @@ export function ForwardTestReportCard({ report }: { report: ForwardTestReport })
         {report.verdict}
       </p>
       {backtest && (
-        <table className="mt-2 w-full">
-          <thead>
-            <tr>
-              <th className="pb-1 text-left text-[10px] font-normal text-zinc-600"><span className="sr-only">Measure</span></th>
-              <th className="pb-1 pr-3 text-right text-[10px] font-medium text-zinc-400">Live</th>
-              <th className="pb-1 text-right text-[10px] font-medium text-zinc-500">Test</th>
-            </tr>
-          </thead>
-          <tbody>
-            <Row label="Trades" live={String(live.trades)} test={backtest.trades === null ? "–" : String(backtest.trades)} />
-            <Row label="Win rate" live={percent(live.winRatePct)} test={percent(backtest.winRatePct)} />
-            <Row
+        // Lays out by the card's own width (container query), not the screen's:
+        // the same report sits in narrow and wide panels.
+        <div className="@container mt-3">
+          <dl className="grid grid-cols-1 gap-2 @[22rem]:grid-cols-2 @[44rem]:grid-cols-4">
+            <Measure label="Trades" live={String(live.trades)} test={backtest.trades === null ? "–" : String(backtest.trades)} />
+            <Measure label="Win rate" live={percent(live.winRatePct)} test={percent(backtest.winRatePct)} />
+            <Measure
               label="Average per trade"
               live={signedR(live.avgR)}
-              test={`${signedR(backtest.avgR)}${backtest.ciLowR !== null && backtest.ciHighR !== null ? ` (${signedR(backtest.ciLowR)} to ${signedR(backtest.ciHighR)})` : ""}`}
+              test={signedR(backtest.avgR)}
+              range={backtest.ciLowR !== null && backtest.ciHighR !== null ? `${signedR(backtest.ciLowR)} to ${signedR(backtest.ciHighR)}` : undefined}
             />
-            <Row label="Profit factor" live={ratio(live.profitFactor)} test={ratio(backtest.profitFactor)} />
-          </tbody>
-        </table>
+            <Measure label="Profit factor" live={ratio(live.profitFactor)} test={ratio(backtest.profitFactor)} />
+          </dl>
+        </div>
       )}
     </section>
   );

@@ -50,7 +50,7 @@ export function BacktestReplay() {
   ];
 
   return (
-    <section id="testing" className="relative scroll-mt-20 overflow-hidden py-28 sm:py-36">
+    <section id="testing" className="relative scroll-mt-20 overflow-hidden py-24 sm:py-32">
       <div className="pointer-events-none absolute -left-40 top-1/3 h-[30rem] w-[30rem] rounded-full bg-[var(--lime)]/[0.06] blur-3xl" />
       <div className="mx-auto grid max-w-[1200px] items-center gap-12 px-5 sm:px-8 lg:grid-cols-[0.85fr_1.15fr]">
         <div>

@@ -213,7 +213,7 @@ function PaperToLiveCard() {
 
 export function Platform() {
   return (
-    <section id="platform" className="mx-auto max-w-[1200px] scroll-mt-20 px-5 py-28 sm:px-8 sm:py-36">
+    <section id="platform" className="mx-auto max-w-[1200px] scroll-mt-20 px-5 pt-24 sm:px-8 sm:pt-32">
       <SectionTitle index="02" label="Platform" aside="One workspace to describe, test and run your strategies, built for traders who want rules they can check, not signals they have to trust.">
         Everything a trading desk has. <span className="text-[#6f757e]">None of the overhead.</span>
       </SectionTitle>

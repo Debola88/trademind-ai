@@ -7,6 +7,7 @@ import type { StrategyWalkForwardResult } from "@trademind/shared/backtest/walk-
 import type { RSummary } from "@trademind/shared/strategy-validation";
 import { cumulativeR, formatR, type CurvePoint } from "@/lib/tester/format";
 import { MetricCard, PanelTitle, cx } from "../pages/shared";
+import { StackTable } from "../ui/stack-table";
 
 function formatRange(summary: RSummary) {
   if (summary.ciLowR === null || summary.ciHighR === null) return "n/a";
@@ -36,7 +37,7 @@ function BreakdownTable({
     <section className="panel">
       <PanelTitle title={title} />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-xs text-zinc-300">
+        <StackTable className="w-full min-w-[560px] text-left text-xs text-zinc-300">
           <thead className="text-zinc-500">
             <tr>
               <th className="py-2 pr-3 font-medium">Group</th>
@@ -63,7 +64,7 @@ function BreakdownTable({
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       </div>
     </section>
   );

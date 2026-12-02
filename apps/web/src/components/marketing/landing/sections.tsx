@@ -96,7 +96,7 @@ function StepPicture({ kind }: { kind: (typeof STEPS)[number]["picture"] }) {
 
 export function Workflow() {
   return (
-    <section id="how-it-works" className="mx-auto max-w-[1200px] scroll-mt-20 px-5 py-28 sm:px-8 sm:py-36">
+    <section id="how-it-works" className="mx-auto max-w-[1200px] scroll-mt-20 px-5 pt-24 sm:px-8 sm:pt-32">
       <SectionTitle index="01" label="Workflow">
         From a hunch to a <span className={`${styles.serif} text-[#c9ccd1]`}>tested, disciplined</span> system in three moves.
       </SectionTitle>

@@ -250,7 +250,7 @@ export function Hero({ signupOpen }: { signupOpen: boolean }) {
         </ul>
       </div>
 
-      <div className="mx-auto mt-16 max-w-[1100px] px-4 pb-6 sm:mt-20 sm:px-8">
+      <div className="mx-auto mt-16 max-w-[1100px] px-4 pb-16 sm:mt-20 sm:px-8 sm:pb-20">
         <StrategyCanvas />
       </div>
     </section>

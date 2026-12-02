@@ -7,6 +7,7 @@ import { strategiesApi, type Deployment, type SignalReview, type StrategySignal 
 import { dateTime, price, relativeTime } from "@/lib/client/format";
 import { PanelTitle } from "../pages/shared";
 import { StatusPill } from "../ui/status-pill";
+import { StackTable } from "../ui/stack-table";
 
 const REFRESH_MS = 60_000;
 const th = "px-3 py-1.5 text-left text-[10px] font-medium text-zinc-500";
@@ -84,7 +85,7 @@ export function UserSignalsPanel() {
       )}
       {signals && signals.length > 0 && (
         <div className="mt-2 max-h-72 overflow-auto">
-          <table className="w-full min-w-160">
+          <StackTable className="w-full min-w-160">
             <thead className="sticky top-0 bg-[var(--surface)]">
               <tr>
                 <th className={th}>Candle</th><th className={th}>Strategy</th><th className={th}>Market</th><th className={th}>Side</th>
@@ -158,7 +159,7 @@ export function UserSignalsPanel() {
                 );
               })}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
     </section>

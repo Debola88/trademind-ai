@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiCall } from "@/lib/client/http";
+import { StackTable } from "../ui/stack-table";
 
 type Entry = { id: string; adminEmail: string; action: string; target: string | null; detail: unknown; createdAt: string };
 
@@ -44,7 +45,7 @@ export function AuditLog() {
       {entries?.length === 0 && <p className="text-[12px] text-zinc-500">No admin actions yet.</p>}
       {entries && entries.length > 0 && (
         <div className="overflow-x-auto rounded-2xl border border-zinc-800">
-          <table className="w-full min-w-160 text-left text-[12px]">
+          <StackTable className="w-full min-w-160 text-left text-[12px]">
             <thead className="border-b border-zinc-800 text-[11px] text-zinc-500">
               <tr><th className="px-3 py-2 font-medium">When</th><th className="px-3 py-2 font-medium">Admin</th><th className="px-3 py-2 font-medium">Action</th><th className="px-3 py-2 font-medium">On</th></tr>
             </thead>
@@ -58,7 +59,7 @@ export function AuditLog() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
     </main>

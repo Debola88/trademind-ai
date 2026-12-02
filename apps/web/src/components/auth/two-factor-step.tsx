@@ -2,7 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
+import { cn } from "@/components/ui/button";
 import { postJson } from "./auth-card";
+import { sheen } from "./auth-shell";
 
 /**
  * The second step of sign-in, shown after a correct password when the account
@@ -61,7 +63,7 @@ export function TwoFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => voi
           autoComplete="one-time-code"
           placeholder={useBackup ? "XXXX-XXXX" : "000000"}
           maxLength={useBackup ? 9 : 6}
-          className="h-12 w-full rounded-lg border border-white/6 bg-zinc-900/80 px-3.5 text-center font-mono text-lg tracking-[0.4em] text-zinc-100 outline-none transition placeholder:text-zinc-700 focus:border-brand-300/50 focus:ring-2 focus:ring-brand-300/10"
+          className="h-12 w-full rounded-xl border border-white/[0.08] bg-white/[0.025] px-4 text-center font-mono text-lg tracking-[0.4em] text-zinc-100 outline-none transition duration-300 placeholder:text-zinc-700 hover:border-white/[0.14] focus:border-brand-300/60 focus:bg-white/[0.04] focus:shadow-[0_0_0_4px_rgba(212,249,74,0.08),0_0_28px_-8px_rgba(212,249,74,0.35)]"
         />
       </div>
 
@@ -74,7 +76,7 @@ export function TwoFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => voi
       <button
         type="submit"
         disabled={busy || (useBackup ? code.replace(/-/g, "").length < 8 : code.length !== 6)}
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand-300 px-4 text-sm font-semibold text-zinc-950 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+        className={cn(sheen, "flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-300 px-4 text-[15px] font-semibold text-zinc-950 shadow-[0_10px_40px_-12px_rgba(212,249,74,0.6)] transition duration-300 hover:-translate-y-px hover:bg-brand-200 active:translate-y-0 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080b]")}
       >
         <span>{busy ? "Checking…" : "Verify and sign in"}</span>
         <ArrowRight size={18} aria-hidden="true" />

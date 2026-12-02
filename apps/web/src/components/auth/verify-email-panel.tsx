@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { tokenFromSearch } from "@/lib/auth/password-form";
+import { cn } from "@/components/ui/button";
 import { AuthCard, EmailField, Notice, postJson, SubmitButton } from "./auth-card";
+import { sheen } from "./auth-shell";
 
 type Status = "idle" | "busy" | "done" | "failed";
 
@@ -73,7 +75,7 @@ export default function VerifyEmailPanel() {
             type="button"
             onClick={() => void confirm()}
             disabled={status === "busy"}
-            className="flex h-12 w-full items-center justify-center rounded-lg bg-brand-300 px-4 text-sm font-semibold text-zinc-950 transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60"
+            className={cn(sheen, "flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-300 px-4 text-[15px] font-semibold text-zinc-950 shadow-[0_10px_40px_-12px_rgba(212,249,74,0.6)] transition duration-300 hover:-translate-y-px hover:bg-brand-200 active:translate-y-0 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080b]")}
           >
             {status === "busy" ? "Confirming…" : "Confirm my email"}
           </button>

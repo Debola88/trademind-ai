@@ -15,6 +15,7 @@ import { PanelTitle } from "../pages/shared";
 import { ActivateDialog } from "./activate-dialog";
 import { DeploymentPanel } from "./deployment-panel";
 import { STATUS_LABEL } from "./status";
+import { StackTable } from "../ui/stack-table";
 
 const th = "px-3 py-2 text-left text-[10px] font-medium text-zinc-500";
 const thNum = `${th} text-right`;
@@ -159,7 +160,7 @@ export function StrategiesPage() {
 
         {overview && overview.strategies.length > 0 && (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-180">
+            <StackTable className="w-full min-w-180">
               <thead className="border-b border-zinc-800">
                 <tr>
                   <th className={th}>Strategy</th>
@@ -213,7 +214,7 @@ export function StrategiesPage() {
                   );
                 })}
               </tbody>
-            </table>
+            </StackTable>
           </div>
         )}
 

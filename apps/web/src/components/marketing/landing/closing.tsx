@@ -41,7 +41,7 @@ export function Examples() {
   const half = Math.ceil(EXAMPLE_DESCRIPTIONS.length / 2);
   const rows = [EXAMPLE_DESCRIPTIONS.slice(0, half), EXAMPLE_DESCRIPTIONS.slice(half)];
   return (
-    <section id="examples" className="scroll-mt-20 py-28 sm:py-36">
+    <section id="examples" className="scroll-mt-20 py-24 sm:py-32">
       <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
         <SectionTitle index="04" label="Examples" center>
           Built for traders who <span className={`${styles.serif} text-[#c9ccd1]`}>measure</span> everything.
@@ -79,7 +79,7 @@ export function Examples() {
 
 export function FinalCall({ signupOpen }: { signupOpen: boolean }) {
   return (
-    <section className="px-4 pb-28 sm:px-8">
+    <section className="px-4 pb-24 sm:px-8 sm:pb-32">
       <div className="relative mx-auto max-w-[1200px] overflow-hidden rounded-[28px] border border-[var(--line)] bg-[var(--panel)] px-5 pb-24 pt-20 text-center sm:pt-24">
         <div className={`${styles.aurora} pointer-events-none absolute inset-x-[-10%] bottom-[-35%] h-[80%]`} />
         <div className={`${styles.dotGrid} pointer-events-none absolute inset-0`} />

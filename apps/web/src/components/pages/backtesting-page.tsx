@@ -48,6 +48,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StackTable } from "../ui/stack-table";
 
 export function Backtesting({
   run,
@@ -129,7 +130,11 @@ export function Backtesting({
     historyDays: number,
     timeframe: "H1" | "H4",
   ) {
-    const dailyHistoryDays = Math.max(historyDays, 220);
+    // The daily trend needs 200 completed daily candles before the window
+    // starts. Markets trade about 5 days in 7, so 200 trading days is about 290
+    // calendar days; 220 calendar days gave only ~188 candles and every forex
+    // backtest failed.
+    const dailyHistoryDays = historyDays + 300;
     const [entryResponse, dailyResponse] = await Promise.all([
       fetch(
         `/api/market?${new URLSearchParams({ symbol: pairSymbol, timeframe, days: String(historyDays) })}`,
@@ -1044,7 +1049,7 @@ export function Backtesting({
             shown only as sample context, not as a performance criterion.
           </p>
           <div className="table-wrap">
-            <table>
+            <StackTable>
               <thead>
                 <tr>
                   <th>Strategy</th>
@@ -1078,7 +1083,7 @@ export function Backtesting({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
           <div
             className="notice-box"
@@ -1228,7 +1233,7 @@ export function Backtesting({
             Baseline disables the ATR stop cap and allows the old 2R fallback when Trend Pullback has no confirmed daily swing. Revised rules return WAIT in either case. Choose H1 or H4 above to evaluate that timeframe's ATR limit.
           </p>
           <div className="table-wrap">
-            <table>
+            <StackTable>
               <thead>
                 <tr>
                   <th>Rules</th>
@@ -1256,7 +1261,7 @@ export function Backtesting({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
         </section>
       )}
@@ -1270,7 +1275,7 @@ export function Backtesting({
             action={<span className="status-chip green">4-PAIR AGGREGATION</span>}
           />
           <div className="table-wrap">
-            <table>
+            <StackTable>
               <thead>
                 <tr>
                   <th>Pair</th>
@@ -1319,7 +1324,7 @@ export function Backtesting({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
         </section>
       )}
@@ -1368,6 +1373,9 @@ export function Backtesting({
                   tickLine={false}
                   axisLine={false}
                   domain={["dataMin - 50", "dataMax + 50"]}
+                  // The padded range lands on long decimals ("9991.842293919"); show whole dollars.
+                  tickFormatter={(value: number) => `$${Math.round(value).toLocaleString("en-US")}`}
+                  width={64}
                 />
                 <Tooltip
                   contentStyle={{
@@ -1629,7 +1637,7 @@ export function Backtesting({
             }
           />
           <div className="table-wrap">
-            <table>
+            <StackTable>
               <thead>
                 <tr>
                   <th>Rule</th>
@@ -1710,7 +1718,7 @@ export function Backtesting({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
         </section>
       )}
@@ -1863,7 +1871,7 @@ export function Backtesting({
           />
           {tradeRows.length > 0 ? (
             <div className="table-wrap">
-              <table>
+              <StackTable>
                 <thead>
                   <tr>
                     <th>Entry time</th>
@@ -1915,7 +1923,7 @@ export function Backtesting({
                     );
                   })}
                 </tbody>
-              </table>
+              </StackTable>
             </div>
           ) : (
             <p className="muted">No qualifying setups occurred in the selected data.</p>
