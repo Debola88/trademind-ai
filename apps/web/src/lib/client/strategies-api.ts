@@ -1,9 +1,9 @@
-import type { Deployment, DeploymentEvent, DeploymentPerformance, StrategySignal } from "@trademind/api/lib/strategy-runner/deployments-store";
+import type { Deployment, DeploymentEvent, DeploymentPerformance, MarketCheck, StrategySignal } from "@trademind/api/lib/strategy-runner/deployments-store";
 import type { DeploymentTrade, ForwardTestTrade, StrategyRow } from "../server/strategies-flows";
 import type { ForwardTestReport } from "@trademind/shared/strategy-runner/forward-report";
 import { apiCall } from "./http";
 
-export type { Deployment, DeploymentEvent, DeploymentPerformance, DeploymentTrade, ForwardTestTrade, StrategyRow, StrategySignal };
+export type { Deployment, DeploymentEvent, DeploymentPerformance, DeploymentTrade, ForwardTestTrade, MarketCheck, StrategyRow, StrategySignal };
 
 export type StrategiesOverview = {
   strategies: StrategyRow[];
@@ -21,6 +21,7 @@ export type DeploymentDetail = {
   savedRules: unknown;
   /** Live results against the test of the same rules (null only if the strategy vanished). */
   forwardTest: ForwardTestReport | null;
+  checks: MarketCheck[];
 };
 
 export type DeploymentChange =

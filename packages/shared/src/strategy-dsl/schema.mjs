@@ -8,7 +8,7 @@
 // Shape:
 //   {
 //     meta: { name, description? },
-//     entryTimeframe: "M15" | "H1" | "H4",
+//     entryTimeframe: "M15" | "H1" | "H4" | "D1",
 //     series: { <name>: { type, timeframe?, ...params } },
 //     entry: { long?: <condition>, short?: <condition> },
 //     stop: { type: "atr" | "signalCandle" | "swing" | "pips" | "points", ..., maxStopAtr? },
@@ -29,7 +29,7 @@
 // before it.
 
 export const TIMEFRAMES = Object.freeze(["M15", "H1", "H4", "D1", "W1"]);
-export const ENTRY_TIMEFRAMES = Object.freeze(["M15", "H1", "H4"]);
+export const ENTRY_TIMEFRAMES = Object.freeze(["M15", "H1", "H4", "D1"]);
 // Strategies never name a market; it is chosen when testing or deploying. The
 // full list lives in the instrument registry. PAIRS is the original FX set,
 // kept for older pages and as the free plan's markets.
@@ -481,6 +481,11 @@ export function validateStrategy(input) {
     checkNumber(input.timeStopCandles, [1, LIMITS.maxTimeStopCandles], "timeStopCandles", errors, { integer: true });
   }
   if (input.filters !== undefined) validateFilters(input.filters, errors);
+  // A daily candle has no time of day: hour filters cannot apply to it.
+  if (entryTimeframe === "D1" && isObject(input.filters)) {
+    if (input.filters.sessions !== undefined) errors.push({ path: "filters.sessions", message: "Trading hours do not apply to a strategy that enters on daily candles." });
+    if (input.filters.avoidOpenGapMinutes !== undefined) errors.push({ path: "filters.avoidOpenGapMinutes", message: "Waiting after the open does not apply to a strategy that enters on daily candles." });
+  }
   if (input.risk !== undefined) validateRisk(input.risk, errors);
 
   // A strategy with no target and nothing that can close a trade early would

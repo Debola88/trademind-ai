@@ -17,7 +17,7 @@ export const PLAN_LIMITS = Object.freeze({
     assetClasses: Object.freeze(["fx"]),
     // Entry timeframes a strategy may use (daily and weekly series are always
     // available as trend filters, they are derived from the daily candles).
-    entryTimeframes: Object.freeze(["H1", "H4"]),
+    entryTimeframes: Object.freeze(["H1", "H4", "D1"]),
     // How much entry-timeframe history may be downloaded.
     historyDays: 365,
     testsPerMonth: 5,
@@ -33,7 +33,7 @@ export const PLAN_LIMITS = Object.freeze({
     // Every market in the instrument registry: FX pairs and CFDs.
     pairs: INSTRUMENT_SYMBOLS,
     assetClasses: ASSET_CLASSES,
-    entryTimeframes: Object.freeze(["M15", "H1", "H4"]),
+    entryTimeframes: Object.freeze(["M15", "H1", "H4", "D1"]),
     historyDays: 3650,
     testsPerMonth: null,
     savedStrategies: 50,

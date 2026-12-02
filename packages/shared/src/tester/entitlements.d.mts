@@ -3,7 +3,7 @@ export type PlanLimits = {
   /** Instrument symbols the plan may test. */
   pairs: readonly string[];
   assetClasses: readonly import("../instruments/registry.mjs").AssetClass[];
-  entryTimeframes: readonly ("M15" | "H1" | "H4")[];
+  entryTimeframes: readonly ("M15" | "H1" | "H4" | "D1")[];
   historyDays: number;
   testsPerMonth: number | null;
   savedStrategies: number;
@@ -30,6 +30,6 @@ export declare function authorizeCandleRequest(
 
 export declare function authorizeStrategy(
   limits: PlanLimits,
-  definition: { entryTimeframe: "M15" | "H1" | "H4" },
+  definition: { entryTimeframe: "M15" | "H1" | "H4" | "D1" },
   pairs: string[],
 ): { ok: true } | { ok: false; status: number; message: string };

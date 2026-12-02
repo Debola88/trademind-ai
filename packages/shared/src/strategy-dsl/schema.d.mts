@@ -1,5 +1,5 @@
 export declare const TIMEFRAMES: readonly ["M15", "H1", "H4", "D1", "W1"];
-export declare const ENTRY_TIMEFRAMES: readonly ["M15", "H1", "H4"];
+export declare const ENTRY_TIMEFRAMES: readonly ["M15", "H1", "H4", "D1"];
 /** The original four FX pairs (legacy pages, free plan). All markets: INSTRUMENT_SYMBOLS. */
 export declare const PAIRS: readonly string[];
 export { INSTRUMENT_SYMBOLS, isInstrumentSymbol } from "../instruments/registry.mjs";
@@ -16,7 +16,7 @@ export declare const LIMITS: Readonly<{
 }>;
 
 export type Timeframe = "M15" | "H1" | "H4" | "D1" | "W1";
-export type EntryTimeframe = "M15" | "H1" | "H4";
+export type EntryTimeframe = "M15" | "H1" | "H4" | "D1";
 
 export type SeriesDefinition = {
   type:

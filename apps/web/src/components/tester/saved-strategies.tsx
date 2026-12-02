@@ -38,7 +38,7 @@ export function SavedStrategies({
       <PanelTitle
         title="Saved strategies"
         subtitle={
-          limit === null
+          limit === null || limit >= 1000
             ? "Keep your strategies here and come back to them."
             : `Your plan keeps up to ${limit} saved strategies${strategies ? ` (${strategies.length} used)` : ""}.`
         }

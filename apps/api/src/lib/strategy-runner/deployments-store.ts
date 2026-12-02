@@ -474,6 +474,43 @@ export type DeploymentPerformance = {
   financingUsd: number;
 };
 
+export type MarketCheck = {
+  symbol: string;
+  checkedAt: string;
+  /** Start time of the candle that was checked. */
+  candleTime: string | null;
+  setup: { direction: "BUY" | "SELL"; entry: number; stop: number; target: number | null } | null;
+  /** Why there is no setup, in words; null when there is one. */
+  blockedBy: string | null;
+  rules: { long: Array<{ rule: string; met: boolean }>; short: Array<{ rule: string; met: boolean }> };
+};
+
+/** The latest check of each market a strategy runs on (Technical Signals). */
+export async function listMarketChecks(userId: string, deploymentId: string, db: Db = getPool()): Promise<MarketCheck[]> {
+  const result = await db.query<{
+    symbol: string; checked_at: Date; candle_time: Date | null; direction: "BUY" | "SELL" | null;
+    entry_price: string | null; stop_price: string | null; target_price: string | null; blocked_by: string | null;
+    rules: MarketCheck["rules"] | null;
+  }>(
+    `SELECT c.symbol, c.checked_at, c.candle_time, c.direction, c.entry_price::text, c.stop_price::text, c.target_price::text, c.blocked_by, c.rules
+       FROM strategy_market_checks AS c JOIN strategy_deployments AS d ON d.id = c.deployment_id
+      WHERE c.deployment_id = $1 AND d.user_id = $2 AND c.symbol = ANY(d.instruments)
+      ORDER BY c.symbol`,
+    [deploymentId, userId],
+  );
+  return result.rows.map((row) => ({
+    symbol: row.symbol,
+    checkedAt: row.checked_at.toISOString(),
+    candleTime: row.candle_time?.toISOString() ?? null,
+    setup:
+      row.direction && row.entry_price !== null && row.stop_price !== null
+        ? { direction: row.direction, entry: Number(row.entry_price), stop: Number(row.stop_price), target: row.target_price === null ? null : Number(row.target_price) }
+        : null,
+    blockedBy: row.blocked_by,
+    rules: { long: row.rules?.long ?? [], short: row.rules?.short ?? [] },
+  }));
+}
+
 /**
  * What a forward-test report compares: the pooled result of the latest test of
  * the version that is running, and the R of each of that version's closed live

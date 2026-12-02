@@ -9,6 +9,7 @@ import {
   getDeployment,
   forwardTestInputs,
   getVersionDefinition,
+  listMarketChecks,
   listDeploymentEvents,
   listDeployments,
   listStrategySignals,
@@ -60,6 +61,7 @@ export type StrategiesDeps = {
   deploymentTrades: (userId: string, deploymentId: string) => Promise<DeploymentTrade[]>;
   forwardTrades: (userId: string) => Promise<ForwardTestTrade[]>;
   forwardTestInputs: typeof forwardTestInputs;
+  marketChecks: typeof listMarketChecks;
   marketAccess: typeof marketAccessFor;
   versionDefinition: typeof getVersionDefinition;
   getStrategy: typeof getStrategy;
@@ -160,6 +162,7 @@ export const realStrategiesDeps: StrategiesDeps = {
   deploymentTrades: listDeploymentTrades,
   forwardTrades: listForwardTestTrades,
   forwardTestInputs,
+  marketChecks: listMarketChecks,
   marketAccess: marketAccessFor,
   versionDefinition: getVersionDefinition,
   getStrategy,
@@ -362,7 +365,7 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
 export async function deploymentDetailFlow(user: AuthUser, id: string, deps = realStrategiesDeps): Promise<FlowResult> {
   const deployment = await deps.getDeployment(user.id, id);
   if (!deployment) return { status: 404, body: { error: "That running strategy was not found." } };
-  const [events, signals, trades, performance, runningRules, saved, forward] = await Promise.all([
+  const [events, signals, trades, performance, runningRules, saved, forward, checks] = await Promise.all([
     deps.events(user.id, id),
     deps.signals(user.id, { deploymentId: id, limit: 100 }),
     deps.deploymentTrades(user.id, id),
@@ -370,6 +373,7 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
     deps.versionDefinition(user.id, deployment.versionId),
     deployment.strategyId ? deps.getStrategy(user.id, deployment.strategyId) : Promise.resolve(null),
     deps.forwardTestInputs(user.id, id),
+    deps.marketChecks(user.id, id),
   ]);
   return {
     status: 200,
@@ -384,6 +388,8 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
       savedRules: saved?.definition ?? null,
       // Live results against the test of the same rules.
       forwardTest: forward ? forwardTestReport(forward.backtest, forward.liveR) : null,
+      // The newest candle's check of each market it runs on.
+      checks,
     },
   };
 }

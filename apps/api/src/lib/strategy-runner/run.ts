@@ -27,7 +27,7 @@ import { closeIntent, handleBrokerSignal, type SignalForExecution, type SignalOu
 
 type Db = Pick<PoolClient, "query">;
 
-const STORED_TIMEFRAME: Record<string, MarketTimeframe> = { M15: "15min", H1: "1h", H4: "4h" };
+const STORED_TIMEFRAME: Record<string, MarketTimeframe> = { M15: "15min", H1: "1h", H4: "4h", D1: "1day" };
 const ENTRY_CANDLES = 1_500;
 const DAILY_CANDLES = 1_000;
 
@@ -118,7 +118,9 @@ class PreparedCache {
   constructor(private deps: RunnerDeps) {}
 
   private load(symbol: string, timeframe: MarketTimeframe, limit: number) {
-    const key = `${symbol}|${timeframe}`;
+    // Keyed by the limit too: a daily strategy's entry candles and another
+    // strategy's daily trend candles are the same timeframe, different lengths.
+    const key = `${symbol}|${timeframe}|${limit}`;
     if (!this.candles.has(key)) this.candles.set(key, this.deps.loadCandles(symbol, timeframe, limit));
     return this.candles.get(key)!;
   }
@@ -306,6 +308,37 @@ async function manageBrokerOrders(
   }
 }
 
+/**
+ * What the newest closed candle showed for this market (a setup, or why not,
+ * with each entry rule and whether it held), for Technical Signals. Replaces
+ * the previous check for the market.
+ */
+async function recordMarketCheck(db: Db, deploymentId: string, symbol: string, prepared: PreparedStrategy, index: number, now: Date) {
+  const explained = prepared.explain(index);
+  const signal = explained.signal;
+  await db.query(
+    `INSERT INTO strategy_market_checks
+       (deployment_id, symbol, checked_at, candle_time, direction, entry_price, stop_price, target_price, blocked_by, rules)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+     ON CONFLICT (deployment_id, symbol) DO UPDATE SET
+       checked_at = EXCLUDED.checked_at, candle_time = EXCLUDED.candle_time, direction = EXCLUDED.direction,
+       entry_price = EXCLUDED.entry_price, stop_price = EXCLUDED.stop_price, target_price = EXCLUDED.target_price,
+       blocked_by = EXCLUDED.blocked_by, rules = EXCLUDED.rules`,
+    [
+      deploymentId,
+      symbol,
+      now,
+      prepared.entryCandles[index]?.time ?? null,
+      signal?.direction ?? null,
+      signal?.entryReference ?? null,
+      signal?.stopLoss ?? null,
+      signal?.takeProfit ?? null,
+      explained.blockedBy,
+      JSON.stringify({ long: explained.long, short: explained.short }),
+    ],
+  );
+}
+
 /** Step 2: a new entry on the newest closed candle. */
 async function handleEntry(
   db: Db,
@@ -482,6 +515,7 @@ export async function runDeployments({ db, now = new Date(), deps = databaseRunn
         summary.evaluated += 1;
         await manageOpenTrades(db, deps, { deployment, instrument, prepared, entryMs: compiled.entryMs, toIndex: latest.index, rates }, summary);
         if (deployment.status === "active") {
+          await recordMarketCheck(db, deployment.id, instrument.symbol, prepared, latest.index, now);
           await handleEntry(db, deps, { deployment, instrument, prepared, compiled, now, rates }, summary);
         }
       } catch (error) {

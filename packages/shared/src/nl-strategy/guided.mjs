@@ -10,6 +10,7 @@ export const GUIDED_STEPS = Object.freeze([
       { id: "M15", label: "15-minute", hint: "Day trading; many signals, higher costs per trade." },
       { id: "H1", label: "1-hour", hint: "Intraday to multi-day swings. A good default." },
       { id: "H4", label: "4-hour", hint: "Swing trading; fewer, larger moves." },
+      { id: "D1", label: "Daily", hint: "Position trading; few trades, held for days or weeks." },
     ],
   },
   {
@@ -232,7 +233,8 @@ export function buildGuidedStrategy(answers) {
   };
 
   const filters = {};
-  if (SESSIONS[settings.session]) filters.sessions = SESSIONS[settings.session];
+  // Trading hours mean nothing on a daily candle, so a daily strategy ignores the choice.
+  if (SESSIONS[settings.session] && settings.timeframe !== "D1") filters.sessions = SESSIONS[settings.session];
   if (settings.flatForWeekend) filters.avoidWeekendHold = true;
 
   const risk = { riskPercent: settings.riskPercent };

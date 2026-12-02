@@ -53,8 +53,8 @@ test("the plan comparison is generated from the limits the server enforces", () 
   assert.equal(rows["Markets"].pro, "8 FX pairs");
   const withCfds = Object.fromEntries(comparisonRows(undefined, { cfdEnabled: true }).map((row) => [row.label, row]));
   assert.equal(withCfds["Markets"].pro, "8 FX pairs, 17 CFD markets");
-  assert.equal(rows["Entry charts"].free, "1-hour, 4-hour");
-  assert.equal(rows["Entry charts"].pro, "15-minute, 1-hour, 4-hour");
+  assert.equal(rows["Entry charts"].free, "1-hour, 4-hour, daily");
+  assert.equal(rows["Entry charts"].pro, "15-minute, 1-hour, 4-hour, daily");
   assert.equal(rows["History for entry charts"].free, "12 months");
   assert.equal(rows["History for entry charts"].pro, "10 years");
   assert.equal(rows["Tests per month"].free, String(PLAN_LIMITS.free.testsPerMonth));

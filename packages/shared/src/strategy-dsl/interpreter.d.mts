@@ -12,11 +12,23 @@ export type DslSignal = {
   riskReward: number | null;
 };
 
+export type RuleCheck = { rule: string; met: boolean };
+
+export type EntryExplanation = {
+  signal: DslSignal | null;
+  /** The first thing that stopped a trade, or null when there is a signal. */
+  blockedBy: string | null;
+  long: RuleCheck[];
+  short: RuleCheck[];
+};
+
 export type PreparedStrategy = {
   length: number;
   entryCandles: DslCandle[];
   seriesValue(name: string, index: number, offset?: number): number | null;
   entry(index: number): DslSignal | null;
+  /** entry(index) step by step, in words: the signal, what blocked it, and each entry rule's result. */
+  explain(index: number): EntryExplanation;
   exit(index: number, direction: "BUY" | "SELL"): boolean;
   timeStopCandles: number | null;
   /** Close before the weekend close and do not enter into it (engine applies it). */
@@ -27,7 +39,7 @@ export type PreparedStrategy = {
 
 export type CompiledStrategy = {
   definition: StrategyDefinition;
-  entryTimeframe: "M15" | "H1" | "H4";
+  entryTimeframe: "M15" | "H1" | "H4" | "D1";
   entryMs: number;
   prepare(options: {
     entryCandles: DslCandle[];

@@ -39,7 +39,7 @@ const SYSTEM =
   "conflicting higher-timeframe structure). Never recommend taking or skipping the trade, never suggest different entry, stop or target levels, " +
   "and never claim knowledge of news, live prices or anything not supplied. Write in plain, concise trader language. At most 4 reasons and 3 risk flags.";
 
-const STORED_TIMEFRAME: Record<string, MarketTimeframe> = { M15: "15min", H1: "1h", H4: "4h" };
+const STORED_TIMEFRAME: Record<string, MarketTimeframe> = { M15: "15min", H1: "1h", H4: "4h", D1: "1day" };
 
 type SignalRow = {
   id: string;

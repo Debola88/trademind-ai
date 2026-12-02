@@ -102,13 +102,13 @@ export const pageTitle: Record<PageId, string> = {
 };
 
 export const pageDescriptions: Record<PageId, string> = {
-  overview: "Your strategies, the latest setups and your paper trades at a glance.",
-  "market-analysis": "Price action and the official strategy's read of each market.",
-  "ai-signals": "Signals from your strategies and the official strategy, with the reasons behind each.",
+  overview: "How the strategy you are viewing is doing: its setups, trades and forward test.",
+  "market-analysis": "Charts of the viewed strategy's markets, with what its rules see on each.",
+  "ai-signals": "Each market the viewed strategy watches, whether it has a setup, and which rules held.",
   strategies: "Your strategies, what is running, and how each one is doing live.",
   "strategy-new": "Describe a strategy in words, answer six questions, or build it rule by rule.",
   approvals: "Orders your strategies want to place, waiting for your decision.",
-  positions: "Real positions on your broker accounts, and every order your strategies made.",
+  positions: "Every trade your strategies have open: forward tests in paper money, and real broker positions.",
   community: "Talk markets and strategies with other traders. Nothing here is financial advice.",
   "strategy-builder": "Choose and tune the official strategy that the classic tools use.",
   backtesting: "Test the official strategies on past prices, with trading costs included.",

@@ -211,7 +211,7 @@ export function ActivateDialog({
             onClick={() => void start()}
             disabled={busy || instruments.length === 0 || cfdBlocked || (mode === "broker" && (!connectionId || (live && !agreed)))}
           >
-            {busy ? "Starting…" : mode === "paper" ? "Start paper trading" : mode === "broker" ? (limits.approval === "auto" ? "Start trading" : "Start with approvals") : "Start signals"}
+            {busy ? "Starting…" : mode === "paper" ? "Start forward test" : mode === "broker" ? (limits.approval === "auto" ? "Start trading" : "Start with approvals") : "Start signals"}
           </Button>
         </DialogFooter>
       </DialogContent>

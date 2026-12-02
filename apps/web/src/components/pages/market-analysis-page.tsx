@@ -6,12 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function MarketAnalysis({
+  markets,
   pair,
   setPair,
   timeframe,
   setTimeframe,
   signal,
 }: {
+  /** Markets the official strategy has signals for; the four original pairs until they load. */
+  markets: string[];
   pair: string;
   setPair: (v: string) => void;
   timeframe: string;
@@ -29,10 +32,9 @@ export function MarketAnalysis({
           >
             <SelectTrigger className="input-control"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="EUR/USD">EUR/USD</SelectItem>
-              <SelectItem value="GBP/USD">GBP/USD</SelectItem>
-              <SelectItem value="USD/JPY">USD/JPY</SelectItem>
-              <SelectItem value="AUD/USD">AUD/USD</SelectItem>
+              {(markets.length ? markets : ["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]).map((symbol) => (
+                <SelectItem key={symbol} value={symbol}>{symbol}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>

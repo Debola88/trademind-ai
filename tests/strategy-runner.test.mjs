@@ -89,6 +89,10 @@ function fakeDatabase({ mode = "paper", status = "active" } = {}) {
         Object.assign(state.trades.find((trade) => trade.id === params[0]), { current: params[1], pnl: params[2], last_candle_time: new Date(params[4]) });
         return { rows: [] };
       }
+      if (text.startsWith("INSERT INTO strategy_market_checks")) {
+        state.checks = { ...(state.checks ?? {}), [params[1]]: { direction: params[4], blockedBy: params[8], rules: JSON.parse(params[9]) } };
+        return { rows: [] };
+      }
       if (text.startsWith("UPDATE strategy_deployments SET last_run_at")) {
         state.lastRun = params[1];
         return { rows: [] };
@@ -126,6 +130,9 @@ test("signals mode records the newest candle's signal once and trades nothing", 
   assert.equal(summary.signals, 1);
   assert.equal(db.state.signals[0].status, "NEW");
   assert.equal(db.state.trades.length, 0);
+  // Each market's latest check is saved for Technical Signals: here, a setup.
+  assert.equal(db.state.checks["EUR/USD"].direction, "BUY");
+  assert.equal(db.state.checks["EUR/USD"].blockedBy, null);
 
   // A retried or overlapping run for the same candle does nothing more.
   const again = await runDeployments({ db, now: firstNow, deps: deps(list, firstNow) });

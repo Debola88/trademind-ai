@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { PageId, Signal } from "@trademind/shared/trademind-types";
 import { useAccount } from "@/lib/client/use-account";
 import { usePaperTrades } from "@/lib/client/use-paper-trades";
+import { useStrategyFocus } from "@/lib/client/use-strategy-focus";
 import type { OfficialStrategyMode } from "@/lib/official-signals/build-signal";
 import { useOfficialSignals } from "@/lib/official-signals/use-official-signals";
 import { useOfficialStrategySettings } from "@/lib/official-signals/use-official-strategy-settings";
@@ -47,8 +48,12 @@ function useAppDataValue() {
 
   const account = useAccount({ onSignOutFailed: setNotice });
   const official = useOfficialStrategySettings();
+  // The strategy Overview, Technical Signals and Market Analysis follow. The
+  // official strategy's signals load only when it is the one in focus.
+  const strategyFocus = useStrategyFocus();
+  const officialShown = strategyFocus.focus?.kind === "official";
   const signals = useOfficialSignals({
-    enabled: !PAGES_WITHOUT_MARKET_FEED.has(page),
+    enabled: !PAGES_WITHOUT_MARKET_FEED.has(page) && officialShown,
     strategyMode: official.strategyMode,
     maxStopAtrByTimeframe: { H1: official.maxStopAtrH1, H4: official.maxStopAtrH4 },
   });
@@ -91,6 +96,7 @@ function useAppDataValue() {
     selectedSignal,
     setSelectedSignal,
     paper,
+    strategyFocus,
     chart: { pair, setPair, timeframe, setTimeframe },
     signalList: { filter: signalFilter, setFilter: setSignalFilter, search, setSearch },
     backtest: { period, setPeriod },

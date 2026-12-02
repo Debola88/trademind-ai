@@ -57,7 +57,7 @@ export function describePlan(view: BillingView): string[] {
 
 const countText = (value: number | null) => (value === null ? "Unlimited" : String(value));
 
-const TIMEFRAME_WORDS: Record<string, string> = { M15: "15-minute", H1: "1-hour", H4: "4-hour" };
+const TIMEFRAME_WORDS: Record<string, string> = { M15: "15-minute", H1: "1-hour", H4: "4-hour", D1: "daily" };
 
 export type ComparisonRow = { label: string; free: string; pro: string };
 

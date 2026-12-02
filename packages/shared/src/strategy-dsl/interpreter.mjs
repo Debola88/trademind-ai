@@ -8,13 +8,14 @@
 // No look-ahead: higher-timeframe values are only used from the moment their
 // candle had closed, and every indicator is causal (see indicators.mjs).
 import { assertValidStrategy } from "./schema.mjs";
+import { describeCondition } from "./describe.mjs";
 import { atrSeries, computeSeries } from "./indicators.mjs";
 import { getInstrument } from "../instruments/registry.mjs";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const ENTRY_MS = { M15: 15 * MINUTE, H1: HOUR, H4: 4 * HOUR };
+const ENTRY_MS = { M15: 15 * MINUTE, H1: HOUR, H4: 4 * HOUR, D1: DAY };
 const BUCKET_MS = { M15: 15 * MINUTE, H1: HOUR, H4: 4 * HOUR };
 
 const timeOf = (candle) => Date.parse(candle.time);
@@ -31,8 +32,10 @@ export function defaultPipSize(symbol) {
  * (availableAt). Intraday and weekly candles are built from the entry or
  * daily candles; the final incomplete candle is dropped.
  */
-function buildTimeframe(timeframe, entryTimeframe, entryCandles, dailyCandles) {
+function buildTimeframe(timeframe, entryTimeframe, entryCandles, givenDailyCandles) {
   const entryMs = ENTRY_MS[entryTimeframe];
+  // A strategy that enters on daily candles builds its weekly series from them.
+  const dailyCandles = entryTimeframe === "D1" ? entryCandles : givenDailyCandles;
   if (timeframe === entryTimeframe) {
     return { candles: entryCandles, availableAt: entryCandles.map((candle) => timeOf(candle) + entryMs), same: true };
   }
@@ -318,6 +321,61 @@ export function compileStrategy(input) {
       };
     }
 
+    /** Why candle i's filters block a trade, in words, or null when they pass. Mirrors passesFilters. */
+    function filterBlock(i) {
+      const { sessions, days } = definition.filters;
+      const date = new Date(timeOf(entryCandles[i]));
+      if (days && !days.includes(date.getUTCDay())) return "It does not trade on this day of the week.";
+      if (sessions && !sessions.some((session) => inSession(date.getUTCHours(), session))) return "Outside the hours it trades.";
+      if (sessionStart && i > 0) {
+        const minutesSinceOpen = (timeOf(entryCandles[i]) + entryMs - sessionStart[i]) / MINUTE;
+        if (sessionStart[i] !== timeOf(entryCandles[0]) && minutesSinceOpen <= openGapMinutes) return "Too soon after the market opened.";
+      }
+      return null;
+    }
+
+    /** Each part of one side's entry rule with whether it held at candle i. */
+    function sideChecks(condition, i) {
+      if (!condition) return [];
+      const parts = "all" in condition ? condition.all : [condition];
+      return parts.map((part) => ({ rule: describeCondition(part, definition.series), met: evaluate(part, i) }));
+    }
+
+    /**
+     * The same decision as entry(i), step by step, for people: the signal (or
+     * null), the first thing that stopped a trade, and each entry rule with
+     * whether it held. Slower than entry(); used for the newest candle only.
+     */
+    function explain(i) {
+      const none = (blockedBy, extra = {}) => ({ signal: null, blockedBy, long: [], short: [], ...extra });
+      if (i < 0 || i >= entryCandles.length) return none("No closed candle to check yet.");
+      const atr14 = entryAtr(14)[i];
+      if (atr14 === null || !(atr14 > 0)) return none("Not enough price history for its indicators yet.");
+      const checks = { long: sideChecks(definition.entry.long, i), short: sideChecks(definition.entry.short, i) };
+      const filtered = filterBlock(i);
+      if (filtered) return none(filtered, checks);
+
+      const long = definition.entry.long ? evaluate(definition.entry.long, i) : false;
+      const short = definition.entry.short ? evaluate(definition.entry.short, i) : false;
+      if (!long && !short) return none("Its entry rules are not all met.", checks);
+      if (long && short) return none("Its long and short rules both held, which cancel out.", checks);
+
+      const signal = entry(i);
+      if (signal) return { signal, blockedBy: null, ...checks };
+      // The rules held but the trade's levels did not pass: say which check.
+      const isBuy = long;
+      const close = entryCandles[i].close;
+      const stopLoss = stopLevel(i, isBuy, atr14);
+      if (stopLoss === null || !(isBuy ? stopLoss < close : stopLoss > close)) return none("The rules held, but a valid stop could not be placed.", checks);
+      const risk = Math.abs(close - stopLoss);
+      if (definition.stop.maxStopAtr !== undefined && risk > definition.stop.maxStopAtr * atr14) {
+        return none(`The rules held, but the stop would be wider than ${definition.stop.maxStopAtr} ATR.`, checks);
+      }
+      const takeProfit = targetLevel(i, isBuy, risk, atr14);
+      if (takeProfit !== null && !(isBuy ? takeProfit > close : takeProfit < close)) return none("The rules held, but the target is already behind the price.", checks);
+      return none(`The rules held, but the reward is below ${definition.filters.minRewardRisk}× the risk.`, checks);
+    }
+
     /** True when an open trade should be closed at candle i's close. */
     function exit(i, direction) {
       const rules = definition.exits[direction === "BUY" ? "long" : "short"] ?? [];
@@ -329,6 +387,7 @@ export function compileStrategy(input) {
       entryCandles,
       seriesValue,
       entry,
+      explain,
       exit,
       timeStopCandles: definition.timeStopCandles ?? null,
       avoidWeekendHold: definition.filters.avoidWeekendHold === true,

@@ -119,7 +119,13 @@ export function StrategiesPage() {
       <section className="panel">
         <PanelTitle
           title="My strategies"
-          subtitle={limits ? `${limits.running} of ${limits.activeDeployments} running on your plan` : "Your saved strategies and what is running"}
+          subtitle={
+            !limits
+              ? "Your saved strategies and what is running"
+              : limits.activeDeployments >= 1000
+                ? `${limits.running} running`
+                : `${limits.running} of ${limits.activeDeployments} running on your plan`
+          }
           action={
             <Link href="/strategies/new" className="primary-button">
               <Plus size={13} aria-hidden="true" /> New strategy
@@ -143,7 +149,10 @@ export function StrategiesPage() {
         {overview && overview.strategies.length === 0 && (
           <div className="mt-4 rounded-lg border border-dashed border-zinc-800 px-4 py-8 text-center">
             <p className="text-[12px] text-zinc-200">You have no saved strategies yet.</p>
-            <p className="mt-1 text-[11px] text-zinc-500">Build one in the tester, or start from an official strategy below and edit it to suit you.</p>
+            <p className="mx-auto mt-1 max-w-md text-[11px] leading-5 text-zinc-500">
+              Press <strong className="font-medium text-zinc-300">New strategy</strong> to describe how you trade in words, answer six questions, or build it rule by rule.
+              Or copy an official strategy below and make it yours.
+            </p>
           </div>
         )}
 

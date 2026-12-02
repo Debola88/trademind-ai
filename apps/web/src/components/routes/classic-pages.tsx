@@ -14,13 +14,30 @@ import { StrategyBuilder } from "@/components/pages/strategy-builder-page";
 import { TradeHistory } from "@/components/pages/trade-history-page";
 import { useAppData } from "@/components/shell/app-data";
 import { UserSignalsPanel } from "@/components/strategies/user-signals-panel";
+import { FocusSwitcher } from "@/components/strategy-focus/focus-switcher";
+import { FocusedOverview, FocusedSignals } from "@/components/strategy-focus/focused-views";
+import { FocusedAnalysis } from "@/components/strategy-focus/strategy-analysis";
+import { GettingStarted } from "@/components/strategy-focus/getting-started";
 
-/** The user's own strategies come first; the official strategy's market view follows. */
+/** The strategy in focus: one of the user's running strategies, or the official one. */
 export function OverviewRoute() {
-  const { go, chart, signals, setSelectedSignal, paper, official } = useAppData();
+  const { go, chart, signals, setSelectedSignal, paper, official, strategyFocus } = useAppData();
+  const focus = strategyFocus.focus;
+  if (focus?.kind === "deployment") {
+    return (
+      <div className="dashboard-stack">
+        <FocusSwitcher />
+        <FocusedOverview deployment={focus.deployment} />
+      </div>
+    );
+  }
+  // Nothing running yet: the steps to get there come first. With strategies
+  // running but the official one chosen, their latest signals come first.
+  const running = strategyFocus.running.length > 0;
   return (
     <div className="dashboard-stack">
-      <UserSignalsPanel />
+      <FocusSwitcher hint={running} />
+      {running ? <UserSignalsPanel /> : <GettingStarted />}
       <Dashboard
         go={go}
         timeframe={chart.timeframe}
@@ -37,23 +54,46 @@ export function OverviewRoute() {
 }
 
 export function MarketAnalysisRoute() {
-  const { chart, signals } = useAppData();
+  const { chart, signals, strategyFocus } = useAppData();
+  const focus = strategyFocus.focus;
+  if (focus?.kind === "deployment") {
+    return (
+      <div className="dashboard-stack">
+        <FocusSwitcher />
+        <FocusedAnalysis deployment={focus.deployment} />
+      </div>
+    );
+  }
   return (
-    <MarketAnalysis
+    <div className="dashboard-stack">
+      <FocusSwitcher />
+      <MarketAnalysis
+        markets={signals.signals.map((item) => item.pair)}
       pair={chart.pair}
       setPair={chart.setPair}
       timeframe={chart.timeframe}
       setTimeframe={chart.setTimeframe}
       signal={signals.signals.find((item) => item.pair === chart.pair)}
-    />
+      />
+    </div>
   );
 }
 
 export function SignalsRoute() {
-  const { filteredSignals, signalList, setSelectedSignal, requestAiAnalysis, signals } = useAppData();
+  const { filteredSignals, signalList, setSelectedSignal, requestAiAnalysis, signals, strategyFocus } = useAppData();
+  const focus = strategyFocus.focus;
+  if (focus?.kind === "deployment") {
+    return (
+      <div className="dashboard-stack">
+        <FocusSwitcher />
+        <FocusedSignals deployment={focus.deployment} />
+      </div>
+    );
+  }
   return (
     <>
-      <UserSignalsPanel />
+      <FocusSwitcher />
+      {strategyFocus.running.length > 0 && <UserSignalsPanel />}
       <SignalsPage
         signals={filteredSignals}
         filter={signalList.filter}
