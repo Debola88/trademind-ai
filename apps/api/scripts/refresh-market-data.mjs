@@ -92,6 +92,13 @@ export function timeframesForSymbol(symbol, timeframes = ["15min", "1h", "4h", "
 }
 
 export const TIINGO_MAX_REQUESTS_PER_HOUR = 50;
+
+/**
+ * Candles each routine refresh asks for: the last day of 15-minute candles,
+ * two days of hourly, five of 4-hour and ten daily. Still one provider request
+ * per market, and any run that was missed is filled in by the next one.
+ */
+export const REFRESH_CANDLES = Object.freeze({ "15min": 96, "1h": 48, "4h": 30, "1day": 10 });
 export const TIINGO_MAX_REQUESTS_PER_DAY = 1_000;
 const DEFAULT_DAILY_API_CALL_BUDGET = 800;
 
@@ -289,7 +296,7 @@ export async function refreshMarketData({
               symbol,
               timeframe,
               mode: "refresh",
-              count: 10,
+              count: REFRESH_CANDLES[timeframe],
             }),
             signal: AbortSignal.timeout(45_000),
           });

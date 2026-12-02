@@ -474,6 +474,54 @@ export type DeploymentPerformance = {
   financingUsd: number;
 };
 
+/**
+ * What a forward-test report compares: the pooled result of the latest test of
+ * the version that is running, and the R of each of that version's closed live
+ * trades, oldest first. An edited strategy starts a fresh comparison.
+ */
+export async function forwardTestInputs(userId: string, deploymentId: string, db: Db = getPool()) {
+  const result = await db.query<{ pooled: Record<string, number | null> | null; live_r: string[] | null }>(
+    `SELECT test.report->'pooled' AS pooled,
+            ARRAY(
+              SELECT r::text FROM (
+                SELECT t.pnl_usd / NULLIF(t.risk_usd, 0) AS r, t.closed_at
+                  FROM paper_trades AS t
+                 WHERE t.deployment_id = d.id AND t.version_id = d.version_id AND t.status = 'CLOSED'
+                UNION ALL
+                SELECT o.realized_pnl / NULLIF(o.risk_amount, 0), o.closed_at
+                  FROM order_intents AS o
+                 WHERE o.deployment_id = d.id AND o.version_id = d.version_id AND o.state = 'closed' AND o.realized_pnl IS NOT NULL
+              ) AS trades WHERE r IS NOT NULL ORDER BY closed_at
+            ) AS live_r
+       FROM strategy_deployments AS d
+       LEFT JOIN LATERAL (
+         SELECT report FROM tester_runs
+          WHERE version_id = d.version_id AND status = 'completed'
+          ORDER BY created_at DESC LIMIT 1
+       ) AS test ON true
+      WHERE d.id = $1 AND d.user_id = $2`,
+    [deploymentId, userId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  const pooled = row.pooled;
+  const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  return {
+    backtest: pooled
+      ? {
+          trades: number(pooled.trades),
+          avgR: number(pooled.avgR),
+          stdR: number(pooled.stdR),
+          ciLowR: number(pooled.ciLowR),
+          ciHighR: number(pooled.ciHighR),
+          winRatePct: number(pooled.winRatePct),
+          profitFactor: number(pooled.profitFactor),
+        }
+      : null,
+    liveR: (row.live_r ?? []).map(Number).filter(Number.isFinite),
+  };
+}
+
 /** Live paper results for each deployment, in R so they compare with backtests. */
 export async function deploymentPerformance(userId: string, db: Db = getPool()): Promise<Record<string, DeploymentPerformance>> {
   const result = await db.query<{

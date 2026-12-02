@@ -475,6 +475,7 @@ test("at the weekend crypto still refreshes while FX is skipped, and crypto neve
   try {
     await refreshMarketData({ apiUrl: "https://trademind-test.example", secret: "s", requestDelayMs: 0, symbols: ["EUR/USD", "BTC/USD"], schedule: "7 * * * *", now: saturday });
     assert.deepEqual(ingestionCalls.map((call) => `${call.symbol} ${call.timeframe}`), ["BTC/USD 1h"]);
+    assert.equal(ingestionCalls[0].count, 48, "each refresh re-fetches two days of hourly candles, filling any missed run");
 
     ingestionCalls.length = 0;
     await refreshMarketData({ apiUrl: "https://trademind-test.example", secret: "s", requestDelayMs: 0, symbols: ["BTC/USD"], schedule: "3,18,33,48 * * * *", now: saturday });

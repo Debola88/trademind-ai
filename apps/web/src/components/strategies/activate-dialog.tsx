@@ -17,7 +17,7 @@ type Mode = "signals" | "paper" | "broker";
 
 const MODES: Array<{ id: Mode; title: string; body: string; icon: typeof Bell }> = [
   { id: "signals", title: "Signals only", body: "See every entry the moment a candle closes. Nothing is traded.", icon: Bell },
-  { id: "paper", title: "Paper trading", body: "Each signal opens a simulated trade at the live price, with costs, and closes it by your rules.", icon: Wallet },
+  { id: "paper", title: "Forward test (paper)", body: "Each signal opens a paper trade at the live price, with costs, and closes it by your rules. Trades show in Positions and Paper Trading.", icon: Wallet },
   { id: "broker", title: "Broker account", body: "Each signal becomes a real order on your connected account, within the limits you set.", icon: Landmark },
 ];
 
@@ -44,9 +44,20 @@ function NumberSetting({ label, value, min, max, step, onChange, suffix }: { lab
 }
 
 /** Start running a saved strategy: choose how, and on which markets. */
-export function ActivateDialog({ strategy, onClose, onActivated }: { strategy: StrategyRow; onClose: () => void; onActivated: () => void }) {
+export function ActivateDialog({
+  strategy,
+  initialMode = "signals",
+  onClose,
+  onActivated,
+}: {
+  strategy: StrategyRow;
+  /** "paper" when arriving from "Forward test this strategy". */
+  initialMode?: Mode;
+  onClose: () => void;
+  onActivated: () => void;
+}) {
   const markets = useMarkets();
-  const [mode, setMode] = useState<Mode>("signals");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [instruments, setInstruments] = useState<string[]>(["EUR/USD"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

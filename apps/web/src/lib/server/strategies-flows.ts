@@ -1,4 +1,5 @@
 import type { AuthUser } from "@trademind/api/lib/auth";
+import { forwardTestReport } from "@trademind/shared/strategy-runner/forward-report";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { getPool } from "@trademind/api/lib/market-data-store";
 import {
@@ -6,6 +7,7 @@ import {
   changeDeployment,
   deploymentPerformance,
   getDeployment,
+  forwardTestInputs,
   getVersionDefinition,
   listDeploymentEvents,
   listDeployments,
@@ -56,6 +58,8 @@ export type StrategiesDeps = {
   events: typeof listDeploymentEvents;
   signals: typeof listStrategySignals;
   deploymentTrades: (userId: string, deploymentId: string) => Promise<DeploymentTrade[]>;
+  forwardTrades: (userId: string) => Promise<ForwardTestTrade[]>;
+  forwardTestInputs: typeof forwardTestInputs;
   marketAccess: typeof marketAccessFor;
   versionDefinition: typeof getVersionDefinition;
   getStrategy: typeof getStrategy;
@@ -84,34 +88,63 @@ export type DeploymentTrade = {
   closedAt: string | null;
 };
 
+/** A strategy's paper trade with the strategy it belongs to (Positions lists them all). */
+export type ForwardTestTrade = DeploymentTrade & { deploymentId: string; strategyName: string };
+
+type TradeRow = {
+  id: string; symbol: string; side: "Long" | "Short"; size_lots: string; entry_price: string; stop_price: string;
+  target_price: string | null; current_price: string; status: "OPEN" | "CLOSED"; pnl_usd: string; risk_usd: string | null;
+  exit_reason: string | null; opened_at: Date; closed_at: Date | null;
+};
+
+const toTrade = (row: TradeRow): DeploymentTrade => ({
+  id: row.id,
+  symbol: row.symbol,
+  side: row.side,
+  sizeLots: Number(row.size_lots),
+  entry: Number(row.entry_price),
+  stop: Number(row.stop_price),
+  target: row.target_price === null ? null : Number(row.target_price),
+  current: Number(row.current_price),
+  status: row.status,
+  pnl: Number(row.pnl_usd),
+  riskUsd: row.risk_usd === null ? null : Number(row.risk_usd),
+  exitReason: row.exit_reason,
+  openedAt: row.opened_at.toISOString(),
+  closedAt: row.closed_at?.toISOString() ?? null,
+});
+
+/** Every paper trade the user's strategies opened: all open ones, and the latest 100 closed. */
+async function listForwardTestTrades(userId: string): Promise<ForwardTestTrade[]> {
+  const result = await getPool().query<TradeRow & { deployment_id: string; strategy_name: string }>(
+    `SELECT * FROM (
+       (SELECT t.id, t.symbol, t.side, t.size_lots::text, t.entry_price::text, t.stop_price::text, t.target_price::text,
+               t.current_price::text, t.status, t.pnl_usd::text, t.risk_usd::text, t.exit_reason, t.opened_at, t.closed_at,
+               t.deployment_id, d.name AS strategy_name
+          FROM paper_trades AS t JOIN strategy_deployments AS d ON d.id = t.deployment_id
+         WHERE t.session_id = $1 AND t.status = 'OPEN')
+       UNION ALL
+       (SELECT t.id, t.symbol, t.side, t.size_lots::text, t.entry_price::text, t.stop_price::text, t.target_price::text,
+               t.current_price::text, t.status, t.pnl_usd::text, t.risk_usd::text, t.exit_reason, t.opened_at, t.closed_at,
+               t.deployment_id, d.name AS strategy_name
+          FROM paper_trades AS t JOIN strategy_deployments AS d ON d.id = t.deployment_id
+         WHERE t.session_id = $1 AND t.status = 'CLOSED'
+         ORDER BY t.closed_at DESC LIMIT 100)
+     ) AS trades ORDER BY opened_at DESC`,
+    [userId],
+  );
+  return result.rows.map((row) => ({ ...toTrade(row), deploymentId: row.deployment_id, strategyName: row.strategy_name }));
+}
+
 async function listDeploymentTrades(userId: string, deploymentId: string): Promise<DeploymentTrade[]> {
-  const result = await getPool().query<{
-    id: string; symbol: string; side: "Long" | "Short"; size_lots: string; entry_price: string; stop_price: string;
-    target_price: string | null; current_price: string; status: "OPEN" | "CLOSED"; pnl_usd: string; risk_usd: string | null;
-    exit_reason: string | null; opened_at: Date; closed_at: Date | null;
-  }>(
+  const result = await getPool().query<TradeRow>(
     `SELECT id, symbol, side, size_lots::text, entry_price::text, stop_price::text, target_price::text,
             current_price::text, status, pnl_usd::text, risk_usd::text, exit_reason, opened_at, closed_at
        FROM paper_trades WHERE session_id = $1 AND deployment_id = $2
       ORDER BY opened_at DESC LIMIT 200`,
     [userId, deploymentId],
   );
-  return result.rows.map((row) => ({
-    id: row.id,
-    symbol: row.symbol,
-    side: row.side,
-    sizeLots: Number(row.size_lots),
-    entry: Number(row.entry_price),
-    stop: Number(row.stop_price),
-    target: row.target_price === null ? null : Number(row.target_price),
-    current: Number(row.current_price),
-    status: row.status,
-    pnl: Number(row.pnl_usd),
-    riskUsd: row.risk_usd === null ? null : Number(row.risk_usd),
-    exitReason: row.exit_reason,
-    openedAt: row.opened_at.toISOString(),
-    closedAt: row.closed_at?.toISOString() ?? null,
-  }));
+  return result.rows.map(toTrade);
 }
 
 export const realStrategiesDeps: StrategiesDeps = {
@@ -125,6 +158,8 @@ export const realStrategiesDeps: StrategiesDeps = {
   events: listDeploymentEvents,
   signals: listStrategySignals,
   deploymentTrades: listDeploymentTrades,
+  forwardTrades: listForwardTestTrades,
+  forwardTestInputs,
   marketAccess: marketAccessFor,
   versionDefinition: getVersionDefinition,
   getStrategy,
@@ -195,6 +230,11 @@ export type StrategyRow = {
   deployment: Deployment | null;
   performance: DeploymentPerformance | null;
 };
+
+/** Every paper trade the user's strategies have opened, for the Positions page. */
+export async function forwardTradesFlow(user: AuthUser, deps = realStrategiesDeps): Promise<FlowResult> {
+  return { status: 200, body: { trades: await deps.forwardTrades(user.id) } };
+}
 
 export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): Promise<FlowResult> {
   const { limits } = getEntitlements(user);
@@ -322,13 +362,14 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
 export async function deploymentDetailFlow(user: AuthUser, id: string, deps = realStrategiesDeps): Promise<FlowResult> {
   const deployment = await deps.getDeployment(user.id, id);
   if (!deployment) return { status: 404, body: { error: "That running strategy was not found." } };
-  const [events, signals, trades, performance, runningRules, saved] = await Promise.all([
+  const [events, signals, trades, performance, runningRules, saved, forward] = await Promise.all([
     deps.events(user.id, id),
     deps.signals(user.id, { deploymentId: id, limit: 100 }),
     deps.deploymentTrades(user.id, id),
     deps.performance(user.id),
     deps.versionDefinition(user.id, deployment.versionId),
     deployment.strategyId ? deps.getStrategy(user.id, deployment.strategyId) : Promise.resolve(null),
+    deps.forwardTestInputs(user.id, id),
   ]);
   return {
     status: 200,
@@ -341,6 +382,8 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
       // Both rule sets, so the page can show exactly what publishing would change.
       runningRules,
       savedRules: saved?.definition ?? null,
+      // Live results against the test of the same rules.
+      forwardTest: forward ? forwardTestReport(forward.backtest, forward.liveR) : null,
     },
   };
 }

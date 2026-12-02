@@ -106,6 +106,10 @@
       "types": "./src/strategy-runner/drift.d.mts",
       "import": "./src/strategy-runner/drift.mjs"
     },
+    "./strategy-runner/forward-report": {
+      "types": "./src/strategy-runner/forward-report.d.mts",
+      "import": "./src/strategy-runner/forward-report.mjs"
+    },
     "./backtest/trade-exit": {
       "types": "./src/backtest/trade-exit.d.mts",
       "import": "./src/backtest/trade-exit.mjs"

@@ -43,6 +43,18 @@ const NEAR_24H_HOURS = Object.freeze({
 });
 
 const GERMANY_HOURS = Object.freeze({ tz: "Europe/Berlin", sessions: [{ days: [1, 2, 3, 4, 5], open: "01:15", close: "22:00" }] });
+// Brent as OANDA quotes it: like the near-24-hour markets, but with a
+// three-hour daily break, 17:00 to 20:00 New York time (confirmed against the
+// stored candles in both summer and winter time).
+const BRENT_HOURS = Object.freeze({
+  tz: NY,
+  sessions: [
+    { days: [7], open: "20:00", close: "24:00" },
+    { days: [1, 2, 3, 4], open: "00:00", close: "17:00" },
+    { days: [1, 2, 3, 4], open: "20:00", close: "24:00" },
+    { days: [5], open: "00:00", close: "17:00" },
+  ],
+});
 const UK_HOURS = Object.freeze({ tz: "Europe/London", sessions: [{ days: [1, 2, 3, 4, 5], open: "01:00", close: "21:00" }] });
 const US_STOCK_HOURS = Object.freeze({ tz: NY, sessions: [{ days: [1, 2, 3, 4, 5], open: "09:30", close: "16:00" }] });
 const CRYPTO_HOURS = Object.freeze({ tz: "UTC", sessions: [{ days: [1, 2, 3, 4, 5, 6, 7], open: "00:00", close: "24:00" }] });
@@ -136,7 +148,7 @@ const DEFINITIONS = [
   {
     symbol: "BRENT", name: "Brent Crude Oil", assetClass: "commodity", quoteCurrency: "USD",
     pipSize: 0.01, priceDecimals: 2, contractSize: 1_000, minLots: 0.01, lotStep: 0.01,
-    tradingHours: NEAR_24H_HOURS,
+    tradingHours: BRENT_HOURS,
     defaultCosts: { spreadPoints: 3, slippagePoints: 1, commissionPerLotPerSide: 0 },
     financing: { longRateBps: -500, shortRateBps: -500, tripleDay: 5 },
     maxLeverageRetail: 10, dataSource: "oanda", brokerSymbols: { oanda: "BCO_USD" }, aliases: ["UKOIL", "OIL_BRENT", "XBRUSD"],

@@ -10,6 +10,7 @@ import { PanelTitle } from "../pages/shared";
 import { TradeChart, type ChartTrade } from "../charts/trade-chart";
 import { TradeCard } from "../ui/trade-card";
 import { useConfirm } from "../ui/confirm-dialog";
+import { ForwardTestPositions } from "./forward-test-positions";
 
 /** A filled order as a chart: entry at the fill, exit at the close if there was one. */
 function chartOf(order: OrderView): ChartTrade | null {
@@ -101,8 +102,9 @@ export function PositionsPage() {
   return (
     <div className="dashboard-stack">
       {confirmDialog}
+      <ForwardTestPositions />
       <section className="panel">
-        <PanelTitle title="Open positions" subtitle="Placed by your strategies on your broker accounts. Stops and targets are held at the broker." />
+        <PanelTitle title="Broker positions" subtitle="Placed by your strategies on your broker accounts. Stops and targets are held at the broker." />
         {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
         {!open && !error && <div className="mt-3 h-24 animate-pulse rounded bg-zinc-900/60" aria-label="Loading" />}
         {open && (

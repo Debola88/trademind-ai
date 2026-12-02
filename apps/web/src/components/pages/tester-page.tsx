@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { STRATEGY_PRESETS, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
@@ -531,7 +532,16 @@ export function TesterPage() {
       )}
       {outcome && outcomeDetails && (
         <>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {currentStrategyId && (
+              // Testing leads into forward testing: the same saved rules, run on live prices in paper money.
+              <Link
+                href={`/strategies?run=${currentStrategyId}`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand-300 px-3.5 text-[12px] font-medium text-zinc-950 hover:bg-brand-200"
+              >
+                Forward test this strategy
+              </Link>
+            )}
             <ReportDownload
               report={outcome.report}
               details={reportPdfDetails(

@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { ForwardTestReportCard } from "./forward-test-report";
 import * as Tabs from "@radix-ui/react-tabs";
 import Link from "next/link";
 import { GitCompareArrows, Pause, Play, Square } from "lucide-react";
@@ -93,7 +94,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
             <DialogTitle className="text-sm font-semibold">{deployment?.name ?? "Running strategy"}</DialogTitle>
             {deployment && (
               <StatusPill tone={deployment.status === "active" ? "positive" : "warning"}>
-                {deployment.status === "active" ? (deployment.mode === "paper" ? "Paper trading" : "Signals") : "Paused"}
+                {deployment.status === "active" ? (deployment.mode === "paper" ? "Forward test (paper)" : "Signals") : "Paused"}
               </StatusPill>
             )}
           </div>
@@ -116,6 +117,8 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
               <Stat label="Average" value={signedR(performance?.avgR)} tone={(performance?.avgR ?? 0) > 0 ? "positive" : (performance?.avgR ?? 0) < 0 ? "negative" : undefined} />
               <Stat label="Net P&L" value={signedMoney(performance?.netPnlUsd ?? 0)} tone={(performance?.netPnlUsd ?? 0) > 0 ? "positive" : (performance?.netPnlUsd ?? 0) < 0 ? "negative" : undefined} />
             </div>
+
+            {deployment.mode !== "signals" && detail.forwardTest && <ForwardTestReportCard report={detail.forwardTest} />}
 
             {deployment.mode === "broker" && deployment.limits && (
               <section className="mt-3 rounded-lg border border-zinc-800 p-3 text-[11px]" aria-label="Broker limits">

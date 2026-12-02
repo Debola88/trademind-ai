@@ -1,8 +1,9 @@
 import type { Deployment, DeploymentEvent, DeploymentPerformance, StrategySignal } from "@trademind/api/lib/strategy-runner/deployments-store";
-import type { DeploymentTrade, StrategyRow } from "../server/strategies-flows";
+import type { DeploymentTrade, ForwardTestTrade, StrategyRow } from "../server/strategies-flows";
+import type { ForwardTestReport } from "@trademind/shared/strategy-runner/forward-report";
 import { apiCall } from "./http";
 
-export type { Deployment, DeploymentEvent, DeploymentPerformance, DeploymentTrade, StrategyRow, StrategySignal };
+export type { Deployment, DeploymentEvent, DeploymentPerformance, DeploymentTrade, ForwardTestTrade, StrategyRow, StrategySignal };
 
 export type StrategiesOverview = {
   strategies: StrategyRow[];
@@ -18,6 +19,8 @@ export type DeploymentDetail = {
   performance: DeploymentPerformance | null;
   runningRules: unknown;
   savedRules: unknown;
+  /** Live results against the test of the same rules (null only if the strategy vanished). */
+  forwardTest: ForwardTestReport | null;
 };
 
 export type DeploymentChange =
@@ -38,6 +41,7 @@ export type SignalReview = {
 export const strategiesApi = {
   review: (signalId: string) => apiCall<{ review: SignalReview; cached: boolean }>(`/api/signals/${signalId}/review`, { method: "POST" }),
   overview: () => apiCall<StrategiesOverview>("/api/strategies/overview"),
+  forwardTrades: () => apiCall<{ trades: ForwardTestTrade[] }>("/api/strategies/forward-trades"),
   activate: (input: {
     strategyId: string;
     instruments: string[];

@@ -65,6 +65,22 @@ export function StrategiesPage() {
   const [error, setError] = useState("");
   const [activating, setActivating] = useState<StrategyRow | null>(null);
   const [openDeployment, setOpenDeployment] = useState<string | null>(null);
+  const [activateMode, setActivateMode] = useState<"signals" | "paper">("signals");
+  // Links from elsewhere: ?open=<deployment id> (Positions) opens a running
+  // strategy's panel; ?run=<strategy id> (the tester's "Forward test this
+  // strategy") opens the run dialog with forward testing chosen.
+  const [runRequest] = useState(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("run")));
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) setOpenDeployment(id);
+  }, []);
+  useEffect(() => {
+    const row = runRequest ? overview?.strategies.find((item) => item.id === runRequest) : null;
+    if (!row) return;
+    setActivateMode("paper");
+    setActivating(row);
+    window.history.replaceState(null, "", "/strategies");
+  }, [runRequest, overview]);
   const [copying, setCopying] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -219,9 +235,14 @@ export function StrategiesPage() {
       {activating && (
         <ActivateDialog
           strategy={activating}
-          onClose={() => setActivating(null)}
+          initialMode={activateMode}
+          onClose={() => {
+            setActivating(null);
+            setActivateMode("signals");
+          }}
           onActivated={() => {
             setActivating(null);
+            setActivateMode("signals");
             void load();
           }}
         />
