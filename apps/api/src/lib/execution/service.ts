@@ -181,6 +181,7 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
         variables: {
           strategyName: signal.deploymentName,
           side: signal.direction === "BUY" ? "buy" : "sell",
+          isBuy: signal.direction === "BUY",
           instrument: signal.instrument.symbol,
           entry: priceText(signal.instrument, plan.entry),
           stopLoss: priceText(signal.instrument, signal.stopLoss),
@@ -325,6 +326,7 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
         template: "order-filled",
         variables: {
           side: intent.direction === "BUY" ? "Buy" : "Sell",
+          isBuy: intent.direction === "BUY",
           instrument: intent.symbol,
           qty: `${fill.filledUnits} units`,
           fillPrice: priceText(instrument, fill.fillPrice),
@@ -396,6 +398,8 @@ async function markClosed(db: Db, intent: IntentRow, outcome: { closePrice: numb
       variables: {
         instrument: intent.symbol,
         pnl: pnl === null ? "See your broker statement" : money(pnl, intent.account_currency),
+        isProfit: pnl !== null && pnl > 0,
+        isLoss: pnl !== null && pnl < 0,
         rMultiple: pnl === null || !(risk > 0) ? "–" : `${pnl / risk >= 0 ? "+" : "−"}${Math.abs(pnl / risk).toFixed(2)}R`,
         exitReason: outcome.reason.toLowerCase(),
         strategyName: "Your strategy",

@@ -1,4 +1,5 @@
 {
+  "label": "Welcome",
   "category": "transactional",
   "description": "Sent at signup to confirm the address.",
   "preheader": "Confirm your address to finish creating your account.",

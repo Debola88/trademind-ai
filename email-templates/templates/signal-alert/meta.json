@@ -1,4 +1,5 @@
 {
+  "label": "Signal",
   "category": "trade_alerts",
   "description": "A running strategy produced a signal.",
   "preheader": "A new signal from your strategy.",
@@ -13,6 +14,11 @@
       "required": true,
       "sample": "Buy",
       "description": "Buy or Sell."
+    },
+    "isBuy": {
+      "required": false,
+      "sample": true,
+      "description": "True for a buy, false for a sell: colours the badge."
     },
     "instrument": {
       "required": true,

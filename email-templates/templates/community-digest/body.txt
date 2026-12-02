@@ -1,5 +1,7 @@
 What you missed
 
+{{count}} new messages in your channels. Here are the highlights.
+
 {{#each items}}#{{channel}} · {{fromUsername}}: {{excerpt}}
 {{/each}}
 Open the community: {{url}}

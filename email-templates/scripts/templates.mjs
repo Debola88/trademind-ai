@@ -14,7 +14,7 @@ const ROOT = path.join(PACKAGE_ROOT, "templates");
 const FILES = ["subject.txt", "body.html", "body.txt", "meta.json"];
 export const CATEGORIES = ["transactional", "trade_alerts", "product_updates", "marketing", "community_digest"];
 // Provided to every template by the app when it sends.
-export const GLOBAL_VARIABLES = ["brandName", "siteUrl", "year", "recipientEmail", "preferencesUrl", "unsubscribeUrl", "preheader", "subject", "content"];
+export const GLOBAL_VARIABLES = ["brandName", "siteUrl", "year", "recipientEmail", "preferencesUrl", "unsubscribeUrl", "preheader", "subject", "content", "label"];
 
 const read = (...parts) => readFileSync(path.join(ROOT, ...parts), "utf8").replace(/\r\n/g, "\n");
 

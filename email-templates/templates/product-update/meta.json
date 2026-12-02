@@ -1,4 +1,5 @@
 {
+  "label": "Product update",
   "category": "product_updates",
   "description": "Admin broadcast: news about the product.",
   "preheader": "{{preheaderText}}",

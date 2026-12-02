@@ -1,10 +1,14 @@
-{{side}} {{instrument}}
+{{strategyName}}: {{side}} {{instrument}}
 
-{{strategyName}} signalled on the {{timeframe}} candle that closed at {{candleTime}}.
-Entry around: {{entry}}
-Stop loss: {{stopLoss}}
-Take profit: {{takeProfit}}
-Reward to risk: {{rewardRisk}}
+Signalled on the {{timeframe}} candle that closed at {{candleTime}}.
+
+Entry around:    {{entry}}
+Stop loss:       {{stopLoss}}
+Take profit:     {{takeProfit}}
+Reward to risk:  {{rewardRisk}}
+
 {{outcome}}
 
 View signal: {{signalUrl}}
+
+A signal is what the strategy's rules found on a closed candle. It is not advice to trade.

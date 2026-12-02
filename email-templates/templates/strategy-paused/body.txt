@@ -1,6 +1,9 @@
 {{strategyName}} was paused
 
+It is not taking new trades. Any open trades are still managed by their stops and targets.
+
 Reason: {{reason}}
-It is not taking new trades. Open trades are still managed by their stops and targets.
 
 Review the strategy: {{manageUrl}}
+
+You can resume it from My Strategies once you are happy to continue.

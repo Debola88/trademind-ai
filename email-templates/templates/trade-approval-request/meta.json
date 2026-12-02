@@ -1,4 +1,5 @@
 {
+  "label": "Trade approval",
   "category": "trade_alerts",
   "description": "A strategy wants to place a trade that needs your approval.",
   "preheader": "Your strategy has a trade waiting for approval.",
@@ -13,6 +14,11 @@
       "required": true,
       "sample": "buy",
       "description": "buy or sell."
+    },
+    "isBuy": {
+      "required": false,
+      "sample": true,
+      "description": "True for a buy, false for a sell: colours the badge."
     },
     "instrument": {
       "required": true,

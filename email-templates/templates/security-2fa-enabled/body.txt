@@ -1,6 +1,10 @@
 Two-step sign-in was turned {{state}}
 
-This change was made on {{time}} from {{device}}.
+A change was made to how you sign in to {{brandName}}.
+
+When:    {{time}}
+Device:  {{device}}
+
 If this was not you, reset your password straight away and contact us.
 
 Review security settings: {{securityUrl}}

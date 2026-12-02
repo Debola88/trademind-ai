@@ -1,1 +1,10 @@
-<h1 style="margin:0 0 10px;font-size:18px;line-height:1.35;color:#f1f5f9;">What you missed</h1>{{#each items}}<p style="margin:0 0 10px;"><strong style="color:#e6edf7;">#{{channel}}</strong> · {{fromUsername}}<br><span style="color:#91a0b5;">{{excerpt}}</span></p>{{/each}}<p style="margin:20px 0;"><a href="{{url}}" style="display:inline-block;background:#63d9f4;color:#07111f;text-decoration:none;font-weight:bold;padding:11px 18px;border-radius:6px;">Open the community</a></p>
+<h1 class="ct-headline" style="margin:0 0 10px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:23px;line-height:30px;font-weight:600;letter-spacing:-0.4px;color:#ECEEF1;">What you missed</h1>
+<p style="margin:0 0 16px;font-size:15px;line-height:24px;color:#9A9EA6;">{{count}} new messages in your channels. Here are the highlights.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#121419;border:1px solid #23262D;border-radius:12px;border-collapse:separate;">
+{{#each items}}<tr><td style="padding:14px 18px;border-bottom:1px solid #23262D;"><p style="margin:0 0 4px;font-size:12px;line-height:18px;color:#6B7079;"><span style="color:#D4F94A;">#{{channel}}</span> &middot; {{fromUsername}}</p><p style="margin:0;font-size:14px;line-height:22px;color:#ECEEF1;">{{excerpt}}</p></td></tr>{{/each}}
+</table>
+<table role="presentation" class="ct-button" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0;">
+<tr><td align="center" bgcolor="#D4F94A" style="background-color:#D4F94A;border-radius:999px;">
+<a href="{{url}}" style="display:inline-block;padding:14px 28px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:18px;font-weight:600;color:#07080B;text-decoration:none;border-radius:999px;">Open the community</a>
+</td></tr>
+</table>

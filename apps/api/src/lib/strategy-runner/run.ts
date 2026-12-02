@@ -250,6 +250,8 @@ async function manageOpenTrades(
           variables: {
             instrument: instrument.symbol,
             pnl: signedUsd(pnl),
+            isProfit: pnl > 0,
+            isLoss: pnl < 0,
             rMultiple: `${rMultiple >= 0 ? "+" : "−"}${Math.abs(rMultiple).toFixed(2)}R`,
             exitReason: walked.closed.reason.toLowerCase(),
             strategyName: deployment.name,
@@ -386,6 +388,7 @@ async function handleEntry(
         variables: {
           strategyName: deployment.name,
           side: signal.direction === "BUY" ? "Buy" : "Sell",
+          isBuy: signal.direction === "BUY",
           instrument: instrument.symbol,
           timeframe: compiled.entryTimeframe,
           candleTime: new Date(Date.parse(signal.signalTime) + compiled.entryMs).toISOString().slice(11, 16) + " UTC",

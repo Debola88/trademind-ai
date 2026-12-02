@@ -1,4 +1,5 @@
 {
+  "label": "Security",
   "category": "transactional",
   "description": "Sent when two-step sign-in is turned on or off.",
   "preheader": "A security change on your account.",

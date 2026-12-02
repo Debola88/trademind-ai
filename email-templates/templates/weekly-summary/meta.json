@@ -1,4 +1,5 @@
 {
+  "label": "Weekly summary",
   "category": "product_updates",
   "description": "Weekly results across running strategies.",
   "preheader": "How your strategies did this week.",
@@ -10,15 +11,19 @@
         {
           "name": "Trend pullback",
           "trades": 4,
-          "pnl": "+$210.00"
+          "pnl": "+$210.00",
+          "up": true,
+          "down": false
         },
         {
           "name": "Gold breakout",
           "trades": 2,
-          "pnl": "−$95.40"
+          "pnl": "−$95.40",
+          "up": false,
+          "down": true
         }
       ],
-      "description": "One row per strategy: name, trades, pnl."
+      "description": "One row per strategy: name, trades, pnl, and up / down (true when it made or lost money) for the colour."
     },
     "totals": {
       "required": true,

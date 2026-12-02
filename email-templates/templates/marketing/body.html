@@ -1,1 +1,8 @@
-<h1 style="margin:0 0 10px;font-size:18px;line-height:1.35;color:#f1f5f9;">{{title}}</h1><div>{{{bodyHtml}}}</div>{{#if ctaUrl}}<p style="margin:20px 0;"><a href="{{ctaUrl}}" style="display:inline-block;background:#63d9f4;color:#07111f;text-decoration:none;font-weight:bold;padding:11px 18px;border-radius:6px;">{{ctaLabel}}</a></p>{{/if}}
+<h1 class="ct-headline" style="margin:0 0 10px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:23px;line-height:30px;font-weight:600;letter-spacing:-0.4px;color:#ECEEF1;">{{title}}</h1>
+<div style="font-size:15px;line-height:24px;color:#9A9EA6;">{{{bodyHtml}}}</div>
+{{#if ctaUrl}}<table role="presentation" class="ct-button" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0;">
+<tr><td align="center" bgcolor="#D4F94A" style="background-color:#D4F94A;border-radius:999px;">
+<a href="{{ctaUrl}}" style="display:inline-block;padding:14px 28px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:18px;font-weight:600;color:#07080B;text-decoration:none;border-radius:999px;">{{ctaLabel}}</a>
+</td></tr>
+</table>
+{{/if}}

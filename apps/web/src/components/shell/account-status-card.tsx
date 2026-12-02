@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { brokersApi, type BrokersOverview } from "@/lib/client/brokers-api";
 
 /** "2 practice, 1 live" from the user's broker connections. */
@@ -29,10 +30,20 @@ export function describePlan(overview: Pick<BrokersOverview, "plan" | "trialEnds
  */
 export function AccountStatusCard() {
   const [overview, setOverview] = useState<BrokersOverview | null>(null);
+  // The sidebar stays mounted between pages, so reload on each page change:
+  // a broker connected in Settings then shows up on the next click.
+  const pathname = usePathname();
 
   useEffect(() => {
-    brokersApi.overview().then(setOverview, () => setOverview(null));
-  }, []);
+    let current = true;
+    brokersApi.overview().then(
+      (next) => current && setOverview(next),
+      () => current && setOverview((previous) => previous),
+    );
+    return () => {
+      current = false;
+    };
+  }, [pathname]);
 
   const live = overview?.connections.some((connection) => connection.environment === "live" && connection.status === "active") ?? false;
   const tradingState = !overview ? "…" : overview.halted ? "Stopped" : live && overview.liveEnabled ? "Live" : "Practice only";

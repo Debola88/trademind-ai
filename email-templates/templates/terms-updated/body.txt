@@ -1,7 +1,9 @@
 We have updated our terms
 
-Our updated terms take effect on {{effectiveDate}}.
+Our updated terms take effect on {{effectiveDate}}. In short:
 
 {{summaryText}}
 
 Review the changes: {{reviewUrl}}
+
+You will be asked to accept them the next time you sign in.

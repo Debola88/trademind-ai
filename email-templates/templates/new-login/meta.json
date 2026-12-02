@@ -1,4 +1,5 @@
 {
+  "label": "Security",
   "category": "transactional",
   "description": "Sent when the account signs in from a new device.",
   "preheader": "A new device signed in to your account.",

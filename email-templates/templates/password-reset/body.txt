@@ -1,7 +1,8 @@
 Reset your password
 
-We received a request to reset your {{brandName}} password. This link works once and expires in {{expiresIn}}. After resetting, you will be signed out everywhere.
+We received a request to reset your {{brandName}} password. After resetting, you will be signed out everywhere.
 
 Choose a new password: {{resetUrl}}
+This link works once and expires in {{expiresIn}}.
 
 If you did not ask for this, ignore this email. Your password will not change.

@@ -1,7 +1,13 @@
 Confirm your email address
 
-Welcome to {{brandName}}. Confirm your email address to finish creating your account. This link works once and expires in {{expiresHours}} hours.
+Welcome to {{brandName}}. Confirm your email to finish creating your account.
 
 Confirm my email: {{verifyUrl}}
+This link works once and expires in {{expiresHours}} hours.
+
+What comes next
+1. Create your strategy: describe how you trade in words, or build it rule by rule.
+2. Test it on history: see how the rules would have done, with costs included.
+3. Forward test it live: run it on live prices in paper money before risking any.
 
 If you did not create this account, you can ignore this email and nothing will happen.

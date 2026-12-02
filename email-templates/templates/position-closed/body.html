@@ -1,1 +1,22 @@
-<h1 style="margin:0 0 10px;font-size:18px;line-height:1.35;color:#f1f5f9;">{{instrument}} closed by {{exitReason}}</h1><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;border-top:1px solid #1f2d40;font-size:13px;"><tr><td style="padding:4px 0;color:#91a0b5;">Result</td><td style="padding:4px 0;text-align:right;font-family:Menlo,Consolas,monospace;color:#e6edf7;">{{pnl}}</td></tr><tr><td style="padding:4px 0;color:#91a0b5;">In R</td><td style="padding:4px 0;text-align:right;font-family:Menlo,Consolas,monospace;color:#e6edf7;">{{rMultiple}}</td></tr><tr><td style="padding:4px 0;color:#91a0b5;">Strategy</td><td style="padding:4px 0;text-align:right;font-family:Menlo,Consolas,monospace;color:#e6edf7;">{{strategyName}}</td></tr><tr><td style="padding:4px 0;color:#91a0b5;">Account</td><td style="padding:4px 0;text-align:right;font-family:Menlo,Consolas,monospace;color:#e6edf7;">{{account}}</td></tr></table><p style="margin:20px 0;"><a href="{{tradeUrl}}" style="display:inline-block;background:#63d9f4;color:#07111f;text-decoration:none;font-weight:bold;padding:11px 18px;border-radius:6px;">View the trade</a></p>
+<h1 class="ct-headline" style="margin:0 0 10px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:23px;line-height:30px;font-weight:600;letter-spacing:-0.4px;color:#ECEEF1;">{{instrument}} closed by {{exitReason}}</h1>
+<p style="margin:0 0 24px;font-size:15px;line-height:24px;color:#9A9EA6;">{{strategyName}} has closed this trade. Here is how it finished.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#121419;border:1px solid #23262D;border-radius:12px;border-collapse:separate;">
+<tr><td style="padding:20px 18px;"><p style="margin:0 0 6px;font-size:11px;line-height:14px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:#6B7079;">Result</p><span style="font-family:'DM Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:30px;line-height:36px;font-weight:500;letter-spacing:-0.5px;color:{{#if isProfit}}#45D9AD{{else}}{{#if isLoss}}#FB858A{{else}}#ECEEF1{{/if}}{{/if}};">{{pnl}}</span><span style="font-family:'DM Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;line-height:36px;color:#9A9EA6;">&nbsp;&nbsp;{{rMultiple}}</span></td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;background-color:#121419;border:1px solid #23262D;border-radius:12px;border-collapse:separate;">
+<tr>
+<td valign="top" style="padding:14px 18px;border-bottom:1px solid #23262D;font-size:14px;line-height:20px;color:#9A9EA6;">Strategy</td>
+<td align="right" valign="top" style="padding:14px 18px;border-bottom:1px solid #23262D;font-family:'DM Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:20px;color:#ECEEF1;">{{strategyName}}</td>
+</tr>
+<tr>
+<td valign="top" style="padding:14px 18px;font-size:14px;line-height:20px;color:#9A9EA6;">Account</td>
+<td align="right" valign="top" style="padding:14px 18px;font-family:'DM Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:20px;color:#ECEEF1;">{{account}}</td>
+</tr>
+</table>
+<table role="presentation" class="ct-button" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0;">
+<tr><td align="center" bgcolor="#D4F94A" style="background-color:#D4F94A;border-radius:999px;">
+<a href="{{tradeUrl}}" style="display:inline-block;padding:14px 28px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:18px;font-weight:600;color:#07080B;text-decoration:none;border-radius:999px;">View the trade</a>
+</td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;"><tr><td style="border-top:1px solid #23262D;font-size:1px;line-height:1px;">&nbsp;</td></tr></table>
+<p style="margin:18px 0 0;font-size:12px;line-height:20px;color:#6B7079;">R is the result measured against the amount risked: +1.00R means it made what it risked.</p>

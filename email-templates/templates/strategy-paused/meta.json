@@ -1,4 +1,5 @@
 {
+  "label": "Strategy paused",
   "category": "transactional",
   "description": "A strategy was paused automatically or by the kill switch.",
   "preheader": "Your strategy stopped taking new trades.",

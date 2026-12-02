@@ -1,10 +1,13 @@
 {{strategyName}} wants to {{side}} {{instrument}}
 
-Entry: {{entry}}
-Stop loss: {{stopLoss}}
-Take profit: {{takeProfit}}
-Risk: {{riskAmount}}
-Expires: {{expiresAt}}
+Your strategy has found a setup that matches its rules. Check the details below, then approve it if you're happy.
+
+Entry:        {{entry}}
+Stop loss:    {{stopLoss}}
+Take profit:  {{takeProfit}}
+Risk:         {{riskAmount}}
+Expires:      {{expiresAt}}
 
 Review and approve: {{approveUrl}}
+
 If you do nothing, the trade is not placed.

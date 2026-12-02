@@ -1,7 +1,11 @@
 New sign-in to your account
 
-When: {{time}}
-Device: {{device}}
-Location: {{location}}
+Your account was just signed in to from a device we have not seen before.
 
-If this was not you, reset your password: {{securityUrl}}
+When:      {{time}}
+Device:    {{device}}
+Location:  {{location}}
+
+If this was you, there is nothing to do. If not, secure your account now: reset your password and turn on two-step sign-in.
+
+Secure my account: {{securityUrl}}

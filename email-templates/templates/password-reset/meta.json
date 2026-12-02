@@ -1,4 +1,5 @@
 {
+  "label": "Security",
   "category": "transactional",
   "description": "Sent when a password reset is requested.",
   "preheader": "Choose a new password. The link expires soon.",

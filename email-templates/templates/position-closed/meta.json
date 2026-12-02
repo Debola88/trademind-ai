@@ -1,4 +1,5 @@
 {
+  "label": "Trade closed",
   "category": "trade_alerts",
   "description": "A trade was closed (paper or broker).",
   "preheader": "A position from your strategy was closed.",
@@ -13,6 +14,16 @@
       "required": true,
       "sample": "+$182.40",
       "description": "Signed result."
+    },
+    "isProfit": {
+      "required": false,
+      "sample": true,
+      "description": "True when the trade made money: shows the result in green."
+    },
+    "isLoss": {
+      "required": false,
+      "sample": false,
+      "description": "True when the trade lost money: shows the result in red."
     },
     "rMultiple": {
       "required": true,

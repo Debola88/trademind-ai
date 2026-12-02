@@ -1,4 +1,4 @@
-{{brandName}}
+{{brandName}}{{#if label}} · {{label}}{{/if}}
 
 {{{content}}}
 

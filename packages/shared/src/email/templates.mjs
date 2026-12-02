@@ -49,7 +49,8 @@ export function renderEmail(id, variables, globals) {
   };
   const subject = renderTemplate(template.subject, scope).trim();
   const preheader = renderTemplate(template.meta.preheader ?? "", scope).trim();
-  const withMeta = { ...scope, subject, preheader };
+  // meta.json "label" names the kind of email in the frame's header ("Trade approval").
+  const withMeta = { ...scope, subject, preheader, label: template.meta.label ?? "" };
   const bodyHtml = renderTemplate(template.html, withMeta, { html: true });
   const bodyText = renderTemplate(template.text, withMeta);
   const useLayout = template.meta.layout !== false;

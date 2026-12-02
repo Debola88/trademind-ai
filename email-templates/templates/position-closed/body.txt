@@ -1,8 +1,11 @@
 {{instrument}} closed by {{exitReason}}
 
-Result: {{pnl}}
-In R: {{rMultiple}}
-Strategy: {{strategyName}}
-Account: {{account}}
+{{strategyName}} has closed this trade. Here is how it finished.
+
+Result:    {{pnl}} ({{rMultiple}})
+Strategy:  {{strategyName}}
+Account:   {{account}}
 
 View the trade: {{tradeUrl}}
+
+R is the result measured against the amount risked: +1.00R means it made what it risked.

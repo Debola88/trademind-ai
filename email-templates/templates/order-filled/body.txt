@@ -1,9 +1,13 @@
-{{side}} {{instrument}} filled
+{{side}} {{instrument}} filled at {{fillPrice}}
 
-Size: {{qty}}
-Fill price: {{fillPrice}}
-Stop loss: {{stopLoss}}
-Take profit: {{takeProfit}}
-Broker: {{broker}}
+Your order was placed on your connected account and has been filled.
+
+Fill price:   {{fillPrice}}
+Size:         {{qty}}
+Stop loss:    {{stopLoss}}
+Take profit:  {{takeProfit}}
+Account:      {{broker}}
 
 View position: {{positionUrl}}
+
+The stop and target were sent to your broker with the order, so they hold even when CorraTrade is not open.

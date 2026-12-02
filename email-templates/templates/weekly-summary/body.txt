@@ -1,6 +1,11 @@
 Your week in review
 
-{{#each rows}}{{name}}: {{trades}} trades, {{pnl}}
-{{/each}}Total: {{totals.trades}} trades, {{totals.pnl}}
+Closed trades across your running strategies over the last full week.
 
-Open my strategies: {{strategiesUrl}}
+{{#each rows}}{{name}}: {{trades}} trades, {{pnl}}
+{{/each}}
+Total: {{totals.trades}} trades, {{totals.pnl}}
+
+Open My Strategies: {{strategiesUrl}}
+
+Paper and broker results are shown in their own currencies and never added together.

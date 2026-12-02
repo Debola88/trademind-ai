@@ -1,4 +1,5 @@
 {
+  "label": "Action needed",
   "category": "transactional",
   "description": "A broker connection stopped working.",
   "preheader": "We can no longer reach your broker account.",

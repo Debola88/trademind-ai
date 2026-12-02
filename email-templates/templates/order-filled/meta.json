@@ -1,4 +1,5 @@
 {
+  "label": "Order filled",
   "category": "trade_alerts",
   "description": "A broker order was filled.",
   "preheader": "Your order was filled.",
@@ -8,6 +9,11 @@
       "required": true,
       "sample": "Buy",
       "description": "Buy or Sell."
+    },
+    "isBuy": {
+      "required": false,
+      "sample": true,
+      "description": "True for a buy, false for a sell: colours the badge."
     },
     "instrument": {
       "required": true,

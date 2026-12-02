@@ -55,7 +55,7 @@ export function summarise(rows: WeeklyRow[]) {
   const byCurrency = new Map<string, number>();
   for (const row of rows) byCurrency.set(row.currency, (byCurrency.get(row.currency) ?? 0) + row.pnl);
   return {
-    rows: rows.map((row) => ({ name: row.name, trades: row.trades, pnl: signedAmount(row.pnl, row.currency) })),
+    rows: rows.map((row) => ({ name: row.name, trades: row.trades, pnl: signedAmount(row.pnl, row.currency), up: row.pnl > 0, down: row.pnl < 0 })),
     totals: {
       trades: rows.reduce((sum, row) => sum + row.trades, 0),
       pnl: [...byCurrency].map(([currency, pnl]) => signedAmount(pnl, currency)).join(" · "),

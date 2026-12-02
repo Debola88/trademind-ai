@@ -1,5 +1,7 @@
 Your {{broker}} connection needs attention
 
-We could not reach your {{broker}} account, so strategies using it are paused.
+We could not reach your {{broker}} account, so strategies using it are paused. This usually means the access was revoked or has expired.
 
-Reconnect: {{fixUrl}}
+Reconnect {{broker}}: {{fixUrl}}
+
+Positions already open at your broker stay open there, with the stops and targets that were sent with them.
