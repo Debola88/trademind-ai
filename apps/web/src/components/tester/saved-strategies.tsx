@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { FolderOpen, Trash2 } from "lucide-react";
 import type { SavedStrategy } from "@/lib/tester/api";
 import { SmallButton } from "../builder/controls";
 import { PanelTitle } from "../pages/shared";
+import { ActionMenu } from "../ui/action-menu";
+import { useConfirm } from "../ui/confirm-dialog";
 
 export function SavedStrategies({
   strategies,
@@ -30,11 +32,22 @@ export function SavedStrategies({
   onLoad: (strategy: SavedStrategy) => void;
   onDelete: (strategy: SavedStrategy) => void;
 }) {
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirm();
+
+  const remove = async (strategy: SavedStrategy) => {
+    const sure = await confirm({
+      title: `Delete ${strategy.name}?`,
+      body: "This cannot be undone. If it is running, the running copy carries on until you stop it in My Strategies.",
+      confirmLabel: "Delete strategy",
+      tone: "danger",
+    });
+    if (sure) onDelete(strategy);
+  };
   const atLimit = limit !== null && strategies !== null && strategies.length >= limit;
 
   return (
     <section className="panel">
+      {confirmDialog}
       <PanelTitle
         title="Saved strategies"
         subtitle={
@@ -75,27 +88,25 @@ export function SavedStrategies({
                 {strategy.id === currentId && <span className="ml-2 text-brand-300">(open)</span>}
               </span>
               <span className="text-zinc-500">updated {strategy.updatedAt.slice(0, 10)}</span>
-              <SmallButton onClick={() => onLoad(strategy)} disabled={busy}>
-                Open
-              </SmallButton>
-              {confirming === strategy.id ? (
-                <>
-                  <SmallButton
-                    danger
-                    onClick={() => {
-                      setConfirming(null);
-                      onDelete(strategy);
-                    }}
-                  >
-                    Yes, delete
-                  </SmallButton>
-                  <SmallButton onClick={() => setConfirming(null)}>Keep</SmallButton>
-                </>
-              ) : (
-                <SmallButton danger label={`Delete ${strategy.name}`} onClick={() => setConfirming(strategy.id)} disabled={busy}>
-                  Delete
-                </SmallButton>
-              )}
+              <ActionMenu
+                label={`Actions for ${strategy.name}`}
+                iconOnly
+                groups={[
+                  [
+                    { label: "Open", description: "Load it into the editor above", icon: FolderOpen, onSelect: () => onLoad(strategy), disabled: busy },
+                  ],
+                  [
+                    {
+                      label: "Delete",
+                      description: "Remove it from your saved strategies",
+                      icon: Trash2,
+                      tone: "danger",
+                      disabled: busy,
+                      onSelect: () => void remove(strategy),
+                    },
+                  ],
+                ]}
+              />
             </li>
           ))}
         </ul>

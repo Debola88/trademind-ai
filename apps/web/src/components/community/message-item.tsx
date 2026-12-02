@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Copy, CornerUpLeft, Flag, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, CornerUpLeft, Flag, Pencil, Trash2 } from "lucide-react";
 import { messageParts } from "@trademind/shared/community/rules";
 import type { MessageView, StrategyAttachment, TradeAttachment } from "@/lib/client/community-api";
 import { getInstrument } from "@trademind/shared/instruments/registry";
 import { price, ratio, signedR } from "@/lib/client/format";
 import { cn } from "../ui/button";
+import { ActionMenu } from "../ui/action-menu";
 
 function StrategyCard({ attachment, onCopy, copying }: { attachment: StrategyAttachment; onCopy?: () => void; copying?: boolean }) {
   const test = attachment.test;
@@ -141,30 +141,20 @@ export function MessageItem({ message, grouped, replyPreview, onReply, onEdit, o
       )}
       {attachment?.type === "trade" && <TradeShareCard attachment={attachment} />}
 
-      <div className="absolute -top-3 right-3 hidden rounded-md border border-zinc-700 bg-zinc-950 shadow-lg group-hover:flex group-focus-within:flex">
+      <div className="absolute -top-3 right-3 hidden rounded-md border border-zinc-700 bg-zinc-950 shadow-lg group-hover:flex group-focus-within:flex has-[[data-state=open]]:flex">
         <button type="button" onClick={onReply} className="p-1.5 text-zinc-400 hover:text-zinc-100" aria-label="Reply"><CornerUpLeft size={13} /></button>
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger className="p-1.5 text-zinc-400 hover:text-zinc-100" aria-label="More actions"><MoreHorizontal size={13} /></DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" className="z-50 min-w-36 rounded-md border border-zinc-700 bg-[#0d0f13] p-1 text-[12px] shadow-xl">
-              {message.mine && !attachment && (
-                <DropdownMenu.Item onSelect={() => { setDraft(message.body); setEditing(true); }} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-zinc-200 outline-none data-[highlighted]:bg-zinc-800">
-                  <Pencil size={12} /> Edit
-                </DropdownMenu.Item>
-              )}
-              {(message.mine || canModerate) && (
-                <DropdownMenu.Item onSelect={onDelete} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-rose-200 outline-none data-[highlighted]:bg-zinc-800">
-                  <Trash2 size={12} /> Delete
-                </DropdownMenu.Item>
-              )}
-              {!message.mine && (
-                <DropdownMenu.Item onSelect={onReport} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-zinc-200 outline-none data-[highlighted]:bg-zinc-800">
-                  <Flag size={12} /> Report
-                </DropdownMenu.Item>
-              )}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        <ActionMenu
+          label="More actions"
+          iconOnly
+          triggerClassName="h-7 w-7 rounded-md"
+          groups={[
+            [
+              ...(message.mine && !attachment ? [{ label: "Edit", icon: Pencil, onSelect: () => { setDraft(message.body); setEditing(true); } }] : []),
+              ...(!message.mine ? [{ label: "Report", description: "Send it to the moderators", icon: Flag, onSelect: onReport }] : []),
+            ],
+            message.mine || canModerate ? [{ label: "Delete", icon: Trash2, tone: "danger" as const, onSelect: onDelete }] : [],
+          ]}
+        />
       </div>
     </article>
   );

@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { FlaskConical, MessageSquareText, Play, Plus, SlidersHorizontal } from "lucide-react";
 import { STRATEGY_PRESETS } from "@trademind/shared/strategy-dsl/presets";
 import { testerApi } from "@/lib/tester/api";
 import { useFeatures } from "@/lib/client/use-features";
 import { strategiesApi, type StrategiesOverview, type StrategyRow } from "@/lib/client/strategies-api";
 import { ratio, relativeTime, signedMoney, signedR } from "@/lib/client/format";
 import { Button } from "../ui/button";
+import { ActionMenu } from "../ui/action-menu";
 import { StatusPill } from "../ui/status-pill";
 import { PanelTitle } from "../pages/shared";
 import { ActivateDialog } from "./activate-dialog";
@@ -166,7 +167,7 @@ export function StrategiesPage() {
                   <th className={th}>Markets</th>
                   <th className={thNum}>Last test</th>
                   <th className={thNum}>Live</th>
-                  <th className={`${th} text-right`}><span className="sr-only">Actions</span></th>
+                  <th className={`${th} sticky right-0 bg-[#0b0c0f] text-right`}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-900">
@@ -189,16 +190,24 @@ export function StrategiesPage() {
                       <td className={`${td} font-mono`}>{row.deployment ? row.deployment.instruments.join(", ") : <span className="font-sans text-zinc-600">–</span>}</td>
                       <td className={tdNum}><TestSummary row={row} /></td>
                       <td className={tdNum}><LiveSummary row={row} /></td>
-                      <td className={`${td} text-right`}>
-                        <span className="inline-flex gap-1.5">
-                          {features?.nlStrategy && <Link href={`/strategies/new?edit=${row.id}`} className="secondary-button">Change in words</Link>}
-                          <Link href={`/tester?strategy=${row.id}`} className="secondary-button">Edit &amp; test</Link>
-                          {row.deployment ? (
-                            <Button size="sm" variant="secondary" className="h-8" onClick={() => setOpenDeployment(row.deployment!.id)}>Manage</Button>
-                          ) : (
-                            <Button size="sm" className="h-8" onClick={() => setActivating(row)}>Run</Button>
-                          )}
-                        </span>
+                      {/* Pinned to the right edge, so the menu stays in reach when the table scrolls sideways on a phone. */}
+                      <td className={`${td} sticky right-0 bg-[#0b0c0f] text-right shadow-[-12px_0_12px_-12px_rgba(0,0,0,0.9)] xl:shadow-none`}>
+                        <ActionMenu
+                          label="Actions"
+                          groups={[
+                            [
+                              row.deployment
+                                ? { label: "Manage", description: "Mode, markets, pause or stop it", icon: SlidersHorizontal, onSelect: () => setOpenDeployment(row.deployment!.id) }
+                                : { label: "Run", description: "Forward test it, or take its signals", icon: Play, onSelect: () => setActivating(row) },
+                            ],
+                            [
+                              { label: "Edit & test", description: "Change its rules, test on history", icon: FlaskConical, href: `/tester?strategy=${row.id}` },
+                              ...(features?.nlStrategy
+                                ? [{ label: "Change in words", description: "Describe changes in plain English", icon: MessageSquareText, href: `/strategies/new?edit=${row.id}` }]
+                                : []),
+                            ],
+                          ]}
+                        />
                       </td>
                     </tr>
                   );
