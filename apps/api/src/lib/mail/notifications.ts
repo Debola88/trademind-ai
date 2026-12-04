@@ -74,10 +74,10 @@ export async function listNotifications(userId: string, db: Db = getPool()) {
   const [items, unread] = await Promise.all([
     db.query<{ id: string; category: string; title: string; body: string; link: string | null; read_at: Date | null; created_at: Date }>(
       `SELECT id, category, title, body, link, read_at, created_at FROM notifications
-        WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30`,
+        WHERE user_id = $1 AND cleared_at IS NULL ORDER BY created_at DESC LIMIT 30`,
       [userId],
     ),
-    db.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM notifications WHERE user_id = $1 AND read_at IS NULL", [userId]),
+    db.query<{ count: string }>("SELECT COUNT(*)::text AS count FROM notifications WHERE user_id = $1 AND read_at IS NULL AND cleared_at IS NULL", [userId]),
   ]);
   return {
     unread: Number(unread.rows[0]?.count ?? 0),
@@ -99,6 +99,14 @@ export async function markNotificationsRead(userId: string, ids: string[] | "all
   } else if (ids.length > 0) {
     await db.query("UPDATE notifications SET read_at = now() WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL", [userId, ids]);
   }
+}
+
+/** Hides every notification from the bell; clearing also marks them read. */
+export async function clearNotifications(userId: string, db: Db = getPool()) {
+  await db.query(
+    "UPDATE notifications SET cleared_at = now(), read_at = COALESCE(read_at, now()) WHERE user_id = $1 AND cleared_at IS NULL",
+    [userId],
+  );
 }
 
 // ------------------------------------------------------------- preferences

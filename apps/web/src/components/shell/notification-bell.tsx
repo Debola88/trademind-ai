@@ -13,7 +13,7 @@ type Feed = { unread: number; items: Item[] };
 
 const POLL_MS = 60_000;
 
-/** The top bar's bell: unread count, the latest notifications, mark as read. */
+/** The top bar's bell: unread count, the latest notifications, mark as read, clear. */
 export function NotificationBell() {
   const router = useRouter();
   const [feed, setFeed] = useState<Feed | null>(null);
@@ -42,6 +42,14 @@ export function NotificationBell() {
       setFeed(await apiCall<Feed>("/api/notifications", { method: "POST", body }));
     } catch {
       // Reading a notification must never get in the way; the next poll catches up.
+    }
+  }
+
+  async function clearAll() {
+    try {
+      setFeed(await apiCall<Feed>("/api/notifications", { method: "DELETE" }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Notifications could not be cleared.");
     }
   }
 
@@ -104,7 +112,15 @@ export function NotificationBell() {
               </button>
             ))}
           </div>
-          <div className="border-t border-zinc-800 px-3 py-2 text-right">
+          <div className="flex items-center justify-between border-t border-zinc-800 px-3 py-2">
+            <button
+              type="button"
+              disabled={!feed || feed.items.length === 0}
+              onClick={() => void clearAll()}
+              className="text-[11px] text-zinc-400 hover:text-zinc-200 disabled:text-zinc-600"
+            >
+              Clear
+            </button>
             <a href="/settings#notifications" className="text-[11px] text-zinc-400 hover:text-zinc-200">Notification settings</a>
           </div>
         </Popover.Content>

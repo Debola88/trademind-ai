@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readJson, requireUser } from "../../../lib/server/http";
-import { markReadFlow, notificationsFlow } from "../../../lib/server/notification-flows";
+import { clearNotificationsFlow, markReadFlow, notificationsFlow } from "../../../lib/server/notification-flows";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +29,19 @@ export async function POST(request: NextRequest) {
   if (parsed.response) return parsed.response;
   try {
     const result = await markReadFlow(auth.user, parsed.body);
+    return NextResponse.json(result.body, { status: result.status, headers: noStore });
+  } catch (error) {
+    console.error(UNAVAILABLE, error);
+    return NextResponse.json({ error: UNAVAILABLE }, { status: 503 });
+  }
+}
+
+/** Clear: hides every notification from the bell. */
+export async function DELETE(request: NextRequest) {
+  const auth = await requireUser(request);
+  if (auth.response) return auth.response;
+  try {
+    const result = await clearNotificationsFlow(auth.user);
     return NextResponse.json(result.body, { status: result.status, headers: noStore });
   } catch (error) {
     console.error(UNAVAILABLE, error);

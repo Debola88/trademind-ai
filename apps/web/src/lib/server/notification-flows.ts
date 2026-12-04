@@ -6,6 +6,7 @@ import { getPool } from "@trademind/api/lib/market-data-store";
 import { verifyUnsubscribeToken } from "@trademind/api/lib/mail/links";
 import {
   acceptCurrentTerms,
+  clearNotifications,
   getPreferences,
   listNotifications,
   markNotificationsRead,
@@ -39,6 +40,11 @@ export async function markReadFlow(user: AuthUser, body: unknown): Promise<FlowR
   else if (Array.isArray(input.ids) && input.ids.every((id) => typeof id === "string" && UUID.test(id))) {
     await markNotificationsRead(user.id, (input.ids as string[]).slice(0, 100));
   } else return { status: 400, body: { error: "Say which notifications to mark as read." } };
+  return { status: 200, body: await listNotifications(user.id) };
+}
+
+export async function clearNotificationsFlow(user: AuthUser): Promise<FlowResult> {
+  await clearNotifications(user.id);
   return { status: 200, body: await listNotifications(user.id) };
 }
 
