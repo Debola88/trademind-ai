@@ -39,6 +39,11 @@ export type Connection = {
   accountId: string;
   credentials: Record<string, string>;
   fetch: typeof fetch;
+  /**
+   * Called when an adapter renews the credentials (for example a refreshed
+   * access token) so the new ones are stored. Set by openConnection.
+   */
+  onCredentialsChanged?: (credentials: Record<string, string>) => Promise<void>;
 };
 
 export type BrokerAccount = {

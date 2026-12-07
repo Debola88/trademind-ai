@@ -15,7 +15,7 @@ const RETURN_MESSAGES: Record<string, string> = {
   ctrader_denied: "cTrader access was not granted.",
   ctrader_no_accounts: "cTrader found no accounts of that type.",
   ctrader_failed: "cTrader could not be connected. Try again.",
-  ctrader_unconfigured: "cTrader is not set up on this server yet.",
+  ctrader_unconfigured: "One-click cTrader sign-in is not set up here. Connect with your own cTrader app instead.",
   live_unavailable: "Live accounts cannot be connected yet.",
 };
 
@@ -23,6 +23,10 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
   const [broker, setBroker] = useState<BrokerCatalogItem | null>(null);
   const [environment, setEnvironment] = useState<"practice" | "live">("practice");
   const [values, setValues] = useState<Record<string, string>>({});
+  // With the one-click sign-in available, the form for a trader's own app is
+  // offered as an alternative; without it, the form is the only way in.
+  const [ownApp, setOwnApp] = useState(false);
+  const showForm = Boolean(broker) && (!broker?.oauth || ownApp);
   const [accounts, setAccounts] = useState<BrokerAccountChoice[] | null>(null);
   const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,7 +85,6 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
                 >
                   <span className="block text-[12px] font-medium text-zinc-100">{item.name}</span>
                   <span className="mt-1 block text-[11px] leading-4 text-zinc-400">{item.description}</span>
-                  {!item.available && <span className="mt-1 block text-[10px] text-zinc-500">Not set up on this server yet</span>}
                 </button>
               </li>
             ))}
@@ -99,12 +102,15 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
             </fieldset>
             {!liveAllowed && <p className="-mt-2 text-[10px] text-zinc-500">Live accounts need the Pro plan{overview.liveEnabled ? "" : " and are not switched on yet"}.</p>}
 
-            {broker.oauth ? (
+            {broker.oauth && !ownApp ? (
               <div className="rounded-md border border-zinc-800 p-3 text-[11px] leading-5 text-zinc-300">
                 cTrader signs you in on its own site and asks which accounts CorraTrade may trade.
                 <a href={`/api/brokers/ctrader/start?environment=${environment}`} className="primary-button mt-3 inline-flex">
                   Continue to cTrader <ExternalLink size={12} aria-hidden="true" />
                 </a>
+                <button type="button" onClick={() => setOwnApp(true)} className="mt-3 block text-[11px] text-brand-300 hover:underline">
+                  Use my own cTrader app instead
+                </button>
               </div>
             ) : (
               <>
@@ -142,8 +148,8 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
         )}
 
         <DialogFooter className="mt-5">
-          {broker ? <Button variant="ghost" size="sm" onClick={() => { setBroker(null); setAccounts(null); setError(""); }} disabled={busy}>Back</Button> : <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>}
-          {broker && !broker.oauth && (accounts ? (
+          {broker ? <Button variant="ghost" size="sm" onClick={() => { setBroker(null); setAccounts(null); setError(""); setOwnApp(false); setValues({}); }} disabled={busy}>Back</Button> : <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>}
+          {showForm && (accounts ? (
             <Button size="sm" disabled={busy || !accountId} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect this account"}</Button>
           ) : (
             <Button size="sm" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check details"}</Button>

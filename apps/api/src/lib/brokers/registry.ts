@@ -26,8 +26,11 @@ export function brokerCatalog() {
       description: adapter.description,
       environments: adapter.environments,
       fields: adapter.credentialFields,
-      oauth: id === "ctrader",
-      available: id !== "ctrader" || Boolean(process.env.CTRADER_CLIENT_ID && process.env.CTRADER_CLIENT_SECRET),
+      // One-click sign-in, offered only when the platform has its own cTrader
+      // app. Without it, traders connect with their own app's details, so
+      // every broker works with nothing configured by the site owner.
+      oauth: id === "ctrader" && Boolean(process.env.CTRADER_CLIENT_ID && process.env.CTRADER_CLIENT_SECRET),
+      available: true,
     };
   });
 }

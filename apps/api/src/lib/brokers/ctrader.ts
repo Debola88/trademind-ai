@@ -37,16 +37,53 @@ const EXECUTION = { ORDER_FILLED: 3, ORDER_REJECTED: 7, ORDER_PARTIAL_FILL: 11 }
 
 type Message = { clientMsgId?: string; payloadType: number; payload: Record<string, unknown> };
 
-function appCredentials() {
+/**
+ * The Open API app a connection signs in through. A trader who registered their
+ * own app at openapi.ctrader.com brings its id and secret with their tokens;
+ * otherwise the platform's app (CTRADER_CLIENT_ID / CTRADER_CLIENT_SECRET,
+ * used by the "Continue to cTrader" sign-in) is used.
+ */
+export function appCredentials(credentials: Record<string, string> = {}) {
+  if (credentials.clientId && credentials.clientSecret) {
+    return { clientId: credentials.clientId, clientSecret: credentials.clientSecret };
+  }
   const clientId = process.env.CTRADER_CLIENT_ID;
   const clientSecret = process.env.CTRADER_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new BrokerError("unavailable", "cTrader is not configured on this server (CTRADER_CLIENT_ID and CTRADER_CLIENT_SECRET).");
+  if (!clientId || !clientSecret) {
+    throw new BrokerError("auth", "Enter the Client ID and Client Secret of your cTrader Open API app.");
+  }
   return { clientId, clientSecret };
 }
 
+/** cTrader's token endpoint; refresh tokens are swapped for a new pair. */
+const TOKEN_URL = "https://openapi.ctrader.com/apps/token";
+
+/**
+ * Swaps a refresh token for a new access token (cTrader access tokens last
+ * about a month). Returns the updated credentials; the caller stores them.
+ */
+export async function refreshAccessToken(credentials: Record<string, string>, fetchImpl: typeof fetch = fetch) {
+  if (!credentials.refreshToken) throw new BrokerError("auth", "The cTrader access token has expired. Reconnect the account.");
+  const { clientId, clientSecret } = appCredentials(credentials);
+  const params = new URLSearchParams({ grant_type: "refresh_token", refresh_token: credentials.refreshToken, client_id: clientId, client_secret: clientSecret });
+  let response: Response;
+  try {
+    response = await fetchImpl(`${TOKEN_URL}?${params.toString()}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+  } catch {
+    throw new BrokerError("unavailable", "cTrader could not be reached to renew the access token.", true);
+  }
+  const body = (await response.json().catch(() => ({}))) as { accessToken?: string; access_token?: string; refreshToken?: string; refresh_token?: string; errorCode?: string };
+  const accessToken = body.accessToken ?? body.access_token;
+  if (!response.ok || !accessToken) {
+    throw new BrokerError("auth", `cTrader did not renew the access token${body.errorCode ? ` (${body.errorCode})` : ""}. Reconnect the account.`);
+  }
+  // cTrader may or may not rotate the refresh token; keep the old one if not.
+  return { ...credentials, accessToken, refreshToken: body.refreshToken ?? body.refresh_token ?? credentials.refreshToken };
+}
+
 /** A short cTrader session: open, authenticate the app, run `work`, close. */
-async function withSession<T>(environment: Environment, work: (send: (type: number, payload: Record<string, unknown>, until?: (message: Message) => boolean) => Promise<Message>) => Promise<T>): Promise<T> {
-  const { clientId, clientSecret } = appCredentials();
+async function withSession<T>(environment: Environment, credentials: Record<string, string>, work: (send: (type: number, payload: Record<string, unknown>, until?: (message: Message) => boolean) => Promise<Message>) => Promise<T>): Promise<T> {
+  const { clientId, clientSecret } = appCredentials(credentials);
   const socket = new WebSocket(HOSTS[environment]);
   const waiting = new Map<string, { resolve: (message: Message) => void; reject: (error: Error) => void; until?: (message: Message) => boolean }>();
   let counter = 0;
@@ -106,16 +143,33 @@ async function withSession<T>(environment: Environment, work: (send: (type: numb
 
 const accountNumber = (connection: Connection) => Number(connection.accountId);
 
-async function authorised<T>(connection: Connection, work: (send: Parameters<Parameters<typeof withSession>[1]>[0]) => Promise<T>) {
-  return withSession(connection.environment, async (send) => {
-    await send(T.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: accountNumber(connection), accessToken: connection.credentials.accessToken });
+type Send = Parameters<Parameters<typeof withSession>[2]>[0];
+
+/**
+ * Runs `work` with the trading account signed in. If cTrader rejects the
+ * access token and a refresh token is stored, the token is renewed once, the
+ * new pair is saved through `connection.onCredentialsChanged`, and the sign-in
+ * is retried in the same session.
+ */
+async function authorised<T>(connection: Connection, work: (send: Send) => Promise<T>) {
+  return withSession(connection.environment, connection.credentials, async (send) => {
+    const signIn = () => send(T.ACCOUNT_AUTH_REQ, { ctidTraderAccountId: accountNumber(connection), accessToken: connection.credentials.accessToken });
+    try {
+      await signIn();
+    } catch (error) {
+      if (!(error instanceof BrokerError && error.code === "auth" && connection.credentials.refreshToken)) throw error;
+      const renewed = await refreshAccessToken(connection.credentials, connection.fetch);
+      connection.credentials = renewed;
+      await connection.onCredentialsChanged?.(renewed);
+      await signIn();
+    }
     return work(send);
   });
 }
 
 type SymbolDetail = { symbolId: number; digits: number; lotSize: number; minVolume: number; stepVolume: number; maxVolume?: number };
 
-async function symbolDetail(send: Parameters<Parameters<typeof withSession>[1]>[0], connection: Connection, symbolId: number) {
+async function symbolDetail(send: Send, connection: Connection, symbolId: number) {
   const reply = await send(T.SYMBOL_BY_ID_REQ, { ctidTraderAccountId: accountNumber(connection), symbolId: [symbolId] });
   const detail = (reply.payload.symbol as SymbolDetail[] | undefined)?.[0];
   if (!detail) throw new BrokerError("symbol_not_found", `cTrader has no details for symbol ${symbolId}.`);
@@ -125,13 +179,36 @@ async function symbolDetail(send: Parameters<Parameters<typeof withSession>[1]>[
 export const ctrader: BrokerAdapter = {
   id: "ctrader",
   name: "cTrader",
-  description: "cTrader brokers such as IC Markets, Pepperstone and FxPro. You authorise CorraTrade in cTrader's own sign-in window.",
+  description: "cTrader brokers such as IC Markets, Pepperstone and FxPro. Connect with your own free cTrader Open API app.",
   environments: ["practice", "live"],
-  // Filled in by the OAuth callback, not typed by the user.
-  credentialFields: [],
+  // The trader's own Open API app and its tokens. When the platform has its
+  // own app configured, the "Continue to cTrader" sign-in fills these in
+  // instead (only the tokens; the platform app is then used).
+  credentialFields: [
+    {
+      name: "clientId",
+      label: "Client ID",
+      secret: false,
+      help: "openapi.ctrader.com → sign in with your cTrader ID → Applications → add an application. Once it is active, its Credentials show the Client ID.",
+    },
+    { name: "clientSecret", label: "Client secret", secret: true, help: "Shown next to the Client ID under your application's Credentials." },
+    {
+      name: "accessToken",
+      label: "Access token",
+      secret: true,
+      help: "From your application's token page (Playground) on openapi.ctrader.com, with the trading scope. Choose the accounts CorraTrade may trade there.",
+    },
+    {
+      name: "refreshToken",
+      label: "Refresh token",
+      secret: true,
+      optional: true,
+      help: "Issued with the access token. With it, CorraTrade renews the access token itself when it expires (about monthly); without it you reconnect then.",
+    },
+  ],
 
   async listAccounts(credentials, environment) {
-    return withSession(environment, async (send) => {
+    return withSession(environment, credentials, async (send) => {
       const reply = await send(T.ACCOUNTS_BY_TOKEN_REQ, { accessToken: credentials.accessToken });
       const accounts = (reply.payload.ctidTraderAccount as Array<{ ctidTraderAccountId: number; isLive: boolean; traderLogin?: number }> | undefined) ?? [];
       const matching = accounts.filter((account) => account.isLive === (environment === "live"));
@@ -281,7 +358,7 @@ export const ctrader: BrokerAdapter = {
   },
 };
 
-async function traderSnapshot(send: Parameters<Parameters<typeof withSession>[1]>[0], connection: Pick<Connection, "accountId">) {
+async function traderSnapshot(send: Send, connection: Pick<Connection, "accountId">) {
   const ctidTraderAccountId = Number(connection.accountId);
   const trader = await send(T.TRADER_REQ, { ctidTraderAccountId });
   const info = trader.payload.trader as { balance: number; moneyDigits?: number; depositAssetId: number };

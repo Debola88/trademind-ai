@@ -143,9 +143,29 @@ export async function openConnection(id: string, db: Db = getPool(), fetchImpl: 
     view: toView(row),
     userId: row.user_id,
     adapter,
-    connection: { environment: row.environment, accountId: row.account_id, credentials, fetch: fetchImpl },
+    connection: {
+      environment: row.environment,
+      accountId: row.account_id,
+      credentials,
+      fetch: fetchImpl,
+      onCredentialsChanged: (renewed) => saveRenewedCredentials(row.id, renewed),
+    },
     consecutiveFailures: row.consecutive_failures,
   };
+}
+
+/**
+ * Stores credentials an adapter renewed (a refreshed token). It uses the pool,
+ * not the caller's transaction: a renewed token must be kept even if the order
+ * work around it fails and rolls back, or the old, spent token would be reused.
+ * A disconnected connection is left alone.
+ */
+export async function saveRenewedCredentials(id: string, credentials: Record<string, string>, db: Db = getPool()) {
+  await db.query(
+    `UPDATE broker_connections SET encrypted_credentials = $2, updated_at = now()
+      WHERE id = $1 AND status <> 'disconnected'`,
+    [id, encryptSecret(JSON.stringify(credentials), context(id))],
+  );
 }
 
 export async function recordConnectionSuccess(id: string, db: Db = getPool()) {

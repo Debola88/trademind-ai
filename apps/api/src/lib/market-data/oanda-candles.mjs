@@ -121,12 +121,39 @@ export async function fetchOandaCandles({ instrument, timeframe, count, hoursPer
   return { candles, skippedInvalidCandleTimes: [] };
 }
 
-/** Current bid and ask. Needs OANDA_DATA_ACCOUNT_ID, as OANDA prices per account. */
+// The account found from the token, per token and environment, so the lookup
+// runs once per server instance rather than before every quote.
+const discoveredAccounts = new Map();
+
+/**
+ * The account OANDA prices quotes against. OANDA_DATA_ACCOUNT_ID wins when set;
+ * otherwise the token's own accounts are listed and the first one is used, so
+ * the token alone is enough. Exported for tests.
+ */
+export async function oandaDataAccountId(config, fetchImpl = fetch) {
+  if (config.accountId) return config.accountId;
+  const key = `${config.environment}:${config.token}`;
+  if (!discoveredAccounts.has(key)) {
+    const lookup = oandaGet(config, "/v3/accounts", {}, fetchImpl).then((body) => {
+      const id = body?.accounts?.[0]?.id;
+      if (typeof id !== "string" || !id) {
+        throw new OandaDataError("The OANDA data token has no account to price quotes against. Set OANDA_DATA_ACCOUNT_ID.");
+      }
+      return id;
+    });
+    // A failed lookup is not remembered, so the next quote tries again.
+    lookup.catch(() => discoveredAccounts.delete(key));
+    discoveredAccounts.set(key, lookup);
+  }
+  return discoveredAccounts.get(key);
+}
+
+/** Current bid and ask. OANDA prices per account; see oandaDataAccountId. */
 export async function fetchOandaQuote({ instrument, config = oandaDataConfig(), fetchImpl = fetch }) {
-  if (!config.accountId) throw new OandaDataError("OANDA_DATA_ACCOUNT_ID is not configured on the server.");
+  const accountId = await oandaDataAccountId(config, fetchImpl);
   const body = await oandaGet(
     config,
-    `/v3/accounts/${encodeURIComponent(config.accountId)}/pricing`,
+    `/v3/accounts/${encodeURIComponent(accountId)}/pricing`,
     { instruments: instrument },
     fetchImpl,
   );
