@@ -46,7 +46,7 @@ export function TradeCard({
         {fields.map((field) => (
           <div key={field.label} className="min-w-0">
             <dt className="text-[10px] text-zinc-500">{field.label}</dt>
-            <dd className={cn("truncate font-mono text-[12px] tabular-nums text-zinc-200", field.tone === "up" && "text-emerald-300", field.tone === "down" && "text-rose-300")}>{field.value}</dd>
+            <dd className={cn("break-words font-mono text-[12px] tabular-nums text-zinc-200", field.tone === "up" && "text-emerald-300", field.tone === "down" && "text-rose-300")}>{field.value}</dd>
           </div>
         ))}
       </dl>

@@ -17,12 +17,19 @@ type Overview = {
   activation?: { days: number; steps: Array<{ step: string; count: number }>; username: number };
 };
 
+/** "1 test", "2 tests". */
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
 /** Thirty daily bars, labelled for screen readers. */
 function Bars({ data, field, label }: { data: Overview["daily"]; field: "active" | "signups"; label: string }) {
   const max = Math.max(1, ...data.map((item) => item[field]));
+  const empty = data.every((item) => item[field] === 0);
   return (
     <figure>
       <figcaption className="mb-2 text-[11px] text-zinc-500">{label}, last 30 days</figcaption>
+      {empty ? (
+        <p className="grid h-24 place-items-center rounded-md border border-dashed border-zinc-800 text-[11px] text-zinc-500">Nothing in the last 30 days yet.</p>
+      ) : (
       <div className="flex h-24 items-end gap-[3px]" role="img" aria-label={`${label}: ${data.map((item) => `${item.day} ${item[field]}`).join(", ")}`}>
         {data.map((item) => (
           <div key={item.day} className="group relative flex-1">
@@ -33,6 +40,7 @@ function Bars({ data, field, label }: { data: Overview["daily"]; field: "active"
           </div>
         ))}
       </div>
+      )}
     </figure>
   );
 }
@@ -69,10 +77,10 @@ export function OverviewPage() {
             <Stat label="Active today" value={data.active.dau} foot={`${data.active.wau} this week · ${data.active.mau} in 30 days`} />
             <Stat label="Pro" value={data.users.pro + data.users.comp} foot={`${data.users.pro} Pro · ${data.users.comp} free Pro · ${data.users.trial} on trial`} />
             <Stat label="Staff" value={data.users.staff} />
-            <Stat label="Saved strategies" value={data.strategies.saved} foot={`${data.strategies.tests_today} tests today · ${data.strategies.tests_30} in 30 days`} />
+            <Stat label="Saved strategies" value={data.strategies.saved} foot={`${plural(data.strategies.tests_today, "test")} today · ${data.strategies.tests_30} in 30 days`} />
             <Stat label="Strategies running" value={data.strategies.running_signals + data.strategies.running_paper + data.strategies.running_broker} foot={`${data.strategies.running_signals} signals · ${data.strategies.running_paper} paper · ${data.strategies.running_broker} broker`} />
-            <Stat label="Broker orders today" value={data.trading.orders_today} foot={`${data.trading.open_positions} open · ${data.trading.failed_today} failed (24 h) · ${data.trading.halted_users} kill switches on`} />
-            <Stat label="Community" value={data.community.messages_7} foot={`messages this week · ${data.community.open_reports} open reports`} />
+            <Stat label="Broker orders today" value={data.trading.orders_today} foot={`${data.trading.open_positions} open · ${data.trading.failed_today} failed (24 h) · ${plural(data.trading.halted_users, "kill switch", "kill switches")} on`} />
+            <Stat label="Community" value={data.community.messages_7} foot={`messages this week · ${plural(data.community.open_reports, "open report")}`} />
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             <Section title="Active users"><Bars data={data.daily} field="active" label="People who used the app" /></Section>
@@ -98,10 +106,15 @@ function Activation({ funnel }: { funnel: NonNullable<Overview["activation"]> })
             const share = total ? row.count / total : 0;
             const previous = index > 0 ? funnel.steps[index - 1].count : null;
             return (
-              <li key={row.step} className="grid grid-cols-[9rem_1fr_12rem] items-center gap-3 text-[12px]">
+              <li key={row.step} className="grid grid-cols-[minmax(6.5rem,9rem)_minmax(2rem,1fr)_auto] items-center gap-3 text-[12px]">
                 <span className="text-zinc-300">{row.step}</span>
                 <span className="h-2.5 overflow-hidden rounded-full bg-zinc-900" aria-hidden="true"><span className="block h-full rounded-full bg-brand-300/70" style={{ width: `${Math.max(share * 100, row.count ? 2 : 0)}%` }} /></span>
-                <span className="text-right font-mono text-zinc-400">{row.count} · {Math.round(share * 100)}%{previous ? <span className="text-zinc-600"> ({Math.round((row.count / previous) * 100)}% of last)</span> : null}</span>
+                <span
+                  className="whitespace-nowrap text-right font-mono text-zinc-400"
+                  title={`${row.count} of ${total} people (${Math.round(share * 100)}%)${previous ? `; ${Math.round((row.count / previous) * 100)}% of the step before` : ""}`}
+                >
+                  {row.count} · {Math.round(share * 100)}%{previous ? <span className="text-zinc-600"> · {Math.round((row.count / previous) * 100)}% of prev.</span> : null}
+                </span>
               </li>
             );
           })}

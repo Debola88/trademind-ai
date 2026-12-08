@@ -186,40 +186,43 @@ export function Hero({ signupOpen }: { signupOpen: boolean }) {
     ref.current!.style.setProperty("--tilt-x", `${8 - (y - 0.5) * 6}deg`);
   }
 
+  // What the visitor can rely on: the free-plan points while sign-up is open,
+  // otherwise what the product guarantees (no promise they cannot act on yet).
+  const assurances = signupOpen
+    ? ["Free plan", "No card required", "Paper trading included"]
+    : ["Costs included in every test", "Paper trading first", "Your broker, your limits"];
+
   return (
-    <section ref={ref} onPointerMove={onPointerMove} className="relative isolate overflow-hidden pt-32 sm:pt-40" aria-labelledby="hero-title">
+    // Exactly one screen tall: the first view says what CorraTrade is, nothing gets cut in half.
+    <section ref={ref} onPointerMove={onPointerMove} className="relative isolate flex min-h-[100svh] flex-col overflow-hidden pb-14 pt-24 sm:pt-28" aria-labelledby="hero-title">
       <div className={`${styles.heroGlow} pointer-events-none absolute inset-[-10%] -z-10`} />
       <div className={`${styles.dotGrid} pointer-events-none absolute inset-0 -z-10`} />
       <div className={`${styles.spotlight} pointer-events-none absolute inset-0 -z-10`} />
 
-      <div className="mx-auto max-w-[1200px] px-5 text-center sm:px-8">
-        <Link
-          href={signupOpen ? "/signup" : "/login"}
-          className={`${styles.badge} ${styles.enter} inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-white/[0.03] py-1 pl-1 pr-3 text-[12px] text-[var(--muted)] transition-colors hover:text-[var(--text)]`}
-        >
-          <span className="rounded-full bg-[var(--lime-soft)] px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--lime)]">New</span>
-          Describe a strategy in plain English
-          <ArrowRight size={13} />
-        </Link>
+      <div className="mx-auto my-auto w-full max-w-[1200px] px-5 text-center sm:px-8">
+        <p className={`${styles.badge} ${styles.enter} inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-white/[0.03] px-3 py-1 text-[12px] text-[var(--muted)]`}>
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--lime)] shadow-[0_0_10px_var(--lime)]" aria-hidden="true" />
+          Strategy testing for forex &amp; CFD traders
+        </p>
 
-        <h1 id="hero-title" className={`${styles.display} mx-auto mt-7 max-w-[15ch] text-[clamp(2.7rem,8.4vw,6.2rem)]`}>
+        <h1 id="hero-title" className={`${styles.display} mx-auto mt-7 max-w-[24ch] text-balance text-[clamp(2.4rem,6.6vw,5.2rem)]`}>
           <span className="block">
-            <Words text="Engineer your edge." start={120} />
+            <Words text="Prove your trading strategy" start={120} />
           </span>
           <span className="block text-[#8e939b]">
-            <Words text="Trade with" start={420} />
-            <span className={styles.word} style={{ "--delay": "560ms" } as CSSProperties}>
-              <span className={`${styles.serif} ${styles.gradientText} pr-[0.08em]`}>discipline.</span>
+            <Words text="before you risk" start={480} />
+            <span className={styles.word} style={{ "--delay": "660ms" } as CSSProperties}>
+              <span className={`${styles.serif} ${styles.gradientText} pr-[0.08em]`}>real money.</span>
             </span>
           </span>
         </h1>
 
-        <p className={`${styles.enter} mx-auto mt-7 max-w-[44rem] text-[clamp(0.98rem,1.6vw,1.12rem)] leading-relaxed text-[var(--muted)]`} style={{ "--delay": "720ms" } as CSSProperties}>
-          Describe how you trade in plain English, or build it rule by rule. CorraTrade turns it into exact rules, tests them on
-          history they were never tuned on, then runs them on paper or through your own broker, inside limits you set.
+        <p className={`${styles.enter} mx-auto mt-6 max-w-[42rem] text-[clamp(0.98rem,1.6vw,1.12rem)] leading-relaxed text-[var(--muted)]`} style={{ "--delay": "780ms" } as CSSProperties}>
+          Describe how you trade in plain English or build it rule by rule. CorraTrade tests it on years of real prices with
+          spread, slippage and commission included, then runs it on paper or through your own broker, within limits you set.
         </p>
 
-        <div className={`${styles.enter} mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row`} style={{ "--delay": "860ms" } as CSSProperties}>
+        <div className={`${styles.enter} mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row`} style={{ "--delay": "880ms" } as CSSProperties}>
           <Link
             href={signupOpen ? "/signup" : "/login"}
             className={`${styles.primaryButton} inline-flex h-12 items-center gap-3 rounded-full pl-6 pr-1.5 text-[14px] font-semibold`}
@@ -239,20 +242,31 @@ export function Hero({ signupOpen }: { signupOpen: boolean }) {
         </div>
 
         {!signupOpen && (
-          <p className={`${styles.enter} mt-5 text-[12.5px] text-[var(--muted)]`} style={{ "--delay": "940ms" } as CSSProperties}>
+          <p className={`${styles.enter} mt-4 text-[12.5px] text-[var(--muted)]`} style={{ "--delay": "940ms" } as CSSProperties}>
             Registration opens soon. Existing members can sign in.
           </p>
         )}
-        <ul className={`${styles.enter} mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] text-[var(--dim)]`} style={{ "--delay": "980ms" } as CSSProperties}>
-          {["Free plan", "No card required", "Paper trading included"].map((item) => (
+        <ul className={`${styles.enter} mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] text-[var(--dim)]`} style={{ "--delay": "980ms" } as CSSProperties}>
+          {assurances.map((item) => (
             <li key={item} className="flex items-center gap-1.5"><Check size={13} className="text-[var(--lime)]" /> {item}</li>
           ))}
         </ul>
       </div>
 
-      <div className="mx-auto mt-16 max-w-[1100px] px-4 pb-16 sm:mt-20 sm:px-8 sm:pb-20">
-        <StrategyCanvas />
-      </div>
+      {/* A quiet cue that there is more below the first screen. */}
+      <a href="#preview" className="absolute inset-x-0 bottom-5 mx-auto flex w-fit flex-col items-center gap-1 text-[10.5px] uppercase tracking-[0.2em] text-[var(--dim)] transition-colors hover:text-[var(--text)]">
+        See it in action
+        <ArrowDown size={14} className="motion-safe:animate-bounce" aria-hidden="true" />
+      </a>
+    </section>
+  );
+}
+
+/** The product itself, right after the first screen: a strategy as rules, and its test verdict. */
+export function ProductPreview() {
+  return (
+    <section id="preview" aria-label="What CorraTrade looks like" className="mx-auto max-w-[1100px] scroll-mt-24 px-4 pb-16 sm:px-8 sm:pb-24">
+      <StrategyCanvas />
     </section>
   );
 }

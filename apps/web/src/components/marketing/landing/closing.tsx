@@ -85,7 +85,7 @@ export function FinalCall({ signupOpen }: { signupOpen: boolean }) {
         <div className={`${styles.dotGrid} pointer-events-none absolute inset-0`} />
         <div className="relative">
           <Reveal>
-            <p className={styles.eyebrow}>/ Start free — no card required</p>
+            <p className={styles.eyebrow}>/ {signupOpen ? "Start free — no card required" : "Registration opens soon"}</p>
           </Reveal>
           <Reveal delay={100}>
             <h2 className={`${styles.display} mx-auto mt-6 max-w-[16ch] text-[clamp(2.4rem,7vw,5.2rem)]`}>

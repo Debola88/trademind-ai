@@ -60,7 +60,7 @@ export function PermissionGrid({ value, onChange, presets: given }: { value: str
                     <div className="space-y-1">
                       {tab.actions.map((action) => (
                         <label key={action.id} className="flex items-start gap-1.5 text-zinc-300" title={action.help}>
-                          <input type="checkbox" className="mt-0.5" checked={has(action.id)} onChange={(event) => toggle(action.id, event.target.checked, tab.view, actionIds)} />
+                          <input type="checkbox" className="mt-0.5 shrink-0" checked={has(action.id)} onChange={(event) => toggle(action.id, event.target.checked, tab.view, actionIds)} />
                           <span>{action.label}<span className="block text-[10px] text-zinc-500">{action.help}</span></span>
                         </label>
                       ))}

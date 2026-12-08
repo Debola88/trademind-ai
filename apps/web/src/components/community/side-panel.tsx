@@ -53,9 +53,10 @@ export function SidePanel({ isModerator, onOpenProfile }: { isModerator: boolean
           <h3 className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500">Requests</h3>
           <ul className="space-y-1.5">
             {people.incoming.map((person) => (
-              <li key={person.username} className="flex items-center justify-between gap-2">
-                {name(person)}
-                <span className="flex shrink-0 gap-1">
+              // The name gets the full width (the column is narrow); the answers go underneath.
+              <li key={person.username} className="space-y-1">
+                <div className="flex min-w-0">{name(person)}</div>
+                <span className="flex gap-1">
                   <Button size="sm" className="h-7 px-2 text-[11px]" disabled={busy === person.username} onClick={() => void respond(person.username, "accept")}>Accept</Button>
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" disabled={busy === person.username} onClick={() => void respond(person.username, "decline")}>Decline</Button>
                 </span>

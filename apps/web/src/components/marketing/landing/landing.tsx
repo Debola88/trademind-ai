@@ -2,12 +2,12 @@ import { Instrument_Serif } from "next/font/google";
 import styles from "./landing.module.css";
 import { BacktestReplay } from "./backtest-replay";
 import { Examples, Facts, FinalCall, LandingFooter } from "./closing";
-import { Hero, Nav } from "./hero";
+import { Hero, Nav, ProductPreview } from "./hero";
 import { Platform } from "./platform";
 import { Workflow } from "./sections";
 import { Ticker } from "./ticker";
 
-// The italic accent words ("discipline.", "measure") use Instrument Serif.
+// The italic accent words ("real money.", "measure") use Instrument Serif.
 const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["italic", "normal"], variable: "--font-serif", display: "swap" });
 
 /** The public home page, for visitors who are not signed in. */
@@ -20,6 +20,7 @@ export function Landing({ signupOpen }: { signupOpen: boolean }) {
       <Nav signupOpen={signupOpen} />
       <main id="main">
         <Hero signupOpen={signupOpen} />
+        <ProductPreview />
         <Ticker />
         <Workflow />
         <Platform />

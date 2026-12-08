@@ -54,6 +54,15 @@ const PAYMENT_COLUMNS: Column<Payment>[] = [
   { key: "reference", label: "Reference", render: (row) => <span className="font-mono text-[11px] text-zinc-400">{row.reference}</span>, csv: (row) => row.reference },
 ];
 
+/** "1 renewal", "2 renewals". */
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** The months from the first one with any activity (all twelve are fetched; leading empty ones only add noise). */
+function activeMonths<T extends { paid: number; refunded: number; failed: number; newSubs: number; churned: number; activeAtStart: number }>(months: T[]): T[] {
+  const first = months.findIndex((month) => month.paid || month.refunded || month.failed || month.newSubs || month.churned || month.activeAtStart);
+  return first === -1 ? months.slice(-1) : months.slice(first);
+}
+
 export function MoneyPage({ canExport }: { canExport: boolean }) {
   const call = useAdminApi();
   const { params } = useQueryState();
@@ -108,9 +117,9 @@ export function MoneyPage({ canExport }: { canExport: boolean }) {
             <Section key={item.currency} title={`${item.currency}`}>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Stat label="MRR" value={money(item.mrr, item.currency)} foot={`ARR ${money(item.arr, item.currency)}`} />
-                <Stat label="Paying subscriptions" value={item.activeSubscriptions} foot={`${item.payingUsers} paying users · ${item.pastDue} payment late`} />
+                <Stat label="Paying subscriptions" value={item.activeSubscriptions} foot={`${plural(item.payingUsers, "paying user")} · ${item.pastDue} late on payment`} />
                 <Stat label="ARPU (per paying user)" value={money(item.arpu, item.currency)} foot={item.ltvEstimate !== null ? `Lifetime value, estimate: ${money(item.ltvEstimate, item.currency)}` : "Lifetime value shows after 3 months of history"} />
-                <Stat label="Next 30 days" value={money(item.renewalsNext30.amount, item.currency)} foot={`${item.renewalsNext30.count} renewals · ${item.scheduledCancellations.count} set to cancel (${money(item.scheduledCancellations.mrr, item.currency)} MRR)`} />
+                <Stat label="Next 30 days" value={money(item.renewalsNext30.amount, item.currency)} foot={`${plural(item.renewalsNext30.count, "renewal")} · ${item.scheduledCancellations.count} set to cancel (${money(item.scheduledCancellations.mrr, item.currency)} MRR)`} />
               </div>
               {item.unpricedSubscriptions > 0 && <p className="mt-2 text-[11px] text-amber-300">{item.unpricedSubscriptions} subscription{item.unpricedSubscriptions === 1 ? " has" : "s have"} no recorded price yet (it arrives with its next provider event), so MRR is understated.</p>}
               <div className="mt-4"><MrrHistory history={data.history} currency={item.currency} /></div>
@@ -120,7 +129,7 @@ export function MoneyPage({ canExport }: { canExport: boolean }) {
                     <tr>{["Month", "Paid", "Refunded", "Net revenue", "Failed (recovered)", "New", "Ended", "Churn"].map((label, index) => <th key={label} className={`py-1 font-medium ${index ? "text-right" : "text-left"}`}>{label}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-900 font-mono tabular-nums">
-                    {item.months.map((month) => (
+                    {activeMonths(item.months).map((month) => (
                       <tr key={month.month}>
                         <td className="py-1.5 font-sans text-zinc-300">{month.month}</td>
                         <td className="text-right">{money(month.paid, item.currency)}</td>

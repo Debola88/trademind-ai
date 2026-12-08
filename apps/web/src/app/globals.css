@@ -46,6 +46,13 @@
     min-width: 0;
   }
 
+  /* Tick boxes and radio buttons keep their size next to long labels (in a
+     flex row they otherwise shrink to a dot). */
+  input[type="checkbox"],
+  input[type="radio"] {
+    flex-shrink: 0;
+  }
+
   html,
   body {
     margin: 0;
@@ -867,7 +874,14 @@
   }
 
   table {
-    @apply w-full min-w-[720px] border-separate border-spacing-0 text-left;
+    @apply w-full border-separate border-spacing-0 text-left;
+  }
+
+  /* Wide data tables scroll sideways inside .table-wrap. Only they get a
+     minimum width: applied to every table, it pushed columns out of small
+     cards (the admin "Tested vs live" table lost its Live column). */
+  .table-wrap > table {
+    @apply min-w-[720px];
   }
 
   th {

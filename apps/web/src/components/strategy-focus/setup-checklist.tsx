@@ -54,7 +54,7 @@ export function SetupChecklist() {
         <h2 id="setup-title" className="text-[14px] font-semibold text-zinc-50">Finish setting up</h2>
         <span className="flex items-center gap-3">
           <span className="font-mono text-[11px] text-zinc-500">{items.filter((item) => item.done).length} of {items.length} done</span>
-          <button type="button" onClick={dismiss} className="rounded p-0.5 text-zinc-500 hover:text-zinc-200" aria-label="Hide this checklist"><X size={14} /></button>
+          <button type="button" onClick={dismiss} className="-m-1.5 rounded p-2 text-zinc-500 hover:text-zinc-200" aria-label="Hide this checklist"><X size={14} /></button>
         </span>
       </div>
       <ul className="mt-3 grid gap-2 md:grid-cols-3">

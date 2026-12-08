@@ -11,7 +11,8 @@ export const Switch = React.forwardRef<
   <SwitchPrimitive.Root
     ref={ref}
     className={cn(
-      "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-zinc-700 bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-emerald-500/70 data-[state=checked]:bg-emerald-600/70",
+      // after: an invisible margin that makes the switch easier to tap without changing how it looks.
+      "peer relative inline-flex h-6 w-11 shrink-0 cursor-pointer after:absolute after:-inset-2.5 after:content-[''] items-center rounded-full border border-zinc-700 bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-emerald-500/70 data-[state=checked]:bg-emerald-600/70",
       className,
     )}
     {...props}

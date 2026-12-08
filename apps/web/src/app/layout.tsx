@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   },
   description: BRAND_DESCRIPTION,
   applicationName: BRAND_NAME,
-  keywords: ["forex", "strategy testing", "backtesting", "walk-forward", "paper trading"],
+  keywords: ["forex", "CFD", "trading strategy", "strategy testing", "backtesting", "walk-forward", "paper trading", "automated trading"],
   openGraph: {
     title: BRAND_NAME,
     description: BRAND_DESCRIPTION,

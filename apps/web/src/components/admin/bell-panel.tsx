@@ -73,7 +73,7 @@ export function BellPanel() {
           <select value={form.activeWithinDays} onChange={(event) => change("activeWithinDays", event.target.value)} className={select} aria-label="Last seen">
             <option value="">Any time</option><option value="7">Seen in 7 days</option><option value="30">Seen in 30 days</option><option value="90">Seen in 90 days</option>
           </select>
-          <input value={form.country} onChange={(event) => change("country", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2))} placeholder="Country (NG)" className={`${select} w-24 font-mono`} aria-label="Country code" />
+          <input value={form.country} onChange={(event) => change("country", event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2))} placeholder="Country (NG)" className={`${select} w-32 font-mono`} aria-label="Country code" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" disabled={busy || !form.title.trim()} onClick={() => void run("preview")}>Count who gets it</Button>

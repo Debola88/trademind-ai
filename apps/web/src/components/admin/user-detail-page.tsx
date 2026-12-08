@@ -131,7 +131,11 @@ export function UserDetailPage({ id, can: abilities }: { id: string; can: Abilit
       <Link href="/admin/users" className="inline-flex items-center gap-1 text-[12px] text-zinc-400 hover:text-zinc-100"><ArrowLeft size={12} /> Users</Link>
       <AdminHeading
         title={user.username ? `@${user.username}` : user.email}
-        description={`${user.email}${user.displayName ? ` · ${user.displayName}` : ""} · joined ${day(user.joinedAt)} · last seen ${ago(user.lastSeenAt)}`}
+        description={[user.email, user.displayName, `joined ${day(user.joinedAt)}`, `last seen ${ago(user.lastSeenAt)}`]
+          .filter(Boolean)
+          // Each part stays on one line; the line breaks only between parts.
+          .map((part) => String(part).replace(/ /g, " "))
+          .join(" · ")}
       />
       {notice && <p className="rounded-md border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-[12px] text-zinc-200" role="status">{notice}</p>}
 
@@ -170,9 +174,9 @@ export function UserDetailPage({ id, can: abilities }: { id: string; can: Abilit
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title={`Strategies (${user.strategies})`} actions={abilities.strategies && <Link href={`/admin/strategies?owner=${encodeURIComponent(user.username ?? user.email)}`} className="text-[11px] text-brand-300 hover:underline">See all</Link>}>
+        <Section title="Running strategies" actions={abilities.strategies && <Link href={`/admin/strategies?owner=${encodeURIComponent(user.username ?? user.email)}`} className="text-[11px] text-brand-300 hover:underline">All {user.strategies} saved</Link>}>
           <table className="w-full text-left text-[12px]">
-            <thead className="text-[10px] text-zinc-500"><tr><th className="py-1 font-medium">Running</th><th className="py-1 font-medium">Mode</th><th className="py-1 font-medium">Markets</th><th className="py-1 font-medium">Status</th></tr></thead>
+            <thead className="text-[10px] text-zinc-500"><tr><th className="py-1 font-medium">Strategy</th><th className="py-1 font-medium">Mode</th><th className="py-1 font-medium">Markets</th><th className="py-1 font-medium">Status</th></tr></thead>
             <Rows empty="Nothing running." colSpan={4}>
               {data.deployments.map((item) => (
                 <tr key={item.id}><td className="py-1.5 text-zinc-200">{item.name}</td><td>{item.mode}</td><td>{item.instruments.join(", ")}</td><td title={item.paused_reason ?? undefined}>{item.status}</td></tr>

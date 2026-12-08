@@ -1,7 +1,7 @@
 // The product name and one-line descriptions, defined once. Change them here.
 export const BRAND_NAME = "CorraTrade";
-export const BRAND_TAGLINE = "Strategy testing";
-export const BRAND_DESCRIPTION = "Test forex trading strategies on historical data, with costs included.";
+export const BRAND_TAGLINE = "Test and automate your trading strategy";
+export const BRAND_DESCRIPTION = "Describe your forex or CFD trading strategy in plain English or build it rule by rule, test it on real prices with costs included, then run it on paper or through your own broker.";
 export const LEGAL_UPDATED = "7 December 2026";
 
 // Versions of the legal documents users agree to. Raise a version when its

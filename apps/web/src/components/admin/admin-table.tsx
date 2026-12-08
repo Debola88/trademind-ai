@@ -116,7 +116,7 @@ export function AdminTable<Row>({
                     {column.sort ? (
                       <button
                         type="button"
-                        className={cn("inline-flex items-center gap-1 hover:text-zinc-200", active && "text-zinc-200")}
+                        className={cn("inline-flex items-center gap-1 uppercase tracking-[inherit] hover:text-zinc-200", active && "text-zinc-200")}
                         onClick={() => set({ sort: column.sort!, dir: active && dir === "desc" ? "asc" : "desc" })}
                       >
                         {column.label}

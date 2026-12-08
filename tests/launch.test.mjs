@@ -46,8 +46,10 @@ test("the landing page leads with the honest results and offers sign-up only whe
   const closed = render(createElement(Landing, { signupOpen: false }));
   for (const text of [
     "CorraTrade",
-    "Engineer",
-    "discipline.",
+    // The first screen says what CorraTrade is and for whom.
+    "Strategy testing for forex",
+    "Prove",
+    "real money.",
     "None passed, and every report said so plainly",
     "Did not pass",
     "not financial advice",

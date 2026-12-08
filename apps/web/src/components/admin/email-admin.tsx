@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { apiCall } from "@/lib/client/http";
 import { Button, cn } from "../ui/button";
 import { Input } from "../ui/input";
@@ -118,14 +117,8 @@ export function EmailAdmin() {
   return (
     <div className="text-zinc-100">
       {confirmDialog}
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold">Email</h1>
-            <p className="text-[12px] text-zinc-400">Templates live in email-templates/ at the repo root. Run npm run email:check after editing them.</p>
-          </div>
-          <Link href="/overview" className="secondary-button">Back to the app</Link>
-        </header>
+      <div className="space-y-5">
+        <p className="text-[11px] text-zinc-500">Email templates live in email-templates/ at the repo root. Run npm run email:check after editing them.</p>
 
         {message && (
           <p role="status" className={cn("rounded-md border px-3 py-2 text-[11px]", message.kind === "ok" ? "border-emerald-400/25 text-emerald-200" : "border-rose-400/25 text-rose-200")}>
