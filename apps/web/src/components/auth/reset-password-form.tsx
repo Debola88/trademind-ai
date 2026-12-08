@@ -11,11 +11,17 @@ export default function ResetPasswordForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  // A first password for an account the team opened (invitation or owner's link), not a reset.
+  const [welcome, setWelcome] = useState(false);
 
   useEffect(() => {
-    setToken(tokenFromSearch(window.location.search));
+    const found = tokenFromSearch(window.location.search);
+    // Keep a token already read: this can run twice (React runs effects twice in
+    // development), and the second run finds the address already cleaned below.
+    setToken((current) => current ?? found);
+    if (new URLSearchParams(window.location.search).get("welcome") === "1") setWelcome(true);
     // Keep the secret out of the address bar, history and any later referrer.
-    window.history.replaceState(null, "", window.location.pathname);
+    if (found) window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,8 +47,8 @@ export default function ResetPasswordForm() {
 
   if (done) {
     return (
-      <AuthCard title="Password changed" footer={<Link href="/login" className="text-brand-300 hover:underline">Sign in</Link>}>
-        <Notice kind="success">Your password has been changed and you have been signed out everywhere. Sign in with the new one.</Notice>
+      <AuthCard title={welcome ? "You are all set" : "Password changed"} footer={<Link href="/login" className="text-brand-300 hover:underline">Sign in</Link>}>
+        <Notice kind="success">{welcome ? "Your password is saved. Sign in with your email address and the password you just chose." : "Your password has been changed and you have been signed out everywhere. Sign in with the new one."}</Notice>
       </AuthCard>
     );
   }
@@ -60,13 +66,13 @@ export default function ResetPasswordForm() {
 
   return (
     <AuthCard
-      title="Choose a new password"
-      subtitle="You will be signed out of every device after changing it."
+      title={welcome ? "Welcome to CorraTrade" : "Choose a new password"}
+      subtitle={welcome ? "Your account is ready. Choose a password to sign in with." : "You will be signed out of every device after changing it."}
       footer={<Link href="/login" className="text-brand-300 hover:underline">Back to sign in</Link>}
     >
       <form className="space-y-5" onSubmit={submit} noValidate>
-        <PasswordField id="reset-password" name="password" label="New password" autoComplete="new-password" placeholder="At least 12 characters" />
-        <PasswordField id="reset-confirm" name="confirm" label="Confirm new password" autoComplete="new-password" />
+        <PasswordField id="reset-password" name="password" label={welcome ? "Password" : "New password"} autoComplete="new-password" placeholder="At least 12 characters" />
+        <PasswordField id="reset-confirm" name="confirm" label={welcome ? "Confirm password" : "Confirm new password"} autoComplete="new-password" />
         {error && (
           <Notice kind="error">
             {error}{" "}
@@ -78,7 +84,7 @@ export default function ResetPasswordForm() {
           </Notice>
         )}
         <SubmitButton busy={busy || token === undefined} busyText={token === undefined ? "Loading…" : "Saving…"}>
-          Change password
+          {welcome ? "Save password" : "Change password"}
         </SubmitButton>
       </form>
     </AuthCard>

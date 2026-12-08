@@ -22,8 +22,11 @@ export default function VerifyEmailPanel() {
   const [resendMessage, setResendMessage] = useState("");
 
   useEffect(() => {
-    setToken(tokenFromSearch(window.location.search));
-    window.history.replaceState(null, "", window.location.pathname);
+    const found = tokenFromSearch(window.location.search);
+    // Keep a token already read: this can run twice (React runs effects twice in
+    // development), and the second run finds the address already cleaned below.
+    setToken((current) => current ?? found);
+    if (found) window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
   async function confirm() {

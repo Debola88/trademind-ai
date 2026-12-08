@@ -80,7 +80,8 @@ export default function LoginForm({ signupOpen = false }: { signupOpen?: boolean
 
   const field =
     "group flex h-12 items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] px-4 text-zinc-500 transition duration-300 hover:border-white/[0.14] focus-within:border-brand-300/60 focus-within:bg-white/[0.04] focus-within:text-brand-300 focus-within:shadow-[0_0_0_4px_rgba(212,249,74,0.08),0_0_28px_-8px_rgba(212,249,74,0.35)]";
-  const input = "h-full min-w-0 flex-1 border-0 bg-transparent text-[15px] text-zinc-100 outline-none placeholder:text-zinc-600 sm:text-sm";
+  // 16px at every size: phones and tablets zoom into any text box smaller than that.
+  const input = "h-full min-w-0 flex-1 border-0 bg-transparent text-[16px] text-zinc-100 outline-none placeholder:text-zinc-600";
   const label = "mb-2 block text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-400";
 
   return (

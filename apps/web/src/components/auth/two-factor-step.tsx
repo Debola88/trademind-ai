@@ -63,7 +63,7 @@ export function TwoFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => voi
           autoComplete="one-time-code"
           placeholder={useBackup ? "XXXX-XXXX" : "000000"}
           maxLength={useBackup ? 9 : 6}
-          className="h-12 w-full rounded-xl border border-white/[0.08] bg-white/[0.025] px-4 text-center font-mono text-lg tracking-[0.4em] text-zinc-100 outline-none transition duration-300 placeholder:text-zinc-700 hover:border-white/[0.14] focus:border-brand-300/60 focus:bg-white/[0.04] focus:shadow-[0_0_0_4px_rgba(212,249,74,0.08),0_0_28px_-8px_rgba(212,249,74,0.35)]"
+          className="h-12 w-full rounded-xl border border-white/[0.08] bg-white/[0.025] px-4 text-center font-mono text-[18px] tracking-[0.4em] text-zinc-100 outline-none transition duration-300 placeholder:text-zinc-700 hover:border-white/[0.14] focus:border-brand-300/60 focus:bg-white/[0.04] focus:shadow-[0_0_0_4px_rgba(212,249,74,0.08),0_0_28px_-8px_rgba(212,249,74,0.35)]"
         />
       </div>
 

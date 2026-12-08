@@ -169,6 +169,7 @@ export function UserDetailPage({ id, can: abilities }: { id: string; can: Abilit
               }}>{label}</Button>
             ))
           ))}
+          {abilities.remove && user.role !== "superadmin" && <PasswordLink id={id} disabled={user.status === "disabled"} />}
           {abilities.remove && user.role !== "superadmin" && <DeleteAccount id={id} email={user.email} />}
         </div>
       </Section>
@@ -294,6 +295,65 @@ function DeleteAccount({ id, email }: { id: string; email: string }) {
         <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={`2. Type ${email}`} className="h-8 w-64 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100" aria-label="Type the email address to confirm" />
         <Button size="sm" className="bg-rose-600 text-white hover:bg-rose-500" disabled={busy || !downloaded || typed.trim().toLowerCase() !== email.toLowerCase()} onClick={() => void remove()}>{busy ? "Deleting…" : "3. Delete for good"}</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+      {error && <p className="mt-2 text-rose-300" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * Owner only: a one-time link that lets this person choose their password,
+ * to send yourself (WhatsApp, text) when email is not available. Anyone with
+ * the link can set the password, so send it only to them.
+ */
+function PasswordLink({ id, disabled }: { id: string; disabled: boolean }) {
+  const call = useAdminApi();
+  const [link, setLink] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function create() {
+    setBusy(true);
+    setError("");
+    setCopied(false);
+    try {
+      const result = await call<{ link: string }>(`/api/admin/users/${id}`, { method: "POST", body: { action: "password_link" } });
+      setLink(result.link);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The link could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch {
+      setError("Copy did not work here; select the link and copy it by hand.");
+    }
+  }
+
+  if (!link) {
+    return (
+      <span className="inline-flex flex-col">
+        <Button size="sm" variant="secondary" onClick={() => void create()} disabled={busy || disabled} title={disabled ? "Enable the account first" : undefined}>
+          {busy ? "Creating…" : "Get password link"}
+        </Button>
+        {error && <span className="mt-1 text-[11px] text-rose-300" role="alert">{error}</span>}
+      </span>
+    );
+  }
+  return (
+    <div className="mt-2 w-full rounded-md border border-amber-500/40 bg-amber-950/20 p-3 text-[12px]">
+      <p className="text-amber-100">Send this link to them yourself (WhatsApp, text). They open it and choose their own password. It works once and expires in 7 days. Anyone who has it can set the password, so send it only to them. Making a new link cancels this one.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input readOnly value={link} onFocus={(event) => event.target.select()} className="h-8 min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 font-mono text-[11px] text-zinc-100" aria-label="Password link" />
+        <Button size="sm" onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setLink(null)}>Done</Button>
       </div>
       {error && <p className="mt-2 text-rose-300" role="alert">{error}</p>}
     </div>

@@ -156,6 +156,20 @@ export function userActionFlow(admin: AuthUser, id: string, body: unknown): Prom
         const result = await setDisabled(id, input.action === "disable", admin.id);
         return { status: 200, body: { success: true }, audit: audit(input.action, result) };
       }
+      case "password_link": {
+        // A link that sets the account's password, for the owner to send by hand when
+        // email is not available. Whoever holds it can take the account, so: owner only
+        // (users.delete is an owner-only permission), a fresh authenticator code, never
+        // for a disabled or owner account, and the link itself is never logged.
+        if (!can(admin, "users.delete")) return forbidden("password links (owner only)");
+        if (!hasFreshStepUp(admin)) return { status: 403, body: { error: "Confirm your authenticator code to do this.", code: "STEP_UP_REQUIRED" } };
+        const row = (await getPool().query<{ role: string; is_active: boolean }>("SELECT role, is_active FROM auth_users WHERE id = $1", [id])).rows[0];
+        if (!row) return { status: 404, body: { error: "That account was not found." } };
+        if (row.role === "superadmin") return { status: 409, body: { error: "Owner accounts set their password with Forgot password." } };
+        if (!row.is_active) return { status: 409, body: { error: "Enable the account first: a disabled account cannot set a password." } };
+        const token = await issueToken(id, "set_password");
+        return { status: 200, body: { link: `${buildLink("/reset-password", token)}&welcome=1`, expiresIn: "7 days" }, audit: audit("password_link") };
+      }
       case "community_restrict": {
         if (!can(admin, "community.moderate")) return forbidden("community moderation");
         const result = await restrictUser(admin.id, id, { action: input.restriction, hours: input.hours, reason: input.reason });

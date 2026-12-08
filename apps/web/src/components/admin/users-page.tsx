@@ -93,7 +93,7 @@ export function UsersPage({ canCreate, canGrantPlans, canMakeStaff }: { canCreat
           onClose={() => setCreating(false)}
           onCreated={(id, emailSent) => {
             setCreating(false);
-            setNotice(emailSent ? "Account created. They have been emailed a link to choose their password." : "Account created. The email could not be sent from here (in development it is printed in the server log); send a password reset from their page.");
+            setNotice(emailSent ? "Account created. They have been emailed a link to choose their password." : "Account created, but the invitation email could not be sent. On their page, use \"Get password link\" and send it to them yourself.");
             reload();
             router.push(`/admin/users/${id}`);
           }}
