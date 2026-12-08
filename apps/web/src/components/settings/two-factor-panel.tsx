@@ -99,7 +99,7 @@ export function TwoFactorPanel() {
   }
 
   return (
-    <section className="panel" aria-labelledby="two-factor-title">
+    <section className="panel" id="two-step" aria-labelledby="two-factor-title">
       <PanelTitle title="Two-step sign-in" subtitle="A code from an authenticator app, as well as your password" />
 
       {view.name === "loading" && <div className="mt-3 h-16 animate-pulse rounded-md bg-zinc-800/50" aria-label="Loading" />}

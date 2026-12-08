@@ -1,13 +1,82 @@
 import type { PoolClient } from "pg";
 import { getPool } from "../market-data-store";
 import { ENTITLED_SQL, isEntitled } from "./entitlement";
-import type { ParsedBillingEvent, Provider, SubscriptionStatus } from "./types";
+import type { NormalizedPayment, ParsedBillingEvent, Provider, SubscriptionStatus } from "./types";
 
 type Db = Pick<PoolClient, "query">;
 
 export type ApplyResult = "applied" | "duplicate" | "ignored";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Keeps a payment in the ledger. The user is found from our id on the
+ * payment, the subscription or customer we already know, or the email. A
+ * payment for nobody we know is still kept (user empty), so totals reconcile
+ * with the provider. Returns whether it was new.
+ */
+async function recordPayment(db: Db, provider: Provider, payment: NormalizedPayment) {
+  if (payment.status === "refunded") return recordRefund(db, provider, payment);
+  let userId: string | null = null;
+  if (payment.userId && UUID.test(payment.userId)) {
+    userId = (await db.query<{ id: string }>("SELECT id FROM auth_users WHERE id = $1", [payment.userId])).rows[0]?.id ?? null;
+  }
+  if (!userId && (payment.subscriptionId || payment.customerId)) {
+    const known = await db.query<{ user_id: string }>(
+      `SELECT user_id FROM billing_subscriptions
+        WHERE provider = $1 AND (provider_subscription_id = $2 OR provider_customer_id = $3)
+        ORDER BY updated_at DESC LIMIT 1`,
+      [provider, payment.subscriptionId, payment.customerId],
+    );
+    userId = known.rows[0]?.user_id ?? null;
+  }
+  if (!userId && payment.email) {
+    userId = (await db.query<{ id: string }>("SELECT id FROM auth_users WHERE email = $1", [payment.email])).rows[0]?.id ?? null;
+  }
+  const subscriptionId = payment.subscriptionId;
+  const inserted = await db.query(
+    `INSERT INTO billing_payments (provider, provider_payment_id, user_id, provider_subscription_id, amount, currency, status, occurred_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (provider, provider_payment_id, status) DO NOTHING`,
+    [provider, payment.paymentId, userId, subscriptionId, payment.amount, payment.currency, payment.status, payment.occurredAt ?? new Date()],
+  );
+  return (inserted.rowCount ?? 0) > 0;
+}
+
+/**
+ * Keeps a refund, but only of a payment already in the ledger: only Pro
+ * charges are recorded as paid, so a refund of anything else on the same
+ * provider account is ignored. The refund takes the user and subscription of
+ * the payment it refunds.
+ */
+async function recordRefund(db: Db, provider: Provider, payment: NormalizedPayment) {
+  const refundOf = payment.refundOf ?? null;
+  if (!refundOf) return false;
+  const original = (
+    await db.query<{ user_id: string | null; provider_subscription_id: string | null; currency: string }>(
+      "SELECT user_id, provider_subscription_id, currency FROM billing_payments WHERE provider = $1 AND provider_payment_id = $2 AND status = 'paid'",
+      [provider, refundOf],
+    )
+  ).rows[0];
+  if (!original) return false;
+  let amount = payment.amount;
+  if (payment.cumulative) {
+    // The provider sent the total refunded so far: keep only what is new.
+    const earlier = await db.query<{ total: string }>(
+      "SELECT COALESCE(SUM(amount), 0)::text AS total FROM billing_payments WHERE provider = $1 AND refund_of = $2 AND status = 'refunded'",
+      [provider, refundOf],
+    );
+    amount -= Number(earlier.rows[0]?.total ?? 0);
+    if (amount <= 0) return false;
+  }
+  const inserted = await db.query(
+    `INSERT INTO billing_payments (provider, provider_payment_id, user_id, provider_subscription_id, amount, currency, status, occurred_at, refund_of)
+     VALUES ($1, $2, $3, $4, $5, $6, 'refunded', $7, $8)
+     ON CONFLICT (provider, provider_payment_id, status) DO NOTHING`,
+    [provider, payment.paymentId, original.user_id, original.provider_subscription_id, amount, original.currency, payment.occurredAt ?? new Date(), refundOf],
+  );
+  return (inserted.rowCount ?? 0) > 0;
+}
 
 /**
  * Records a webhook event and applies its effect in one transaction, so a
@@ -36,10 +105,11 @@ export async function applyBillingEvent(
       await owned.query("COMMIT");
       return "duplicate";
     }
+    const paymentRecorded = event.payment ? await recordPayment(owned, provider, event.payment) : false;
     const subscription = event.subscription;
     if (!subscription) {
       await owned.query("COMMIT");
-      return "ignored";
+      return paymentRecorded ? "applied" : "ignored";
     }
 
     let userId: string | null = null;
@@ -66,10 +136,14 @@ export async function applyBillingEvent(
     await owned.query(
       `INSERT INTO billing_subscriptions
          (user_id, provider, provider_customer_id, provider_subscription_id, status,
-          current_period_end, cancel_at_period_end, provider_data, last_event_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+          current_period_end, cancel_at_period_end, provider_data, last_event_at,
+          price_amount, currency, billing_interval)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)
        ON CONFLICT (provider, provider_subscription_id) DO UPDATE SET
          provider_customer_id = COALESCE(EXCLUDED.provider_customer_id, billing_subscriptions.provider_customer_id),
+         price_amount = COALESCE(EXCLUDED.price_amount, billing_subscriptions.price_amount),
+         currency = COALESCE(EXCLUDED.currency, billing_subscriptions.currency),
+         billing_interval = COALESCE(EXCLUDED.billing_interval, billing_subscriptions.billing_interval),
          status = EXCLUDED.status,
          current_period_end = COALESCE(EXCLUDED.current_period_end, billing_subscriptions.current_period_end),
          cancel_at_period_end = EXCLUDED.cancel_at_period_end,
@@ -88,6 +162,9 @@ export async function applyBillingEvent(
         subscription.cancelAtPeriodEnd,
         JSON.stringify(subscription.providerData),
         event.occurredAt ?? new Date(),
+        subscription.price?.amount ?? null,
+        subscription.price?.currency ?? null,
+        subscription.price?.interval ?? null,
       ],
     );
     await owned.query("COMMIT");
@@ -173,4 +250,19 @@ export async function hasEntitledSubscription(userId: string, db: Db = getPool()
     [userId],
   );
   return (result.rowCount ?? 0) > 0;
+}
+
+/** A user's own payments and refunds (failed attempts included), newest first. */
+export async function listMyPayments(userId: string, db: Db = getPool()) {
+  const result = await db
+    .query<{ id: string; provider: string; amount: string; currency: string; status: "paid" | "failed" | "refunded"; occurred_at: Date }>(
+      "SELECT id, provider, amount::text, currency, status, occurred_at FROM billing_payments WHERE user_id = $1 ORDER BY occurred_at DESC LIMIT 100",
+      [userId],
+    )
+    .catch((error: { code?: string }) => {
+      // Before migration 028 there is no ledger yet.
+      if (error.code === "42P01") return { rows: [] };
+      throw error;
+    });
+  return result.rows.map((row) => ({ id: row.id, provider: row.provider, amount: Number(row.amount), currency: row.currency, status: row.status, occurredAt: row.occurred_at.toISOString() }));
 }

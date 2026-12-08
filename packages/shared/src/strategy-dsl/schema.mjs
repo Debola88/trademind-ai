@@ -19,7 +19,7 @@
 //       (level: longSeries / shortSeries = the price level to aim for)
 //     exits?: { long?: [<condition>], short?: [<condition>] },
 //     timeStopCandles?: number,
-//     filters?: { sessions?, days?, minRewardRisk?, avoidWeekendHold?, avoidOpenGapMinutes? },
+//     filters?: { sessions?, days?, minRewardRisk?, avoidWeekendHold?, avoidOpenGapMinutes?, confirmCandles? },
 //     risk?: { riskPercent?, maxDailyLosses? }
 //   }
 //
@@ -364,7 +364,10 @@ function validateFilters(filters, errors) {
     errors.push({ path: "filters", message: "filters must be an object." });
     return;
   }
-  unknownKeys(filters, ["sessions", "days", "minRewardRisk", "avoidWeekendHold", "avoidOpenGapMinutes"], "filters", errors);
+  unknownKeys(filters, ["sessions", "days", "minRewardRisk", "avoidWeekendHold", "avoidOpenGapMinutes", "confirmCandles"], "filters", errors);
+  if (filters.confirmCandles !== undefined) {
+    checkNumber(filters.confirmCandles, [1, 10], "filters.confirmCandles", errors, { integer: true });
+  }
   if (filters.avoidWeekendHold !== undefined && typeof filters.avoidWeekendHold !== "boolean") {
     errors.push({ path: "filters.avoidWeekendHold", message: "avoidWeekendHold must be true or false." });
   }

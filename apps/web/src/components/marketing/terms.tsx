@@ -77,6 +77,10 @@ export function Terms() {
           ask for, so that the service can work. Reports are produced from your strategy and our data; you may use your
           own reports for your own purposes.
         </p>
+        <p>
+          CorraTrade staff may view your strategies, including their rules, and your test results for support, safety
+          and moderation. Every such view is recorded (see the Privacy Policy).
+        </p>
       </Section>
 
       <Section title="8. Availability and changes">

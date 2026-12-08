@@ -10,7 +10,7 @@ export function GET(request: NextRequest) {
   return userRoute(request, (user) => meFlow(user), { unavailable: "The community is temporarily unavailable." });
 }
 
-/** { username?, displayName?, bio? } — a username is chosen once. */
+/** { username?, displayName?, bio? }. Usernames can be changed; see checkUsername. */
 export function POST(request: NextRequest) {
   return userRoute(request, (user, body) => updateMeFlow(user, body), { unavailable: "Your profile could not be saved.", readBody: true });
 }

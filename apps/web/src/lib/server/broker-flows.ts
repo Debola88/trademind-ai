@@ -5,6 +5,7 @@ import { BrokerError, type BrokerAdapter, type Connection, type Environment } fr
 import { decideIntent, closeIntent, haltTrading, resumeTrading, tradingHalted } from "@trademind/api/lib/execution/service";
 import { getPool } from "@trademind/api/lib/market-data-store";
 import { isEnabled } from "@trademind/shared/flags";
+import { isStaff } from "@trademind/shared/permissions";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
 import { resolveSymbolMap } from "@trademind/api/lib/brokers/resolve";
 import type { FlowResult } from "./account-flows";
@@ -46,7 +47,7 @@ export async function brokersOverviewFlow(user: AuthUser): Promise<FlowResult> {
   const [connections, halted] = await Promise.all([listConnections(user.id), tradingHalted(user.id)]);
   return {
     status: 200,
-    body: { brokers: brokerCatalog(), connections, liveEnabled: isEnabled("liveExecution"), halted, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null, admin: user.role === "admin" },
+    body: { brokers: brokerCatalog(), connections, liveEnabled: isEnabled("liveExecution"), halted, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null, admin: isStaff(user) },
   };
 }
 

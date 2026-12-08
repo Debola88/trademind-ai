@@ -12,6 +12,7 @@
 // Three failed submissions in a row pause every strategy on that connection.
 
 import type { PoolClient } from "pg";
+import { brokerTradingPause } from "../admin/platform";
 import { isEnabled } from "@trademind/shared/flags";
 import { planBrokerOrder } from "@trademind/shared/execution/plan";
 import { getInstrument, type Instrument } from "@trademind/shared/instruments/registry";
@@ -90,6 +91,29 @@ async function exposure(db: Db, deploymentId: string, now: Date) {
   return { open: Number(result.rows[0]?.open ?? 0), lossToday: Number(result.rows[0]?.loss ?? 0) };
 }
 
+/** What a strategy is told when it already has a trade on a market. */
+export const ONE_AT_A_TIME_REASON = "A trade on this market is already open or waiting for approval (one at a time, as in the backtest).";
+
+/**
+ * Whether the strategy already has an order on this market that is waiting
+ * for approval, approved, being placed or open (other than `exceptId`). A
+ * strategy holds one trade per market at a time, exactly as it was tested:
+ * entering again while the rules stay true would stack the same bet, which
+ * the test never measured.
+ */
+async function busyOnMarket(db: Db, deploymentId: string, symbol: string, exceptId: string | null = null) {
+  const result = await db.query(
+    `SELECT 1 FROM order_intents
+      WHERE deployment_id = $1 AND symbol = $2 AND state IN ('pending_approval', 'approved', 'submitted', 'open')
+        -- An approval that has run out no longer holds the market, even before the expire job marks it.
+        AND (state <> 'pending_approval' OR expires_at IS NULL OR expires_at >= now())
+        AND ($3::uuid IS NULL OR id <> $3::uuid)
+      LIMIT 1`,
+    [deploymentId, symbol, exceptId],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 async function isHalted(db: Db, userId: string) {
   const result = await db.query<{ halted: boolean }>("SELECT trading_halted_at IS NOT NULL AS halted FROM auth_users WHERE id = $1", [userId]);
   return Boolean(result.rows[0]?.halted);
@@ -117,6 +141,9 @@ export type SignalOutcome = { status: "NEW" | "FILLED" | "SKIPPED"; reason: stri
 /** Called by the strategy runner for each fresh signal of a broker-mode deployment. */
 export async function handleBrokerSignal(db: Db, signal: SignalForExecution, deps: ExecutionDeps = realExecutionDeps): Promise<SignalOutcome> {
   if (await isHalted(db, signal.userId)) return { status: "SKIPPED", reason: "Trading is stopped by your kill switch." };
+  const platform = await brokerTradingPause(db);
+  if (platform.paused) return { status: "SKIPPED", reason: `CorraTrade has paused all broker trading${platform.reason ? `: ${platform.reason}` : "."}` };
+  if (await busyOnMarket(db, signal.deploymentId, signal.instrument.symbol)) return { status: "SKIPPED", reason: ONE_AT_A_TIME_REASON };
   const live = await deps.open(signal.connectionId, db);
   if (!live || live.view.status !== "active") return { status: "SKIPPED", reason: "The broker connection is not working. Reconnect it in Settings." };
   const blocked = await liveTradingBlock(db, signal.userId, live.view.environment);
@@ -264,6 +291,10 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
   if (!instrument || !intent.connection_id || !intent.deployment_id) return refuse("The order is missing its market or connection.");
   if (intent.expires_at && intent.expires_at.getTime() < now.getTime()) return refuse("The entry window had passed.", "expired");
   if (await isHalted(db, intent.user_id)) return refuse("Trading is stopped by your kill switch.");
+  if ((await brokerTradingPause(db)).paused) return refuse("CorraTrade has paused all broker trading.");
+  // Checked again here: another order on this market may have been placed
+  // while this one waited for approval.
+  if (await busyOnMarket(db, intent.deployment_id, intent.symbol, intent.id)) return refuse(ONE_AT_A_TIME_REASON);
   const live = await deps.open(intent.connection_id, db);
   if (!live || live.view.status !== "active") return refuse("The broker connection is not working.");
   const blocked = await liveTradingBlock(db, intent.user_id, live.view.environment);

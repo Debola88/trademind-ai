@@ -6,7 +6,7 @@ import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { billingApi } from "@/lib/billing/api";
 import { useFeatures } from "@/lib/client/use-features";
-import { comparisonRows, describePlan, type BillingView } from "@/lib/billing/format";
+import { comparisonRows, describePlan, formatDate, formatMoney, type BillingView } from "@/lib/billing/format";
 import { PanelTitle } from "./shared";
 import { StackTable } from "../ui/stack-table";
 
@@ -189,6 +189,22 @@ export function BillingPage() {
         </section>
       )}
 
+      {view?.payments && view.payments.length > 0 && (
+        <section className="panel">
+          <PanelTitle title="Payments" subtitle="Your receipts. Your payment provider also emails one for each payment." />
+          <ul className="divide-y divide-zinc-800 text-[13px]">
+            {view.payments.map((payment) => (
+              <li key={payment.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="text-zinc-300">{formatDate(payment.occurredAt)} · {payment.provider === "paystack" ? "Paystack" : "Card"}</span>
+                <span className={payment.status === "paid" ? "font-mono text-zinc-100" : "font-mono text-zinc-500"}>
+                  {payment.status === "refunded" ? "−" : ""}{formatMoney(payment.amount, payment.currency)}{payment.status !== "paid" && ` (${payment.status})`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="panel">
         <PanelTitle title="What each plan includes" />
         <div className="overflow-x-auto">
@@ -201,7 +217,7 @@ export function BillingPage() {
               </tr>
             </thead>
             <tbody>
-              {comparisonRows(undefined, { cfdEnabled: features?.cfd, nlStrategyEnabled: features?.nlStrategy }).map((row) => (
+              {comparisonRows(view?.plans, { cfdEnabled: features?.cfd, nlStrategyEnabled: features?.nlStrategy }).map((row) => (
                 <tr key={row.label} className="border-t border-zinc-800">
                   <td className="py-2 pr-3 text-zinc-100">{row.label}</td>
                   <td className="py-2 pr-3">{row.free}</td>

@@ -342,8 +342,9 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 export function describeStrategy(definition: StrategyDefinition): string[] {
   const lines: string[] = [];
   lines.push(`Looks for entries on the ${TIMEFRAME_LABELS[definition.entryTimeframe]} chart.`);
-  if (definition.entry.long) lines.push(`Buy when ${describeCondition(definition.entry.long)}.`);
-  if (definition.entry.short) lines.push(`Sell when ${describeCondition(definition.entry.short)}.`);
+  // Every rule is checked together at the close of each candle; nothing carries over.
+  if (definition.entry.long) lines.push(`Buy at the close of a candle where ${describeCondition(definition.entry.long)}.`);
+  if (definition.entry.short) lines.push(`Sell at the close of a candle where ${describeCondition(definition.entry.short)}.`);
 
   const stop = definition.stop as Record<string, number | string | undefined>;
   const cap = stop.maxStopAtr !== undefined ? ` Skip the trade if the stop would be wider than ${stop.maxStopAtr} ATR.` : "";
@@ -375,6 +376,9 @@ export function describeStrategy(definition: StrategyDefinition): string[] {
   if (filters.days?.length) lines.push(`Only trade on ${filters.days.map((day) => DAY_NAMES[day]).join(", ")}.`);
   if (filters.minRewardRisk) lines.push(`Skip trades that offer less than ${filters.minRewardRisk}R at the real entry price.`);
   if (filters.avoidWeekendHold) lines.push("Close every trade before the market's weekend close and open none into it.");
+  if (filters.confirmCandles) {
+    lines.push(`Wait for confirmation: enter only if the entry rules still hold ${filters.confirmCandles} candle${filters.confirmCandles === 1 ? "" : "s"} after the setup appears.`);
+  }
   if (filters.avoidOpenGapMinutes) lines.push(`Do not enter in the first ${filters.avoidOpenGapMinutes} minutes after the market opens.`);
 
   const risk = definition.risk ?? {};

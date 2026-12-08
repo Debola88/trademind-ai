@@ -5,6 +5,7 @@ import {
   consumeToken,
   createAccount,
   deleteAccount,
+  LastOwnerError,
   findAccountByEmail,
   hashToken,
   issueToken,
@@ -160,7 +161,10 @@ test("verifying an email marks the account, and starts the trial, only when the 
 test("resetting a password changes it, verifies the email and signs the user out everywhere", async () => {
   const db = fakeDb([[/UPDATE auth_email_tokens/, { rows: [{ user_id: "u1" }] }]]);
   assert.equal(await resetPassword(VALID_TOKEN, "new-hash", db), true);
-  assert.deepEqual(verbs(db), ["BEGIN", "UPDATE auth_email_tokens", "UPDATE auth_users", "DELETE FROM", "COMMIT"]);
+  assert.deepEqual(verbs(db), ["BEGIN", "UPDATE auth_email_tokens", "UPDATE auth_users", "DELETE FROM", "UPDATE auth_email_tokens", "COMMIT"]);
+  // Every other reset or invitation link for this account is used up too.
+  const expire = db.calls.filter((call) => /UPDATE auth_email_tokens/.test(call.sql)).at(-1);
+  assert.ok(expire.sql.includes("purpose IN ('reset_password', 'set_password')"), expire.sql);
   assert.deepEqual(db.calls[2].params, ["u1", "new-hash"]);
   assert.match(db.calls[2].sql, /is_active = true/);
   assert.match(db.calls[3].sql, /DELETE FROM auth_sessions WHERE user_id = \$1/);
@@ -169,7 +173,9 @@ test("resetting a password changes it, verifies the email and signs the user out
 test("a bad reset token changes nothing, and a database error rolls back", async () => {
   const bad = fakeDb();
   assert.equal(await resetPassword(VALID_TOKEN, "new-hash", bad), false);
-  assert.deepEqual(verbs(bad), ["BEGIN", "UPDATE auth_email_tokens", "ROLLBACK"]);
+  // A reset link is tried first, then an invitation link (accounts the team opened).
+  assert.deepEqual(verbs(bad), ["BEGIN", "UPDATE auth_email_tokens", "UPDATE auth_email_tokens", "ROLLBACK"]);
+  assert.deepEqual(bad.calls.filter((call) => /auth_email_tokens/.test(call.sql)).map((call) => call.params[1]), ["reset_password", "set_password"]);
   assert.equal(bad.calls.some((call) => /UPDATE auth_users|DELETE FROM/.test(call.sql)), false);
 
   const broken = fakeDb([
@@ -181,14 +187,35 @@ test("a bad reset token changes nothing, and a database error rolls back", async
   assert.equal(verbs(broken).includes("COMMIT"), false);
 });
 
+test("an invitation link sets the first password, once", async () => {
+  // The reset-link lookup finds nothing; the invitation lookup finds the user.
+  let tokenCalls = 0;
+  const db = fakeDb([
+    [/UPDATE auth_email_tokens/, () => (++tokenCalls === 2 ? { rows: [{ user_id: "u1" }] } : { rows: [] })],
+    [/UPDATE auth_users/, { rows: [], rowCount: 1 }],
+  ]);
+  assert.equal(await resetPassword(VALID_TOKEN, "new-hash", db), true);
+  assert.ok(verbs(db).includes("COMMIT"));
+  assert.ok(db.calls.some((call) => /UPDATE auth_users/.test(call.sql) && call.params.includes("new-hash")));
+});
+
 test("account deletion removes paper trades and the account transactionally", async () => {
   const userId = "11111111-1111-4111-8111-111111111111";
   const db = fakeDb([[/DELETE FROM auth_users/, { rows: [{ id: "u1" }] }]]);
   assert.equal(await deleteAccount(userId, db), true);
-  assert.deepEqual(verbs(db), ["BEGIN", "DELETE FROM", "DELETE FROM", "COMMIT"]);
-  assert.match(db.calls[1].sql, /DELETE FROM paper_trades WHERE session_id = \$1/);
-  assert.deepEqual(db.calls[1].params, [userId]);
+  assert.deepEqual(verbs(db), ["BEGIN", "SELECT id", "DELETE FROM", "DELETE FROM", "COMMIT"]);
+  assert.match(db.calls[2].sql, /DELETE FROM paper_trades WHERE session_id = \$1/);
+  assert.deepEqual(db.calls[2].params, [userId]);
   assert.equal(await deleteAccount("not-a-uuid", fakeDb()), false);
+});
+
+test("the only owner account cannot be deleted; one of two owners can", async () => {
+  const userId = "11111111-1111-4111-8111-111111111111";
+  const alone = fakeDb([[/role = 'superadmin'/, { rows: [{ id: userId }] }]]);
+  await assert.rejects(deleteAccount(userId, alone), LastOwnerError);
+  assert.deepEqual(verbs(alone), ["BEGIN", "SELECT id", "ROLLBACK"]);
+  const two = fakeDb([[/role = 'superadmin'/, { rows: [{ id: userId }, { id: "other" }] }], [/DELETE FROM auth_users/, { rows: [{ id: userId }] }]]);
+  assert.equal(await deleteAccount(userId, two), true);
 });
 
 test("the site address must be valid, and https and public in production", () => {

@@ -1,0 +1,9 @@
+Your account is ready
+
+The {{brandName}} team opened an account for you. Your username is @{{username}}.
+{{planLine}}
+
+Choose a password to sign in: {{setPasswordUrl}}
+This link works once and expires in {{expiresIn}}. When you first sign in, you will be asked to accept the Terms and Privacy Policy.
+
+If you did not expect this, ignore this email and nothing will happen.

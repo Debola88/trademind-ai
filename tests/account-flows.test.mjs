@@ -118,8 +118,8 @@ test("a successful signup creates an unverified account and emails a confirmatio
   assert.equal(result.body.success, true);
   assert.equal(state.accounts.get("ada@example.com").hash, `hash:${GOOD_PASSWORD}`);
   assert.equal(state.accounts.get("ada@example.com").emailVerifiedAt, null);
-  assert.equal(state.consents.get("ada@example.com").termsVersion, "3 November 2026");
-  assert.equal(state.consents.get("ada@example.com").privacyVersion, "3 November 2026");
+  assert.equal(state.consents.get("ada@example.com").termsVersion, "7 December 2026");
+  assert.equal(state.consents.get("ada@example.com").privacyVersion, "7 December 2026");
   assert.equal(state.sent.length, 1);
   assert.equal(state.sent[0].to, "ada@example.com");
   assert.ok(state.sent[0].text.includes("https://site.test/verify-email?token=verify_email-u1-0"));

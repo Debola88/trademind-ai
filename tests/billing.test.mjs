@@ -135,6 +135,7 @@ test("Stripe subscription events become the common shape", () => {
     currentPeriodEnd: new Date(1_802_000_000_000),
     cancelAtPeriodEnd: true,
     providerData: {},
+    price: null,
   });
 });
 
@@ -253,6 +254,7 @@ test("Paystack subscription events become the common shape", () => {
     currentPeriodEnd: new Date("2026-12-03T12:00:00.000Z"),
     cancelAtPeriodEnd: false,
     providerData: { emailToken: "tok_1" },
+    price: null,
   });
 
   const notRenewing = parsePaystackEvent(paystackBody("subscription.not_renew", subscriptionData({ status: "non-renewing" })), PLAN);
@@ -614,4 +616,107 @@ test("the Stripe portal needs a Stripe customer; cancelling needs a cancellable 
   assert.equal((await cancelFlow(free, flowDeps({ config: () => ({ stripe: null, paystack: null }) }).deps)).status, 503);
   const broken = flowDeps({ disablePaystackSubscription: async () => { throw new Error("boom"); } });
   assert.equal((await cancelFlow(free, broken.deps)).status, 502);
+});
+
+// ---------------------------------------------------------------- prices and payments
+
+test("subscription prices are captured in the smallest unit with their period", () => {
+  const stripe = parseStripeEvent(stripeEvent("customer.subscription.updated", {
+    items: { data: [{ quantity: 1, price: { unit_amount: 1500, currency: "usd", recurring: { interval: "month", interval_count: 1 } } }] },
+  }));
+  assert.deepEqual(stripe.subscription.price, { amount: 1500, currency: "USD", interval: "month" });
+  const quarterly = parseStripeEvent(stripeEvent("customer.subscription.updated", {
+    items: { data: [{ price: { unit_amount: 4000, currency: "usd", recurring: { interval: "month", interval_count: 3 } } }] },
+  }));
+  assert.equal(quarterly.subscription.price.interval, "quarter");
+
+  const paystack = parsePaystackEvent(paystackBody("subscription.create", subscriptionData({ plan: { plan_code: PLAN, amount: 1_500_000, interval: "monthly", currency: "NGN" } })), PLAN);
+  assert.deepEqual(paystack.subscription.price, { amount: 1_500_000, currency: "NGN", interval: "month" });
+});
+
+test("Stripe paid and failed invoices and refunds become ledger entries", () => {
+  const paid = parseStripeEvent(stripeEvent("invoice.paid", {
+    id: "in_1", object: "invoice", amount_paid: 1500, currency: "usd", customer: "cus_1", customer_email: "Ada@Example.com",
+    parent: { subscription_details: { subscription: "sub_1", metadata: { user_id: USER } } },
+    status_transitions: { paid_at: 1_800_000_100 },
+  }));
+  assert.equal(paid.subscription, null);
+  assert.deepEqual(paid.payment, {
+    paymentId: "in_1", subscriptionId: "sub_1", customerId: "cus_1", userId: USER, email: "ada@example.com",
+    amount: 1500, currency: "USD", status: "paid", occurredAt: new Date(1_800_000_100_000),
+  });
+  const failed = parseStripeEvent(stripeEvent("invoice.payment_failed", { id: "in_2", amount_due: 1500, currency: "usd", subscription: "sub_1" }));
+  assert.equal(failed.payment.status, "failed");
+  assert.equal(failed.payment.amount, 1500);
+  assert.equal(failed.payment.subscriptionId, "sub_1");
+  // A refund is keyed by the refund itself and points at the invoice the paid row is kept under.
+  const refund = parseStripeEvent(stripeEvent("charge.refunded", { id: "ch_1", invoice: "in_1", amount_refunded: 1000, currency: "usd", customer: "cus_1",
+    refunds: { data: [{ id: "re_2", amount: 500 }, { id: "re_1", amount: 500 }] } }));
+  assert.deepEqual([refund.payment.status, refund.payment.amount, refund.payment.paymentId, refund.payment.refundOf, refund.payment.cumulative], ["refunded", 500, "re_2", "in_1", false]);
+  // Without the refund list (newer API versions), the running total is kept and marked as such.
+  const bare = parseStripeEvent(stripeEvent("charge.refunded", { id: "ch_1", invoice: "in_1", amount_refunded: 1000, currency: "usd" }));
+  assert.deepEqual([bare.payment.amount, bare.payment.paymentId, bare.payment.cumulative], [1000, "ch_1:refunded:1000", true]);
+});
+
+test("Paystack charges for our plan, failed invoices and refunds become ledger entries", () => {
+  const charge = parsePaystackEvent(paystackBody("charge.success", {
+    reference: "ref_1", amount: 1_500_000, currency: "NGN", paid_at: "2026-12-07T10:00:00.000Z",
+    customer: { customer_code: "CUS_1", email: "Ada@Example.com" }, plan: { plan_code: PLAN },
+  }), PLAN);
+  assert.deepEqual(charge.payment, {
+    paymentId: "ref_1", subscriptionId: null, customerId: "CUS_1", userId: null, email: "ada@example.com",
+    amount: 1_500_000, currency: "NGN", status: "paid", occurredAt: new Date("2026-12-07T10:00:00.000Z"),
+  });
+  // A charge for something else (no plan, or another plan) is not ours.
+  assert.equal(parsePaystackEvent(paystackBody("charge.success", { reference: "ref_2", amount: 100, customer: {} }), PLAN).payment, null);
+  assert.equal(parsePaystackEvent(paystackBody("charge.success", { reference: "ref_3", amount: 100, plan: { plan_code: "PLN_other" } }), PLAN).payment, null);
+  const failed = parsePaystackEvent(paystackBody("invoice.payment_failed", {
+    invoice_code: "INV_1", amount: 1_500_000, created_at: "2026-12-07T10:00:00.000Z", subscription: subscriptionData(),
+  }), PLAN);
+  assert.equal(failed.payment.status, "failed");
+  assert.equal(failed.payment.subscriptionId, "SUB_1");
+  assert.equal(failed.subscription.status, "past_due", "the subscription is still updated too");
+  const refund = parsePaystackEvent(paystackBody("refund.processed", { id: 77, transaction_reference: "ref_1", amount: 500_000, currency: "NGN" }), PLAN);
+  assert.deepEqual([refund.payment.status, refund.payment.amount, refund.payment.paymentId, refund.payment.refundOf], ["refunded", 500_000, "refund:77", "ref_1"]);
+});
+
+test("a payment is kept once, with its user found from the subscription, and a refund inherits the charge", async () => {
+  const calls = [];
+  const db = {
+    async query(sql, params = []) {
+      const text = sql.replace(/\s+/g, " ").trim();
+      calls.push({ text, params });
+      if (text.startsWith("INSERT INTO billing_events")) return { rows: [{ event_id: params[1] }], rowCount: 1 };
+      if (text.startsWith("SELECT user_id FROM billing_subscriptions")) return { rows: [{ user_id: USER }] };
+      if (text.startsWith("SELECT user_id, provider_subscription_id, currency FROM billing_payments")) return params[1] === "in_1" ? { rows: [{ user_id: USER, provider_subscription_id: "sub_1", currency: "USD" }] } : { rows: [] };
+      if (text.startsWith("SELECT COALESCE(SUM(amount)")) return { rows: [{ total: "500" }] };
+      if (text.startsWith("INSERT INTO billing_payments")) return { rows: [], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const paid = { eventId: "evt_p", type: "invoice.paid", occurredAt: new Date(), subscription: null,
+    payment: { paymentId: "in_1", subscriptionId: "sub_1", customerId: "cus_1", userId: null, email: null, amount: 1500, currency: "USD", status: "paid", occurredAt: new Date() } };
+  assert.equal(await applyBillingEvent("stripe", paid, db), "applied");
+  const insert = calls.find((call) => call.text.startsWith("INSERT INTO billing_payments"));
+  assert.deepEqual(insert.params.slice(0, 7), ["stripe", "in_1", USER, "sub_1", 1500, "USD", "paid"]);
+
+  calls.length = 0;
+  const refund = { eventId: "evt_r", type: "charge.refunded", occurredAt: new Date(), subscription: null,
+    payment: { paymentId: "re_1", refundOf: "in_1", subscriptionId: null, customerId: null, userId: null, email: null, amount: 500, currency: "USD", status: "refunded", occurredAt: new Date() } };
+  assert.equal(await applyBillingEvent("stripe", refund, db), "applied");
+  const refundInsert = calls.find((call) => call.text.startsWith("INSERT INTO billing_payments"));
+  assert.deepEqual(refundInsert.params.slice(0, 6), ["stripe", "re_1", USER, "sub_1", 500, "USD"]);
+  assert.equal(refundInsert.params.at(-1), "in_1");
+
+  // A running total keeps only the new part: 1000 refunded so far, 500 already recorded.
+  calls.length = 0;
+  const second = { ...refund, eventId: "evt_r2", payment: { ...refund.payment, paymentId: "ch_1:refunded:1000", amount: 1000, cumulative: true } };
+  assert.equal(await applyBillingEvent("stripe", second, db), "applied");
+  assert.equal(calls.find((call) => call.text.startsWith("INSERT INTO billing_payments")).params[4], 500);
+
+  // A refund of a charge that is not in the ledger (not a Pro payment) is ignored.
+  calls.length = 0;
+  const stranger = { ...refund, eventId: "evt_r3", payment: { ...refund.payment, paymentId: "re_9", refundOf: "in_other" } };
+  assert.equal(await applyBillingEvent("stripe", stranger, db), "ignored");
+  assert.equal(calls.some((call) => call.text.startsWith("INSERT INTO billing_payments")), false);
 });

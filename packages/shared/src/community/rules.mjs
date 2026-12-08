@@ -6,6 +6,19 @@ export const MAX_MESSAGE_LENGTH = 4_000;
 export const POSTS_PER_MINUTE = 8;
 /** New accounts cannot post links for this long (a common spam pattern). */
 export const NEW_ACCOUNT_LINK_HOURS = 24;
+/** A username someone gave up is held for them this long before others can take it. */
+export const USERNAME_HOLD_DAYS = 30;
+/** How often an open app reports that its user is active. */
+export const PRESENCE_HEARTBEAT_MS = 60_000;
+/** Someone seen within this window counts as online (two missed heartbeats). */
+export const ONLINE_WINDOW_MS = 2 * 60_000;
+
+/** True when a last-seen time is recent enough to show the person as online. */
+export function isOnline(lastSeenAt, nowMs = Date.now()) {
+  if (!lastSeenAt) return false;
+  const seenMs = Date.parse(lastSeenAt);
+  return Number.isFinite(seenMs) && nowMs - seenMs <= ONLINE_WINDOW_MS;
+}
 
 // Names that would impersonate staff or the product, or confuse mentions.
 const RESERVED = new Set([

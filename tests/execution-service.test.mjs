@@ -15,6 +15,12 @@ function fakeDb({ approval = "approve_each", halted = false } = {}) {
     async query(sql, params = []) {
       const text = sql.replace(/\s+/g, " ").trim();
       if (text.startsWith("SELECT trading_halted_at IS NOT NULL")) return { rows: [{ halted: state.halted }] };
+      if (text.startsWith("SELECT 1 FROM order_intents WHERE deployment_id = $1 AND symbol = $2")) {
+        const busy = state.intents.some((i) =>
+          i.deployment_id === params[0] && i.symbol === params[1] && i.id !== params[2] &&
+          ["pending_approval", "approved", "submitted", "open"].includes(i.state));
+        return { rows: busy ? [{}] : [], rowCount: busy ? 1 : 0 };
+      }
       if (text.startsWith("UPDATE auth_users SET trading_halted_at = COALESCE")) { state.halted = true; return { rows: [] }; }
       if (text.startsWith("SELECT approval")) {
         return { rows: [{ approval, max_risk_percent: "1", max_daily_loss_percent: "3", max_open_positions: 2, max_leverage: "30" }] };
@@ -135,6 +141,47 @@ test("automatic mode places the order straight away, once per signal", async () 
   assert.equal(again.status, "SKIPPED");
   assert.equal(broker.calls.length, 1);
   assert.ok(broker.calls[0].units > 0 && broker.calls[0].units <= 100_000);
+});
+
+test("one trade per market at a time: the rules still being true an hour later does not open a second trade", async () => {
+  const db = fakeDb({ approval: "auto" });
+  const broker = fakeBroker();
+  assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-1" }), deps(broker))).status, "FILLED");
+  // The next hourly candle: same setup, new signal.
+  const second = await handleBrokerSignal(db, signal({ signalId: "sig-2" }), deps(broker));
+  assert.equal(second.status, "SKIPPED");
+  assert.match(second.reason, /already open or waiting/);
+  assert.equal(broker.calls.length, 1, "only one order reached the broker");
+  assert.equal(db.state.intents.length, 1);
+
+  // Once the first trade has closed, the next setup trades normally.
+  db.state.intents[0].state = "closed";
+  assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-3" }), deps(broker))).status, "FILLED");
+  assert.equal(broker.calls.length, 2);
+
+  // Another strategy on the same market is not blocked by this one.
+  assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-4", deploymentId: "dep-2" }), deps(broker))).status, "FILLED");
+});
+
+test("an order waiting for approval also blocks a second one", async () => {
+  const db = fakeDb();
+  const broker = fakeBroker();
+  assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-1" }), deps(broker))).status, "NEW");
+  const second = await handleBrokerSignal(db, signal({ signalId: "sig-2" }), deps(broker));
+  assert.equal(second.status, "SKIPPED");
+  assert.match(second.reason, /waiting for approval/);
+});
+
+test("approving an older order is refused if another trade on that market opened meanwhile", async () => {
+  const db = fakeDb();
+  const broker = fakeBroker();
+  const first = await handleBrokerSignal(db, signal({ signalId: "sig-1" }), deps(broker));
+  // An order left over from before this rule, already open on the same market.
+  db.state.intents.push({ ...db.state.intents[0], id: "intent-old", signal_id: "sig-0", state: "open" });
+  const approved = await decideIntent(db, USER, first.intentId, "approve", deps(broker));
+  assert.equal(approved.ok, false);
+  assert.match(approved.reason, /already open or waiting/);
+  assert.equal(broker.calls.length, 0);
 });
 
 test("the kill switch blocks new orders", async () => {

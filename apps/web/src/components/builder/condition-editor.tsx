@@ -191,6 +191,11 @@ function GroupEditor({
           className="w-56"
         />
         <SmallButton onClick={() => onChange(make([...children, defaultLeaf("compare", seriesNames)]))}>Add rule</SmallButton>
+        {mode === "all" && depth === 0 && (
+          <span className="basis-full text-[10px] leading-4 text-zinc-500">
+            Checked together at the close of each candle. A trade enters only when every rule is true on that same candle; a cross counts only on the candle it happens.
+          </span>
+        )}
         <SmallButton disabled={depth >= MAX_GROUP_DEPTH} onClick={() => onChange(make([...children, { any: [defaultLeaf("compare", seriesNames)] }]))}>
           Add group
         </SmallButton>

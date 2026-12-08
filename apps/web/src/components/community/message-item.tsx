@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, CornerUpLeft, Flag, Pencil, Trash2 } from "lucide-react";
+import { Copy, CornerUpLeft, Flag, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { messageParts } from "@trademind/shared/community/rules";
 import type { MessageView, StrategyAttachment, TradeAttachment } from "@/lib/client/community-api";
 import { getInstrument } from "@trademind/shared/instruments/registry";
@@ -76,19 +76,21 @@ type Props = {
   onCopy: () => Promise<void>;
   onOpenProfile: (username: string) => void;
   canModerate: boolean;
+  /** Moderators in public channels: pin or unpin. Absent where pinning is not possible. */
+  onTogglePin?: () => void;
+  pinned?: boolean;
 };
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** One message: author line (unless grouped with the previous), body with mentions, attachment and actions. */
-export function MessageItem({ message, grouped, replyPreview, onReply, onEdit, onDelete, onReport, onCopy, onOpenProfile, canModerate }: Props) {
+export function MessageItem({ message, grouped, replyPreview, onReply, onEdit, onDelete, onReport, onCopy, onOpenProfile, canModerate, onTogglePin, pinned = false }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.body);
   const [copying, setCopying] = useState(false);
 
-  if (message.deleted) {
-    return <p className={cn("px-4 text-[11px] italic text-zinc-600", grouped ? "py-0.5" : "pt-2 pb-0.5")}>Message deleted</p>;
-  }
+  // Deleted messages are not sent to the page; this only guards against an old cached one.
+  if (message.deleted) return null;
 
   const attachment = message.attachment as StrategyAttachment | TradeAttachment | null;
 
@@ -96,7 +98,7 @@ export function MessageItem({ message, grouped, replyPreview, onReply, onEdit, o
     <article className={cn("group relative px-4 hover:bg-zinc-900/40", grouped ? "py-0.5" : "pt-2.5 pb-0.5")} aria-label={`Message from ${message.author.username}`}>
       {replyPreview && (
         <p className="mb-0.5 flex items-center gap-1 truncate text-[10px] text-zinc-500">
-          <CornerUpLeft size={10} aria-hidden="true" />@{replyPreview.author.username}: {replyPreview.deleted ? "deleted message" : replyPreview.body.slice(0, 80)}
+          <CornerUpLeft size={10} aria-hidden="true" />@{replyPreview.author.username}: {replyPreview.body.slice(0, 80)}
         </p>
       )}
       {!grouped && (
@@ -151,6 +153,7 @@ export function MessageItem({ message, grouped, replyPreview, onReply, onEdit, o
             [
               ...(message.mine && !attachment ? [{ label: "Edit", icon: Pencil, onSelect: () => { setDraft(message.body); setEditing(true); } }] : []),
               ...(!message.mine ? [{ label: "Report", description: "Send it to the moderators", icon: Flag, onSelect: onReport }] : []),
+              ...(onTogglePin ? [{ label: pinned ? "Unpin" : "Pin to the channel", description: pinned ? undefined : "Shown above the messages for everyone", icon: pinned ? PinOff : Pin, onSelect: onTogglePin }] : []),
             ],
             message.mine || canModerate ? [{ label: "Delete", icon: Trash2, tone: "danger" as const, onSelect: onDelete }] : [],
           ]}

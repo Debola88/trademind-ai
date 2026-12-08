@@ -154,6 +154,10 @@
       "types": "./src/flags.d.mts",
       "import": "./src/flags.mjs"
     },
+    "./permissions": {
+      "types": "./src/permissions.d.mts",
+      "import": "./src/permissions.mjs"
+    },
     "./brand": {
       "types": "./src/brand.d.mts",
       "import": "./src/brand.mjs"

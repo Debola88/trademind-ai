@@ -9,10 +9,17 @@ export { authCookieName };
 export type AuthUser = {
   id: string;
   email: string;
-  role: "user" | "admin";
+  /** "staff" have the permissions listed; "superadmin" has every one. See @trademind/shared/permissions. */
+  role: "user" | "staff" | "superadmin";
+  /** Admin-console permissions granted to a staff member (empty for everyone else). */
+  permissions?: string[];
   plan: "free" | "pro";
   /** When the free Pro trial ends (ISO time), if the account has had one. */
   trialEndsAt?: string | null;
+  /** When free Pro given by the owner or staff ends (ISO time), if it was given. */
+  compProUntil?: string | null;
+  /** When this session last confirmed the authenticator code for a sensitive admin action. */
+  stepUpAt?: string | null;
 };
 
 function tokenHash(token: string) {
@@ -95,15 +102,21 @@ export async function createAuthSession(userId: string, remember: boolean) {
  * are never read.
  */
 export function sessionUserSql(billingOn: boolean) {
-  // A running free trial counts as Pro either way.
+  // A running free trial, or free Pro given until a date, counts as Pro either way.
   const plan = billingOn
-    ? `CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR EXISTS (
+    ? `CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR EXISTS (
               SELECT 1 FROM billing_subscriptions AS s
               WHERE s.user_id = users.id AND ${ENTITLED_SQL}
             ) THEN 'pro' ELSE 'free' END`
-    : "CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() THEN 'pro' ELSE users.plan END";
+    : "CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() THEN 'pro' ELSE users.plan END";
   return `SELECT users.id, users.email, users.role, ${plan} AS plan,
-            to_char(users.trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "trialEndsAt"
+            to_char(users.trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "trialEndsAt",
+            to_char(users.comp_pro_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "compProUntil",
+            to_char(sessions.step_up_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "stepUpAt",
+            -- Read with every request, so a change of access applies at once.
+            CASE WHEN users.role = 'staff'
+                 THEN COALESCE((SELECT array_agg(sp.permission ORDER BY sp.permission) FROM staff_permissions AS sp WHERE sp.user_id = users.id), '{}')
+                 ELSE '{}'::text[] END AS permissions
      FROM auth_sessions AS sessions
      JOIN auth_users AS users ON users.id = sessions.user_id
      WHERE sessions.token_hash = $1
@@ -122,6 +135,12 @@ export async function getAuthenticatedUser(
     [tokenHash(token)],
   );
   return result.rows[0] ?? null;
+}
+
+/** Marks this session as having just confirmed the authenticator code (for sensitive admin actions). */
+export async function stampStepUp(token: string | undefined) {
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return;
+  await getPool().query("UPDATE auth_sessions SET step_up_at = now() WHERE token_hash = $1", [tokenHash(token)]);
 }
 
 export async function revokeAuthSession(token: string | undefined) {

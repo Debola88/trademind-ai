@@ -8,6 +8,8 @@ import { ratio, signedR } from "@/lib/client/format";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { useConfirm } from "../ui/confirm-dialog";
+import { PresenceDot, presenceLabel } from "./presence";
+import { ReportDialog } from "./report-dialog";
 
 const initials = (name: string) => name.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
 const joined = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
@@ -32,6 +34,7 @@ export function ProfileView({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +70,12 @@ export function ProfileView({
   const state = profile?.connection;
   const name = profile?.displayName ?? `@${username}`;
   const subtitle = `@${username}${profile ? ` · joined ${joined(profile.joinedAt)}` : ""}`;
+  // Online status is shown only between connected traders.
+  const status = profile?.presence && state !== "self" ? (
+    <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+      <PresenceDot presence={profile.presence} /> {presenceLabel(profile.presence)}
+    </span>
+  ) : null;
   const avatar = (
     <span className={`grid shrink-0 place-items-center rounded-full bg-zinc-800 font-mono text-zinc-200 ${variant === "page" ? "h-16 w-16 text-[18px]" : "h-11 w-11 text-[13px]"}`} aria-hidden="true">
       {initials(username)}
@@ -83,6 +92,7 @@ export function ProfileView({
             <div className="min-w-0 flex-1">
               <DialogTitle className="text-sm font-semibold">{name}</DialogTitle>
               <DialogDescription className="font-mono text-[11px] text-zinc-500">{subtitle}</DialogDescription>
+              {status}
             </div>
             <Link href={`/u/${encodeURIComponent(username)}`} onClick={onDone} className="inline-flex shrink-0 items-center gap-1 text-[11px] text-brand-300 hover:underline">
               Full profile <ArrowUpRight size={12} />
@@ -95,6 +105,7 @@ export function ProfileView({
           <div className="min-w-0">
             <h2 className="text-[20px] font-semibold tracking-tight text-zinc-50">{name}</h2>
             <p className="font-mono text-[12px] text-zinc-500">{subtitle}</p>
+            {status}
           </div>
         </div>
       )}
@@ -123,8 +134,11 @@ export function ProfileView({
               ) : (
                 <Button size="sm" variant="ghost" className="text-rose-200" disabled={busy} onClick={() => void act("block")}>Block</Button>
               )}
+              <Button size="sm" variant="ghost" className="text-rose-200" disabled={busy} onClick={() => setReporting(true)}>Report</Button>
             </div>
           )}
+          {state === "requested" && <p className="mt-2 text-[11px] text-zinc-500">You can message @{username} once they accept your request.</p>}
+          {reporting && <ReportDialog target={{ kind: "user", username }} onClose={() => setReporting(false)} />}
           <section className="mt-6">
             <h3 className="text-[11px] font-medium text-zinc-400">Shared strategies</h3>
             {profile.sharedStrategies.length === 0 ? (

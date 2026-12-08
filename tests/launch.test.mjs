@@ -117,7 +117,7 @@ test("the terms and privacy pages cover the essentials, and the contact line nee
   });
   for (const html of [render(createElement(Terms)), render(createElement(Privacy))]) {
     assert.doesNotMatch(html, /TradeMind/i);
-    assert.match(html, /Last updated 3 November 2026/);
+    assert.match(html, /Last updated 7 December 2026/);
   }
 });
 
@@ -158,12 +158,12 @@ test("visitors see the landing page and legal pages; signed-in users are sent to
 test("search engines may read only the public pages", () => {
   withEnv({ NEXT_PUBLIC_SITE_URL: "https://corratrade.example/" }, () => {
     const rules = robots();
-    assert.deepEqual(rules.rules[0].allow, ["/", "/terms", "/privacy"]);
+    assert.deepEqual(rules.rules[0].allow, ["/", "/terms", "/privacy", "/status"]);
     assert.deepEqual(rules.rules[0].disallow, ["/api/"]);
     assert.equal(rules.sitemap, "https://corratrade.example/sitemap.xml");
     assert.deepEqual(
       sitemap().map((entry) => entry.url),
-      ["https://corratrade.example/", "https://corratrade.example/terms", "https://corratrade.example/privacy"],
+      ["https://corratrade.example/", "https://corratrade.example/terms", "https://corratrade.example/privacy", "https://corratrade.example/status"],
     );
   });
 });

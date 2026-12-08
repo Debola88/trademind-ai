@@ -22,7 +22,10 @@ For each deployment and market:
    since the last run, using `exitForCandle`: stop, target, rule exit, time stop,
    weekend close, in that order, exactly as the backtest does.
 2. **Then entries.** The newest closed candle is evaluated with the same
-   compiled strategy as the tester. A signal is inserted once (unique on
+   compiled strategy as the tester. Every rule must be true on that candle at
+   once; a cross counts only on the candle it happens (compared with the
+   previous entry candle, even for longer-timeframe series), so nothing that
+   happened earlier can complete a later entry. A signal is inserted once (unique on
    deployment, market and candle), so retries never double up.
 3. In paper mode the trade fills at the live mid price plus quoted spread and
    slippage on both sides (the engine's costs), after re-checking the levels

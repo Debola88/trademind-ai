@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /** The latest actions taken with admin rights, newest first. */
 export async function GET(request: NextRequest) {
-  const auth = await requireAdmin(request);
+  const auth = await requireAdmin(request, "audit.view");
   if (auth.response) return auth.response;
   try {
     return NextResponse.json({ entries: await listAdminActions(200) }, { headers: { "Cache-Control": "private, no-store" } });

@@ -97,7 +97,7 @@ if (password !== confirmation) {
   throw new Error("Passwords do not match.");
 }
 
-// --admin makes the account an admin: unlimited use and the admin tools
+// --admin makes the account an owner (superadmin): unlimited use and every admin tab
 // (which also need two-step sign-in turned on in Settings).
 const admin = process.argv.includes("--admin");
 
@@ -106,15 +106,15 @@ try {
   await client.connect();
   await client.query(
     `INSERT INTO auth_users (email, password_hash, email_verified_at, role)
-     VALUES ($1, $2, now(), CASE WHEN $3::boolean THEN 'admin' ELSE 'user' END)
+     VALUES ($1, $2, now(), CASE WHEN $3::boolean THEN 'superadmin' ELSE 'user' END)
      ON CONFLICT (email) DO UPDATE SET
        password_hash = EXCLUDED.password_hash,
        email_verified_at = COALESCE(auth_users.email_verified_at, now()),
        is_active = true,
-       role = CASE WHEN $3::boolean THEN 'admin' ELSE auth_users.role END`,
+       role = CASE WHEN $3::boolean THEN 'superadmin' ELSE auth_users.role END`,
     [address, await hashPassword(password), admin],
   );
-  console.log(`Created or reset the sign-in account for ${address}${admin ? " as an admin" : ""}.`);
+  console.log(`Created or reset the sign-in account for ${address}${admin ? " as the owner (superadmin)" : ""}.`);
 } catch (error) {
   if (error.code === "23505") {
     throw new Error("An account with that email already exists.");

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { NormalizedSubscription, ParsedBillingEvent, SubscriptionStatus } from "./types";
+import type { BillingInterval, NormalizedPayment, NormalizedSubscription, ParsedBillingEvent, SubscriptionStatus } from "./types";
 
 // Stripe over plain HTTPS: no SDK is needed for what we use (Checkout, the
 // customer portal and webhooks).
@@ -61,6 +61,81 @@ export function normalizeStripeStatus(status: unknown): SubscriptionStatus {
 const secondsToDate = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? new Date(value * 1000) : null;
 
+const INTERVALS: Record<string, BillingInterval> = { week: "week", month: "month", year: "year" };
+
+/** The renewal price of a subscription item: amount in the smallest unit, currency and period. */
+function stripePrice(item: Record<string, unknown> | null): NormalizedSubscription["price"] {
+  const price = item && isObject(item.price) ? item.price : null;
+  const recurring = price && isObject(price.recurring) ? price.recurring : null;
+  if (!price || typeof price.unit_amount !== "number" || typeof price.currency !== "string" || !recurring) return null;
+  const count = typeof recurring.interval_count === "number" ? recurring.interval_count : 1;
+  let interval = INTERVALS[String(recurring.interval)];
+  if (interval === "month" && count === 3) interval = "quarter";
+  else if (interval === "month" && count === 6) interval = "half_year";
+  else if (count !== 1) return null;
+  if (!interval) return null;
+  const quantity = typeof item?.quantity === "number" && item.quantity > 0 ? item.quantity : 1;
+  return { amount: price.unit_amount * quantity, currency: price.currency.toUpperCase(), interval };
+}
+
+/** The subscription an invoice belongs to (its field moved in newer API versions). */
+function invoiceSubscription(invoice: Record<string, unknown>) {
+  if (typeof invoice.subscription === "string") return invoice.subscription;
+  const parent = isObject(invoice.parent) && isObject(invoice.parent.subscription_details) ? invoice.parent.subscription_details : null;
+  return parent && typeof parent.subscription === "string" ? parent.subscription : null;
+}
+
+function invoiceUserId(invoice: Record<string, unknown>) {
+  const details = isObject(invoice.subscription_details)
+    ? invoice.subscription_details
+    : isObject(invoice.parent) && isObject(invoice.parent.subscription_details) ? invoice.parent.subscription_details : null;
+  const metadata = details && isObject(details.metadata) ? details.metadata : isObject(invoice.metadata) ? invoice.metadata : {};
+  return typeof metadata.user_id === "string" && UUID.test(metadata.user_id) ? metadata.user_id : null;
+}
+
+/** A paid or failed invoice, or a refunded charge, as a ledger entry. */
+function stripePayment(type: string, object: Record<string, unknown>, occurredAt: Date | null): NormalizedPayment | null {
+  if (typeof object.id !== "string" || typeof object.currency !== "string") return null;
+  const currency = object.currency.toUpperCase();
+  const customerId = typeof object.customer === "string" ? object.customer : null;
+  if (type === "charge.refunded") {
+    if (typeof object.amount_refunded !== "number") return null;
+    // Paid rows are kept under the invoice id, so the refund points there.
+    const refundOf = typeof object.invoice === "string" ? object.invoice : isObject(object.invoice) && typeof object.invoice.id === "string" ? object.invoice.id : object.id;
+    // Each partial refund sends this event; the newest refund is listed first.
+    const refunds = isObject(object.refunds) && Array.isArray(object.refunds.data) ? object.refunds.data : [];
+    const latest = refunds.find((refund): refund is { id: string; amount: number } => isObject(refund) && typeof refund.id === "string" && typeof refund.amount === "number");
+    return {
+      // Without the refund list, key by the running total so each new partial refund is a new row.
+      paymentId: latest ? latest.id : `${object.id}:refunded:${object.amount_refunded}`,
+      refundOf,
+      cumulative: !latest,
+      subscriptionId: null,
+      customerId,
+      userId: null,
+      email: null,
+      amount: latest ? latest.amount : object.amount_refunded,
+      currency,
+      status: "refunded",
+      occurredAt,
+    };
+  }
+  const amount = type === "invoice.paid" ? object.amount_paid : object.amount_due;
+  if (typeof amount !== "number") return null;
+  const transitions = isObject(object.status_transitions) ? object.status_transitions : {};
+  return {
+    paymentId: object.id,
+    subscriptionId: invoiceSubscription(object),
+    customerId,
+    userId: invoiceUserId(object),
+    email: typeof object.customer_email === "string" ? object.customer_email.toLowerCase() : null,
+    amount,
+    currency,
+    status: type === "invoice.paid" ? "paid" : "failed",
+    occurredAt: (type === "invoice.paid" ? secondsToDate(transitions.paid_at) : null) ?? occurredAt,
+  };
+}
+
 /** Turns a Stripe webhook event into the app's common shape. Unknown events carry no subscription. */
 export function parseStripeEvent(event: unknown): ParsedBillingEvent | null {
   if (!isObject(event) || typeof event.id !== "string" || typeof event.type !== "string") return null;
@@ -70,10 +145,14 @@ export function parseStripeEvent(event: unknown): ParsedBillingEvent | null {
     occurredAt: secondsToDate(event.created),
     subscription: null,
   };
+  const object = isObject(event.data) && isObject(event.data.object) ? event.data.object : null;
+  if (["invoice.paid", "invoice.payment_failed", "charge.refunded"].includes(event.type)) {
+    parsed.payment = object ? stripePayment(event.type, object, parsed.occurredAt) : null;
+    return parsed;
+  }
   if (!["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     return parsed;
   }
-  const object = isObject(event.data) && isObject(event.data.object) ? event.data.object : null;
   if (!object || typeof object.id !== "string") return parsed;
 
   // Newer API versions moved the period end onto the subscription's items.
@@ -95,6 +174,7 @@ export function parseStripeEvent(event: unknown): ParsedBillingEvent | null {
     currentPeriodEnd: periodEnd,
     cancelAtPeriodEnd: object.cancel_at_period_end === true,
     providerData: {},
+    price: stripePrice(firstItem),
   } satisfies NormalizedSubscription;
   return parsed;
 }

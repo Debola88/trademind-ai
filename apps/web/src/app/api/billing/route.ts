@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { billingConfig, billingEnabled } from "@trademind/api/lib/billing/config";
-import { getSubscriptionSummary } from "@trademind/api/lib/billing/store";
-import { PLAN_LIMITS } from "@trademind/shared/tester/entitlements";
+import { getSubscriptionSummary, listMyPayments } from "@trademind/api/lib/billing/store";
+import { currentPlanLimits } from "@trademind/api/lib/plan-settings";
 import { requireUser } from "../../../lib/server/http";
 
 export const runtime = "nodejs";
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   if (auth.response) return auth.response;
   try {
     const config = billingConfig();
-    const subscription = await getSubscriptionSummary(auth.user.id);
+    const [subscription, payments] = await Promise.all([getSubscriptionSummary(auth.user.id), listMyPayments(auth.user.id)]);
     const paid = subscription?.entitled === true;
     return NextResponse.json(
       {
@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
         source: auth.user.plan === "pro" ? (paid ? "subscription" : "granted") : null,
         subscription,
         providers: { stripe: config.stripe !== null, paystack: config.paystack !== null },
-        plans: PLAN_LIMITS,
+        plans: currentPlanLimits(),
+        payments,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

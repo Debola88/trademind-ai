@@ -86,7 +86,7 @@ test("Pro only, two a day, unlimited for admins; the switch and the input length
   assert.equal(d.calls.length, 0);
 
   const admin = deps([envelope(good)], { usedToday: async () => 500 });
-  const result = await translateFlow({ ...user, role: "admin", plan: "free" }, description, admin);
+  const result = await translateFlow({ ...user, role: "superadmin", plan: "free" }, description, admin);
   assert.equal(result.status, 200, "admins are not limited");
   assert.equal(result.body.usage.limit, null);
 });

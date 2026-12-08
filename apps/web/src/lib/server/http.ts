@@ -1,3 +1,4 @@
+import { ensurePlanSettings } from "@trademind/api/lib/plan-settings";
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import {
@@ -7,6 +8,7 @@ import {
   type AuthUser,
 } from "@trademind/api/lib/auth";
 import { isTwoFactorEnabled } from "@trademind/api/lib/two-factor/store";
+import { can, isStaff, tabOf } from "@trademind/shared/permissions";
 
 const maxRequestBodyBytes = 100 * 1024;
 
@@ -15,9 +17,11 @@ export async function requireUser(request: NextRequest): Promise<
   | { user?: never; response: NextResponse }
 > {
   try {
-    const user = await getAuthenticatedUser(
-      request.cookies.get(authCookieName)?.value,
-    );
+    const [user] = await Promise.all([
+      getAuthenticatedUser(request.cookies.get(authCookieName)?.value),
+      // Plan limits the owner edited; cached, refreshed at most once a minute.
+      ensurePlanSettings(),
+    ]);
     return user
       ? { user }
       : { response: unauthorizedResponse() as NextResponse };
@@ -41,24 +45,28 @@ export function clientIp(request: Request) {
   );
 }
 
-/** Like requireUser, but only for accounts with the admin role. */
-export async function requireAdmin(request: NextRequest): Promise<
+/** Like requireUser, but only for staff holding `permission` (and the superadmin). */
+export async function requireAdmin(request: NextRequest, permission: string): Promise<
   | { user: AuthUser; response?: never }
   | { user?: never; response: NextResponse }
 > {
   const auth = await requireUser(request);
   if (auth.response) return auth;
-  const refusal = await adminRefusal(auth.user);
+  const refusal = await adminRefusal(auth.user, permission);
   return refusal ? { response: NextResponse.json(refusal.body, { status: refusal.status }) } : auth;
 }
 
 /**
- * Why a user may not use admin tools, or null if they may: they must be an
- * admin and have two-step sign-in turned on, so a stolen password alone
- * cannot reach them.
+ * Why a user may not use this part of the admin console, or null if they may:
+ * they must be staff (or the superadmin) holding `permission`, and have
+ * two-step sign-in turned on, so a stolen password alone cannot reach it.
  */
-export async function adminRefusal(user: AuthUser): Promise<{ status: number; body: { error: string; code?: string } } | null> {
-  if (user.role !== "admin") return { status: 403, body: { error: "This area is for administrators." } };
+export async function adminRefusal(user: AuthUser, permission: string): Promise<{ status: number; body: { error: string; code?: string } } | null> {
+  if (!isStaff(user)) return { status: 403, body: { error: "This area is for CorraTrade staff." } };
+  if (!can(user, permission)) {
+    const tab = tabOf(permission);
+    return { status: 403, body: { error: `You do not have access to this${tab ? ` (${tab.label})` : ""}. Ask the owner to give it to you.`, code: "NO_PERMISSION" } };
+  }
   if (!(await isTwoFactorEnabled(user.id))) {
     return { status: 403, body: { error: "Turn on two-step sign-in in Settings before using admin tools.", code: "ADMIN_NEEDS_2FA" } };
   }

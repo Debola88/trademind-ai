@@ -54,6 +54,13 @@ export function Privacy() {
           <li>market data (Tiingo), which receives no personal information about you.</li>
         </ul>
         <p>We may also disclose information where the law requires it.</p>
+        <p>
+          <strong>Our own staff.</strong> People who work on CorraTrade can see account information, including your
+          saved strategies and their rules, your test results, your trades and community activity, when they need to
+          for support, safety, moderation or to fix problems. Each staff member only has access to the parts they need,
+          and every time staff open a strategy or change an account, it is recorded with who did it and when. Staff
+          never see your password, your broker login details or your authenticator secret.
+        </p>
       </Section>
 
       <Section title="5. How long we keep it">

@@ -70,6 +70,11 @@ export function verificationEmail(to: string, link: string): EmailMessage {
   return accountEmail(to, "verify-email", { verifyUrl: link, expiresHours: 24 });
 }
 
+/** Sent when the team opens an account for someone: their username, plan, and a link to choose a password. */
+export function accountInviteEmail(to: string, link: string, details: { username: string; planLine: string }): EmailMessage {
+  return accountEmail(to, "account-invite", { setPasswordUrl: link, username: details.username, planLine: details.planLine, expiresIn: "7 days" });
+}
+
 export function passwordResetEmail(to: string, link: string): EmailMessage {
   return accountEmail(to, "password-reset", { resetUrl: link, expiresIn: "1 hour" });
 }

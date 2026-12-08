@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { formatPrice } from "@/components/pages/shared";
+import { usePresenceHeartbeat } from "@/components/community/presence";
 import { SignalModal } from "@/components/signals/signal-modal";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useFeatures } from "@/lib/client/use-features";
@@ -13,6 +14,7 @@ import type { Signal } from "@trademind/shared/trademind-types";
 import { AppDataProvider, useAppData } from "./app-data";
 import { CommandPalette } from "./command-palette";
 import { pageTitle } from "./navigation";
+import { AnnouncementBanner } from "./announcement-banner";
 import { AppFooter, PageAlert, PageHeading, Toast } from "./page-frame";
 import { Sidebar, useMobileNav } from "./sidebar";
 import { TermsGate } from "./terms-gate";
@@ -35,6 +37,9 @@ function Frame({ children }: { children: ReactNode }) {
   const app = useAppData();
   const { page, account, paper, official } = app;
   const features = useFeatures();
+  // While the app is open: connections see this user online, and the day
+  // counts towards active users. Runs whether or not the community is on.
+  usePresenceHeartbeat(true);
   const pathname = usePathname();
   const [mobileNav, setMobileNav] = useMobileNav();
   const [collapsed, setCollapsed] = useState(false);
@@ -107,6 +112,7 @@ function Frame({ children }: { children: ReactNode }) {
           {app.notice && <Toast message={app.notice} onDismiss={app.dismissNotice} />}
           {official.storageError && ["overview", "strategy-builder", "backtesting"].includes(page) && <PageAlert message={official.storageError} />}
           {paper.error && ["overview", "paper-trading", "trade-history"].includes(page) && <PageAlert message={paper.error} />}
+          <AnnouncementBanner />
           {children}
           <TermsGate />
         </main>

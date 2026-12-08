@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Hash, Megaphone, Users } from "lucide-react";
+import { AtSign, Hash, Megaphone, Pencil, Pin, Plus, Users } from "lucide-react";
 import { communityApi, type ChannelView, type Me, type MessageView } from "@/lib/client/community-api";
 import { useChannelFeed } from "@/lib/client/use-channel-feed";
 import { useFeatures } from "@/lib/client/use-features";
 import { cn } from "../ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import { Button } from "../ui/button";
 import { Composer } from "./composer";
+import { EditProfileDialog } from "./edit-profile-dialog";
+import { FindTraderDialog } from "./find-trader-dialog";
+import { PresenceDot, presenceLabel } from "./presence";
+import { ReportDialog, type ReportTarget } from "./report-dialog";
 import { MessageItem } from "./message-item";
 import { ProfileDialog } from "./profile-dialog";
 import { SidePanel } from "./side-panel";
@@ -17,40 +19,6 @@ import { useConfirm } from "../ui/confirm-dialog";
 
 const GROUP_WINDOW_MS = 5 * 60_000;
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-
-function ReportDialog({ message, onClose }: { message: MessageView; onClose: () => void }) {
-  const [reason, setReason] = useState("spam");
-  const [detail, setDetail] = useState("");
-  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-100">
-        <DialogHeader><DialogTitle className="text-sm font-semibold">Report a message from @{message.author.username}</DialogTitle></DialogHeader>
-        {state === "done" ? (
-          <p className="mt-3 text-[12px] text-zinc-300">Thank you. A moderator will review it.</p>
-        ) : (
-          <div className="mt-3 space-y-2 text-[12px]">
-            {[["spam", "Spam or unwanted promotion"], ["scam", "A scam or fraud"], ["financial_promotion", "Selling signals or managed accounts"], ["abuse", "Harassment or abuse"], ["other", "Something else"]].map(([id, label]) => (
-              <label key={id} className="flex items-center gap-2 text-zinc-300">
-                <input type="radio" checked={reason === id} onChange={() => setReason(id)} className="accent-brand-300" /> {label}
-              </label>
-            ))}
-            <textarea value={detail} onChange={(event) => setDetail(event.target.value.slice(0, 500))} placeholder="Anything a moderator should know (optional)" className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-950/80 p-2 text-[12px] text-zinc-100" rows={2} />
-          </div>
-        )}
-        <DialogFooter className="mt-4">
-          <Button variant="ghost" size="sm" onClick={onClose}>{state === "done" ? "Close" : "Cancel"}</Button>
-          {state !== "done" && (
-            <Button size="sm" disabled={state === "busy"} onClick={() => {
-              setState("busy");
-              void communityApi.messageAction(message.id, { action: "report", reason, detail: detail || undefined }).then(() => setState("done"), () => setState("idle"));
-            }}>Send report</Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 /**
  * The community: channels and direct messages on the left, the conversation
@@ -66,10 +34,22 @@ export function CommunityPage() {
   const [error, setError] = useState("");
   const [replyTo, setReplyTo] = useState<MessageView | null>(null);
   const [profileOf, setProfileOf] = useState<string | null>(null);
-  const [reporting, setReporting] = useState<MessageView | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [notice, setNotice] = useState("");
   const feed = useChannelFeed(me?.username ? channelId : null);
   const bottom = useRef<HTMLDivElement>(null);
+
+  /** Moderators: pin or unpin, then refresh so the pinned bar updates at once. */
+  const togglePin = async (messageId: string, pin: boolean) => {
+    try {
+      await communityApi.messageAction(messageId, { action: pin ? "pin" : "unpin" });
+      await feed.refresh();
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "That could not be pinned.");
+    }
+  };
 
   const loadChannels = useCallback(async () => {
     try {
@@ -129,6 +109,7 @@ export function CommunityPage() {
       >
         {item.kind === "dm" ? <AtSign size={12} aria-hidden="true" /> : item.readOnly ? <Megaphone size={12} aria-hidden="true" /> : <Hash size={12} aria-hidden="true" />}
         <span className={cn("min-w-0 flex-1 truncate", item.unread > 0 && "font-medium")}>{item.name}</span>
+        {item.kind === "dm" && <PresenceDot presence={item.otherPresence} />}
         {item.unread > 0 && item.id !== channelId && (
           <span className="rounded-full bg-brand-300 px-1.5 font-mono text-[9px] font-bold leading-4 text-zinc-950 tabular-nums">{item.unread > 99 ? "99+" : item.unread}</span>
         )}
@@ -140,10 +121,28 @@ export function CommunityPage() {
     <div className="grid h-[calc(100svh-18rem)] min-h-[26rem] lg:h-[calc(100svh-15rem)] overflow-hidden rounded-lg border border-zinc-800 bg-[var(--surface)] lg:grid-cols-[13rem_minmax(0,1fr)_15rem]">
       {confirmDialog}
       <nav className="hidden overflow-y-auto border-r border-zinc-800 p-2 lg:block" aria-label="Channels">
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-md border border-zinc-800 px-2 py-1.5">
+          <span className="min-w-0">
+            <span className="block truncate text-[12px] text-zinc-100">{me.displayName ?? `@${me.username}`}</span>
+            <span className="block truncate font-mono text-[10px] text-zinc-500">@{me.username}</span>
+          </span>
+          <button type="button" onClick={() => setEditingProfile(true)} className="shrink-0 rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label="Edit your profile" title="Edit your profile">
+            <Pencil size={12} aria-hidden="true" />
+          </button>
+        </div>
         <p className="px-2 pb-1 pt-1 text-[10px] font-medium uppercase tracking-wide text-zinc-500">Channels</p>
         <ul className="space-y-0.5">{publicChannels.map(channelButton)}</ul>
-        <p className="mt-4 px-2 pb-1 text-[10px] font-medium uppercase tracking-wide text-zinc-500">Direct messages</p>
-        {directMessages.length === 0 ? <p className="px-2 text-[11px] text-zinc-600">None yet</p> : <ul className="space-y-0.5">{directMessages.map(channelButton)}</ul>}
+        <div className="mt-4 flex items-center justify-between px-2 pb-1">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-500">Direct messages</p>
+          <button type="button" onClick={() => setFinding(true)} className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label="New message: find a trader" title="New message">
+            <Plus size={13} aria-hidden="true" />
+          </button>
+        </div>
+        {directMessages.length === 0 ? (
+          <button type="button" onClick={() => setFinding(true)} className="px-2 text-left text-[11px] text-brand-300 hover:underline">Find a trader to message</button>
+        ) : (
+          <ul className="space-y-0.5">{directMessages.map(channelButton)}</ul>
+        )}
       </nav>
 
       <section className="flex min-h-0 min-w-0 flex-col" aria-label={channel ? `Conversation in ${channel.name}` : "Conversation"}>
@@ -158,11 +157,31 @@ export function CommunityPage() {
           </select>
           <div className="hidden min-w-0 lg:block">
             <h2 className="text-[13px] font-semibold text-zinc-100">{channel ? `${channel.kind === "dm" ? "@" : "#"}${channel.name}` : ""}</h2>
-            {channel?.topic && <p className="truncate text-[11px] text-zinc-500">{channel.topic}</p>}
+            {channel?.kind === "dm" ? (
+              channel.otherPresence && (
+                <p className="flex items-center gap-1.5 text-[11px] text-zinc-500"><PresenceDot presence={channel.otherPresence} /> {presenceLabel(channel.otherPresence)}</p>
+              )
+            ) : (
+              channel?.topic && <p className="truncate text-[11px] text-zinc-500">{channel.topic}</p>
+            )}
           </div>
-          <span className="ml-auto flex items-center gap-1 text-[10px] text-zinc-500 lg:hidden"><Users size={12} aria-hidden="true" /> @{me.username}</span>
+          <span className="ml-auto flex items-center gap-1 lg:hidden">
+            <button type="button" onClick={() => setFinding(true)} className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label="New message: find a trader"><Plus size={14} aria-hidden="true" /></button>
+            <button type="button" onClick={() => setEditingProfile(true)} className="flex items-center gap-1 rounded px-1.5 py-1 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100" aria-label="Edit your profile"><Users size={12} aria-hidden="true" /> @{me.username}</button>
+          </span>
         </header>
 
+        {feed.pinned.length > 0 && (
+          <ul className="space-y-1 border-b border-zinc-800 bg-zinc-950/60 px-4 py-2" aria-label="Pinned messages">
+            {feed.pinned.map((message) => (
+              <li key={message.id} className="flex items-start gap-2 text-[12px]">
+                <Pin size={12} className="mt-0.5 shrink-0 text-brand-300" aria-hidden="true" />
+                <span className="min-w-0 flex-1"><span className="text-zinc-400">@{message.author.username}: </span><span className="line-clamp-2 whitespace-pre-wrap text-zinc-200">{message.body}</span></span>
+                {me.isModerator && <button type="button" onClick={() => void togglePin(message.id, false)} className="shrink-0 text-[10px] text-zinc-500 hover:text-zinc-200">Unpin</button>}
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="min-h-0 flex-1 overflow-y-auto py-2" aria-live="polite" aria-relevant="additions">
           {feed.hasOlder && feed.messages.length >= 50 && (
             <div className="py-2 text-center"><button type="button" onClick={() => void feed.loadOlder()} className="text-[11px] text-brand-300 hover:underline">Load earlier messages</button></div>
@@ -190,17 +209,19 @@ export function CommunityPage() {
                   grouped={Boolean(grouped)}
                   replyPreview={message.replyTo ? byId.get(message.replyTo) ?? null : null}
                   canModerate={me.isModerator}
+                  pinned={feed.pinned.some((item) => item.id === message.id)}
+                  onTogglePin={me.isModerator && channel?.kind === "public" ? () => void togglePin(message.id, !feed.pinned.some((item) => item.id === message.id)) : undefined}
                   onReply={() => setReplyTo(message)}
                   onOpenProfile={setProfileOf}
-                  onReport={() => setReporting(message)}
+                  onReport={() => setReporting({ kind: "message", message })}
                   onEdit={async (body) => {
                     await communityApi.messageAction(message.id, { action: "edit", body });
                     feed.setMessages((current) => current.map((item) => (item.id === message.id ? { ...item, body, editedAt: new Date().toISOString() } : item)));
                   }}
                   onDelete={async () => {
-                    if (!(await confirm({ title: "Delete this message?", body: "It is replaced by “message deleted” for everyone.", confirmLabel: "Delete", tone: "danger" }))) return;
+                    if (!(await confirm({ title: "Delete this message?", body: "It is removed for everyone. This cannot be undone.", confirmLabel: "Delete", tone: "danger" }))) return;
                     void communityApi.messageAction(message.id, { action: "delete" }).then(() =>
-                      feed.setMessages((current) => current.map((item) => (item.id === message.id ? { ...item, deleted: true, body: "", attachment: null } : item))),
+                      feed.setMessages((current) => current.filter((item) => item.id !== message.id)),
                     );
                   }}
                   onCopy={async () => {
@@ -253,7 +274,36 @@ export function CommunityPage() {
           }}
         />
       )}
-      {reporting && <ReportDialog message={reporting} onClose={() => setReporting(null)} />}
+      {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} />}
+      {editingProfile && (
+        <EditProfileDialog
+          me={me}
+          onClose={() => setEditingProfile(false)}
+          onSaved={(updated) => {
+            const previous = me.username;
+            setMe(updated);
+            // Messages already on screen show the author's name as it was; update yours.
+            feed.setMessages((current) =>
+              current.map((message) =>
+                message.mine || message.author.username === previous
+                  ? { ...message, author: { username: updated.username ?? message.author.username, displayName: updated.displayName } }
+                  : message,
+              ),
+            );
+          }}
+        />
+      )}
+      {finding && (
+        <FindTraderDialog
+          onClose={() => setFinding(false)}
+          onOpenProfile={setProfileOf}
+          onOpenChannel={(id) => {
+            setChannelId(id);
+            setReplyTo(null);
+            void loadChannels();
+          }}
+        />
+      )}
     </div>
   );
 }

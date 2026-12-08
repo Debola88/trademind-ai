@@ -15,7 +15,11 @@ export function useChannelFeed(channelId: string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [hasOlder, setHasOlder] = useState(true);
+  // Messages a moderator pinned in this channel (at most three), kept current by the poll.
+  const [pinned, setPinned] = useState<MessageView[]>([]);
   const newest = useRef<string | null>(null);
+  // The server's time at the last check, for asking which messages were deleted since.
+  const syncedAt = useRef<string | null>(null);
 
   const seen = useRef(new Set<string>());
 
@@ -34,20 +38,35 @@ export function useChannelFeed(channelId: string | null) {
     return fresh;
   }, []);
 
+  /** Removes messages deleted since the last check, here or on someone else's screen. */
+  const dropDeleted = useCallback((ids: string[], serverTime: string) => {
+    syncedAt.current = serverTime;
+    if (ids.length === 0) return;
+    const gone = new Set(ids);
+    setMessages((current) => current.filter((message) => !gone.has(message.id)));
+  }, []);
+
   const pollNew = useCallback(async () => {
     if (!channelId) return;
     try {
-      const { messages: incoming } = await communityApi.messages(channelId, newest.current ? { after: newest.current } : {});
+      const { messages: incoming, deleted, serverTime, pinned: pins } = await communityApi.messages(channelId, {
+        ...(newest.current ? { after: newest.current } : {}),
+        ...(syncedAt.current ? { deletedSince: syncedAt.current } : {}),
+      });
+      dropDeleted(deleted, serverTime);
+      if (pins) setPinned(pins);
       if (merge(incoming) > 0) void communityApi.read(channelId).catch(() => {});
       setError("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "New messages could not be loaded.");
     }
-  }, [channelId, merge]);
+  }, [channelId, merge, dropDeleted]);
 
   useEffect(() => {
     setMessages([]);
+    setPinned([]);
     newest.current = null;
+    syncedAt.current = null;
     seen.current = new Set();
     setHasOlder(true);
     if (!channelId) return;
@@ -55,8 +74,10 @@ export function useChannelFeed(channelId: string | null) {
     setLoading(true);
     communityApi
       .messages(channelId)
-      .then(({ messages: first }) => {
+      .then(({ messages: first, serverTime, pinned: pins }) => {
         if (!live) return;
+        syncedAt.current = serverTime;
+        setPinned(pins ?? []);
         merge(first);
         setHasOlder(first.length >= 50);
         void communityApi.read(channelId).catch(() => {});
@@ -82,5 +103,5 @@ export function useChannelFeed(channelId: string | null) {
   /** Shows the user's own message straight away instead of waiting for the next poll. */
   const refresh = pollNew;
 
-  return { messages, loading, error, hasOlder, loadOlder, refresh, setMessages };
+  return { messages, pinned, loading, error, hasOlder, loadOlder, refresh, setMessages };
 }

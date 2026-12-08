@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteAccount } from "@trademind/api/lib/account-store";
+import { deleteAccount, LastOwnerError } from "@trademind/api/lib/account-store";
 import { authCookieName, revokeAuthSession } from "@trademind/api/lib/auth";
 import { clearCookie, requireUser } from "../../../../lib/server/http";
 
@@ -26,6 +26,7 @@ export async function DELETE(request: NextRequest) {
     clearCookie(response, authCookieName);
     return response;
   } catch (error) {
+    if (error instanceof LastOwnerError) return NextResponse.json({ error: error.message }, { status: 409 });
     console.error("Unable to delete account.", error);
     return NextResponse.json(
       { error: "Account deletion is temporarily unavailable. Please try again." },

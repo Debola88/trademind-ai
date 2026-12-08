@@ -27,6 +27,7 @@ const LABELS = {
   timeStopCandles: "Close after (candles)",
   "filters.minRewardRisk": "Minimum reward to risk",
   "filters.avoidOpenGapMinutes": "Wait after the open (minutes)",
+  "filters.confirmCandles": "Candles to confirm for",
 };
 
 const PARAM_LABELS = {
@@ -63,6 +64,7 @@ export function adjustableNumbers(definition) {
   pushIf(["timeStopCandles"], true);
   pushIf(["filters", "minRewardRisk"]);
   pushIf(["filters", "avoidOpenGapMinutes"], true);
+  pushIf(["filters", "confirmCandles"], true);
   pushIf(["risk", "riskPercent"]);
   pushIf(["risk", "maxDailyLosses"], true);
 

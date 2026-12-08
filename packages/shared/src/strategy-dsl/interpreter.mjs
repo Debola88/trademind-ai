@@ -170,10 +170,30 @@ export function compileStrategy(input) {
       return seriesValue(operand.series, i, (operand.offset ?? 0) + extraOffset);
     }
 
-    function evaluate(condition, i) {
-      if ("all" in condition) return condition.all.every((child) => evaluate(child, i));
-      if ("any" in condition) return condition.any.some((child) => evaluate(child, i));
-      if ("not" in condition) return !evaluate(condition.not, i);
+    /** A cross happening exactly at entry candle i (compared with candle i - 1). */
+    function crossAt(condition, i) {
+      if (i < 1) return false;
+      const left = operandValue(condition.left, i);
+      const right = operandValue(condition.right, i);
+      const leftBefore = operandValue(condition.left, i - 1);
+      const rightBefore = operandValue(condition.right, i - 1);
+      if ([left, right, leftBefore, rightBefore].some((value) => value === null)) return false;
+      return condition.op === "crossesAbove"
+        ? leftBefore <= rightBefore && left > right
+        : leftBefore >= rightBefore && left < right;
+    }
+
+    /**
+     * Whether a condition holds at entry candle i. `windowStart` is set only
+     * while confirming a signal (filters.confirmCandles): then a cross counts
+     * as holding if it happened at or after the window's first candle and the
+     * two lines are still on the crossed side at i. Without a window, a cross
+     * counts only on the candle where it happens.
+     */
+    function evaluate(condition, i, windowStart = null) {
+      if ("all" in condition) return condition.all.every((child) => evaluate(child, i, windowStart));
+      if ("any" in condition) return condition.any.some((child) => evaluate(child, i, windowStart));
+      if ("not" in condition) return !evaluate(condition.not, i, windowStart);
       switch (condition.op) {
         case "between": {
           const value = operandValue(condition.value, i);
@@ -193,14 +213,19 @@ export function compileStrategy(input) {
         }
         case "crossesAbove":
         case "crossesBelow": {
+          // A cross is an event on ONE entry candle: "before" is the previous
+          // entry candle, not one step back on each series' own timeframe.
+          // Otherwise a daily cross would stay "true" on every hourly candle
+          // of that day, and a trade could enter hours later when the last
+          // other rule turned true. Every rule is judged at the entry candle.
+          if (windowStart === null || windowStart >= i) return crossAt(condition, i);
+          // Confirming: it crossed within the window and is still on that side.
           const left = operandValue(condition.left, i);
           const right = operandValue(condition.right, i);
-          const leftBefore = operandValue(condition.left, i, 1);
-          const rightBefore = operandValue(condition.right, i, 1);
-          if ([left, right, leftBefore, rightBefore].some((value) => value === null)) return false;
-          return condition.op === "crossesAbove"
-            ? leftBefore <= rightBefore && left > right
-            : leftBefore >= rightBefore && left < right;
+          if (left === null || right === null) return false;
+          if (condition.op === "crossesAbove" ? !(left > right) : !(left < right)) return false;
+          for (let m = windowStart; m <= i; m += 1) if (crossAt(condition, m)) return true;
+          return false;
         }
         default: {
           const left = operandValue(condition.left, i);
@@ -292,8 +317,8 @@ export function compileStrategy(input) {
       const atr14 = entryAtr(14)[i];
       if (atr14 === null || !(atr14 > 0) || !passesFilters(i)) return null;
 
-      const long = definition.entry.long ? evaluate(definition.entry.long, i) : false;
-      const short = definition.entry.short ? evaluate(definition.entry.short, i) : false;
+      const long = sideHolds(definition.entry.long, i);
+      const short = sideHolds(definition.entry.short, i);
       // Both sides firing on one candle is contradictory, so take neither.
       if (long === short) return null;
       const isBuy = long;
@@ -334,6 +359,24 @@ export function compileStrategy(input) {
       return null;
     }
 
+    const confirmCandles = definition.filters.confirmCandles ?? 0;
+
+    /**
+     * Whether one side's entry rule gives a signal at candle i. With
+     * confirmation (filters.confirmCandles = N), the rule must hold on the
+     * candle where the setup appeared (i - N) and on every candle after it up
+     * to i, so the trade enters N candles later, only if the setup survived.
+     * Off by default: the rule is judged on candle i alone.
+     */
+    function sideHolds(condition, i) {
+      if (!condition) return false;
+      if (confirmCandles <= 0) return evaluate(condition, i);
+      const start = i - confirmCandles;
+      if (start < 0) return false;
+      for (let k = start; k <= i; k += 1) if (!evaluate(condition, k, start)) return false;
+      return true;
+    }
+
     /** Each part of one side's entry rule with whether it held at candle i. */
     function sideChecks(condition, i) {
       if (!condition) return [];
@@ -355,9 +398,15 @@ export function compileStrategy(input) {
       const filtered = filterBlock(i);
       if (filtered) return none(filtered, checks);
 
-      const long = definition.entry.long ? evaluate(definition.entry.long, i) : false;
-      const short = definition.entry.short ? evaluate(definition.entry.short, i) : false;
-      if (!long && !short) return none("Its entry rules are not all met.", checks);
+      const long = sideHolds(definition.entry.long, i);
+      const short = sideHolds(definition.entry.short, i);
+      if (!long && !short) {
+        const metNow = (definition.entry.long && evaluate(definition.entry.long, i)) || (definition.entry.short && evaluate(definition.entry.short, i));
+        if (confirmCandles > 0 && metNow) {
+          return none(`Its entry rules hold, but it waits for them to hold for ${confirmCandles} more candle${confirmCandles === 1 ? "" : "s"} to confirm.`, checks);
+        }
+        return none("Its entry rules are not all met.", checks);
+      }
       if (long && short) return none("Its long and short rules both held, which cancel out.", checks);
 
       const signal = entry(i);

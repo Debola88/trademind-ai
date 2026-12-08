@@ -10,7 +10,7 @@ type Context = { params: Promise<{ id: string }> };
 
 /** The template rendered with its sample data (subject, HTML and text). */
 export async function GET(request: NextRequest, context: Context) {
-  const auth = await requireAdmin(request);
+  const auth = await requireAdmin(request, "comms.view");
   if (auth.response) return auth.response;
   const { id } = await context.params;
   try {
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, context: Context) {
 
 /** Sends the template with sample data to the admin's own address. */
 export async function POST(request: NextRequest, context: Context) {
-  const auth = await requireAdmin(request);
+  const auth = await requireAdmin(request, "comms.send");
   if (auth.response) return auth.response;
   const { id } = await context.params;
   try {

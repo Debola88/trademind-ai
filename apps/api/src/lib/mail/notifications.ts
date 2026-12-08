@@ -33,8 +33,42 @@ export type NotifyInput = {
   link?: string;
   /** Collapses repeats of the same event, in-app and by email. */
   dedupeKey?: string;
+  /**
+   * Group repeats under `dedupeKey` into one bell item instead of ignoring
+   * them: while the item is unread its count goes up and `groupTitle(count)`
+   * replaces the title; once read or cleared, the next event starts it again.
+   */
+  group?: { title: (count: number) => string };
   email?: { template: string; variables: Record<string, unknown> };
 };
+
+/**
+ * One bell item per group key. A new event bumps an unread item's count and
+ * moves it to the top; a read or cleared item is started again at 1.
+ */
+async function notifyGrouped(userId: string, input: NotifyInput & { dedupeKey: string; group: { title: (count: number) => string } }, db: Db) {
+  // One statement decides the new count, so two events at the same moment
+  // cannot both read N and both write N + 1.
+  const upserted = await db.query<{ id: string; group_count: number }>(
+    `INSERT INTO notifications (user_id, category, title, body, link, dedupe_key, group_count)
+     VALUES ($1, $2, $3, $4, $5, $6, 1)
+     ON CONFLICT (user_id, dedupe_key) DO UPDATE SET
+       group_count = CASE WHEN notifications.read_at IS NULL AND notifications.cleared_at IS NULL THEN notifications.group_count + 1 ELSE 1 END,
+       body = EXCLUDED.body, link = EXCLUDED.link, created_at = now(), read_at = NULL, cleared_at = NULL
+     RETURNING id, group_count`,
+    [userId, input.category, input.group.title(1).slice(0, 160), (input.body ?? "").slice(0, 1000), input.link ?? null, input.dedupeKey],
+  );
+  const row = upserted.rows[0];
+  if (!row) return;
+  // The title follows the count (also back to the single-item title after a
+  // reset to 1); only the request holding the newest count writes it.
+  await db.query("UPDATE notifications SET title = $2 WHERE id = $1 AND group_count = $3", [row.id, input.group.title(row.group_count).slice(0, 160), row.group_count]);
+}
+
+/** Marks a user's unread notifications that point at `link` as read (e.g. when they open that page). */
+export async function markNotificationsReadForLink(userId: string, link: string, db: Db = getPool()) {
+  await db.query("UPDATE notifications SET read_at = now() WHERE user_id = $1 AND link = $2 AND read_at IS NULL", [userId, link]);
+}
 
 /** Tells a user something, in-app and (where allowed) by email. Never throws for delivery problems. */
 export async function notify(userId: string, input: NotifyInput, db: Db = getPool()) {
@@ -43,7 +77,9 @@ export async function notify(userId: string, input: NotifyInput, db: Db = getPoo
     [userId, input.category],
   );
   const inApp = preference.rows[0]?.in_app ?? true;
-  if (inApp) {
+  if (inApp && input.group && input.dedupeKey) {
+    await notifyGrouped(userId, input as NotifyInput & { dedupeKey: string; group: { title: (count: number) => string } }, db);
+  } else if (inApp) {
     await db.query(
       `INSERT INTO notifications (user_id, category, title, body, link, dedupe_key)
        VALUES ($1, $2, $3, $4, $5, $6)
@@ -171,6 +207,9 @@ export type TermsStatus = {
   changes: (typeof LEGAL_CHANGES)[number][];
 };
 
+/** The date of the first published Terms and Privacy Policy (version 1). */
+export const FIRST_LEGAL_TEXT_DATE = "3 November 2026";
+
 /**
  * Which versions of the Terms and Privacy Policy the user has accepted.
  * Accounts that agreed before versions were numbered stored the date of the
@@ -184,7 +223,8 @@ export async function termsStatus(userId: string, db: Db = getPool()): Promise<T
       [userId],
     ),
   ]);
-  const legacyVersion = (value: string | null | undefined) => (value === LEGAL_UPDATED ? 1 : 0);
+  // The first published text was dated this; it stays version 1 whatever LEGAL_UPDATED now says.
+  const legacyVersion = (value: string | null | undefined) => (value === FIRST_LEGAL_TEXT_DATE ? 1 : 0);
   const accepted = (kind: "terms" | "privacy", fallback: string | null | undefined) => {
     const state = consents[kind];
     return state?.granted ? Number(state.version) || 0 : legacyVersion(fallback);

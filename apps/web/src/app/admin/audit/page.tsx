@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { AuditLog } from "@/components/admin/audit-log";
+import { adminPageRefusal } from "@/lib/server/admin-page";
 
-export const metadata: Metadata = { title: "Admin audit log", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Audit log", robots: { index: false, follow: false } };
 
-// Signed-in users reach the page; the admin API refuses everyone but admins with two-step sign-in.
-export default function AuditLogPage() {
-  return <AuditLog />;
+export default async function AuditLogPage() {
+  return (await adminPageRefusal("audit.view")) ?? <AuditLog />;
 }

@@ -173,6 +173,7 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
     if (cleaned.minRewardRisk === undefined) delete cleaned.minRewardRisk;
     if (!cleaned.avoidWeekendHold) delete cleaned.avoidWeekendHold;
     if (cleaned.avoidOpenGapMinutes === undefined) delete cleaned.avoidOpenGapMinutes;
+    if (!cleaned.confirmCandles) delete cleaned.confirmCandles;
     onChange({ ...definition, filters: cleaned });
   };
   const sessions = filters.sessions ?? [];
@@ -229,6 +230,25 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
           <span className="block text-zinc-500">Close trades on the last candle before the market&apos;s weekend close, and open none into it.</span>
         </span>
       </label>
+      <label className="flex items-start gap-2 text-xs text-zinc-300">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={Boolean(filters.confirmCandles)}
+          onChange={(event) => set({ ...filters, confirmCandles: event.target.checked ? 1 : undefined })}
+        />
+        <span>
+          Wait for confirmation
+          <span className="block text-zinc-500">
+            Enter only if the entry rules still hold after the setup appears, checked on every candle in between. Fewer, later entries; test it with and without.
+          </span>
+        </span>
+      </label>
+      {Boolean(filters.confirmCandles) && (
+        <Field label="Candles to confirm for" hint="1 means the rules must still hold on the next candle">
+          <NumberInput ariaLabel="Candles to confirm for" value={filters.confirmCandles} min={1} max={10} integer onChange={(n) => set({ ...filters, confirmCandles: n ?? 1 })} />
+        </Field>
+      )}
       <Field label="Wait after the market opens (minutes)" hint="Skips the often gappy first candles of a session">
         <NumberInput ariaLabel="Minutes to wait after the open" value={filters.avoidOpenGapMinutes} min={15} max={240} integer optional placeholder="no wait" onChange={(n) => set({ ...filters, avoidOpenGapMinutes: n })} />
       </Field>

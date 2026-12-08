@@ -8,6 +8,7 @@ import { runDeployments } from "../strategy-runner/run";
 import { sendQueuedEmails } from "../mail/outbox";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
 import { expireApprovals, reconcileOpenOrders } from "../execution/service";
+import { runDailyAdmin } from "../admin/daily";
 
 const jobs: JobDefinition[] = [
   {
@@ -55,6 +56,13 @@ const jobs: JobDefinition[] = [
     description: "Sends last week's results (Monday to Monday, UTC) to users who closed trades. Once per user per week.",
     async run({ db, now }) {
       return sendWeeklySummaries({ db, now });
+    },
+  },
+  {
+    name: "daily-admin",
+    description: "Once a day: saves the admin console's headline numbers (users, activity, MRR per currency) and reminds people whose free Pro ends within 3 days.",
+    async run({ db, now }) {
+      return runDailyAdmin({ db, now });
     },
   },
   {

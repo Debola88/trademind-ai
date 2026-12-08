@@ -12,6 +12,10 @@ export function LegalLinks({ className = "" }: { className?: string }) {
       <Link href="/privacy" className="hover:text-zinc-300 hover:underline">
         Privacy
       </Link>
+      <span aria-hidden="true"> · </span>
+      <Link href="/status" className="hover:text-zinc-300 hover:underline">
+        Status
+      </Link>
     </p>
   );
 }

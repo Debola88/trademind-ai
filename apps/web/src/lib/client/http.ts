@@ -7,7 +7,7 @@ export class ApiError extends Error {
 }
 
 /** fetch for this app's JSON API: same-origin, never cached, errors as ApiError. */
-export async function apiCall<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+export async function apiCall<T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -16,8 +16,11 @@ export async function apiCall<T>(path: string, init?: { method?: string; body?: 
       cache: "no-store",
       headers: init?.body === undefined ? undefined : { "content-type": "application/json" },
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: init?.signal,
     });
-  } catch {
+  } catch (error) {
+    // A cancelled request (the user kept typing) is not a connection problem.
+    if (init?.signal?.aborted) throw error;
     throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
   }
   const body = (await response.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;

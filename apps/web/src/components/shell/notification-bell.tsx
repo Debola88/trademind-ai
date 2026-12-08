@@ -91,7 +91,7 @@ export function NotificationBell() {
             {error && <p className="px-3 py-4 text-[11px] text-rose-300">{error}</p>}
             {!feed && !error && <div className="m-3 h-16 animate-pulse rounded bg-zinc-900" />}
             {feed && feed.items.length === 0 && (
-              <p className="px-3 py-8 text-center text-[11px] text-zinc-500">Nothing yet. Signals and trades from your strategies appear here.</p>
+              <p className="px-3 py-8 text-center text-[11px] text-zinc-500">Nothing yet. Signals, trades and community activity appear here.</p>
             )}
             {feed?.items.map((item) => (
               <button

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { communityApi, type Person, type Report } from "@/lib/client/community-api";
 import { Button } from "../ui/button";
 import { useConfirm } from "../ui/confirm-dialog";
+import { PresenceDot, presenceLabel } from "./presence";
 
 /** The right-hand column: requests, connections and (for moderators) open reports. */
 export function SidePanel({ isModerator, onOpenProfile }: { isModerator: boolean; onOpenProfile: (username: string) => void }) {
@@ -68,9 +69,17 @@ export function SidePanel({ isModerator, onOpenProfile }: { isModerator: boolean
         {!people ? (
           <div className="h-10 animate-pulse rounded bg-zinc-900" />
         ) : people.connected.length === 0 ? (
-          <p className="text-[11px] leading-5 text-zinc-500">Open anyone&apos;s name in a channel to connect. Connected traders can message each other.</p>
+          <p className="text-[11px] leading-5 text-zinc-500">Use + next to Direct messages to find a trader by username, or open anyone&apos;s name in a channel. Once they accept, you can message each other.</p>
         ) : (
-          <ul className="space-y-1">{people.connected.map((person) => <li key={person.username}>{name(person)}</li>)}</ul>
+          <ul className="space-y-1">
+            {people.connected.map((person) => (
+              <li key={person.username} className="flex items-center gap-2">
+                <PresenceDot presence={person.presence} />
+                <span className="min-w-0 flex-1">{name(person)}</span>
+                <span className="shrink-0 text-[10px] text-zinc-500">{presenceLabel(person.presence)?.replace("Last seen ", "")}</span>
+              </li>
+            ))}
+          </ul>
         )}
         {people && people.outgoing.length > 0 && <p className="mt-2 text-[10px] text-zinc-500">{people.outgoing.length} request{people.outgoing.length === 1 ? "" : "s"} waiting</p>}
       </section>
@@ -82,10 +91,11 @@ export function SidePanel({ isModerator, onOpenProfile }: { isModerator: boolean
             {reports?.map((report) => (
               <li key={report.id} className="rounded-md border border-zinc-800 p-2 text-[11px]">
                 <p className="text-zinc-400"><span className="text-zinc-200">@{report.reported}</span> · {report.reason.replace("_", " ")} · by @{report.reporter}</p>
+                {!report.messageId && <p className="mt-1 text-[10px] uppercase tracking-wide text-zinc-500">Report about the trader</p>}
                 {report.body && <p className="mt-1 line-clamp-3 text-zinc-300">{report.body}</p>}
                 {report.detail && <p className="mt-1 text-zinc-500">“{report.detail}”</p>}
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {(["dismiss", "delete", "timeout", "ban"] as const).map((action) => (
+                  {(["dismiss", "delete", "timeout", "ban"] as const).filter((action) => action !== "delete" || report.messageId).map((action) => (
                     <button key={action} type="button" disabled={busy === report.id} onClick={() => void decide(report, action)} className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-zinc-500">
                       {action === "timeout" ? "Mute 24h" : action[0].toUpperCase() + action.slice(1)}
                     </button>

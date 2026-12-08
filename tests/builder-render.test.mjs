@@ -29,7 +29,7 @@ test("the builder shows the rules of a preset in plain English", () => {
   const swing = STRATEGY_PRESETS.find((preset) => preset.id === "ema-breakout-swing").definition;
   const html = render(swing);
   assert.ok(html.includes("Looks for entries on the 1-hour chart."));
-  assert.ok(html.includes("Buy when close crosses above ema50"));
+  assert.ok(html.includes("Buy at the close of a candle where close crosses above ema50"));
 });
 
 test("the builder tolerates every stop and target type", () => {

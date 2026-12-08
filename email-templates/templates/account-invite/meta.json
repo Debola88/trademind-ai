@@ -1,0 +1,29 @@
+{
+  "label": "Account",
+  "category": "transactional",
+  "description": "Sent when the CorraTrade team opens an account for someone.",
+  "preheader": "Your account is ready. Choose a password to sign in.",
+  "layout": true,
+  "variables": {
+    "setPasswordUrl": {
+      "required": true,
+      "sample": "https://corratrade.example/reset-password?token=abc&welcome=1",
+      "description": "The link to choose a password."
+    },
+    "username": {
+      "required": true,
+      "sample": "ada_fx",
+      "description": "The username the account was given."
+    },
+    "planLine": {
+      "required": true,
+      "sample": "Your plan: Pro, free until 6 January 2027.",
+      "description": "The plan the account starts on, in words."
+    },
+    "expiresIn": {
+      "required": true,
+      "sample": "7 days",
+      "description": "How long the link works, in words."
+    }
+  }
+}

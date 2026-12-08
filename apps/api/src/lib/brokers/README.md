@@ -27,6 +27,10 @@ signal ─▶ pending_approval ─approve─▶ approved ─submit─▶ open �
 - Submission re-checks, with a fresh broker price: the kill switch, the approval window,
   live-trading requirements, the strategy's levels and minimum reward-to-risk, the
   per-strategy limits (risk, daily loss, open positions, leverage) and the balance.
+- **One trade per strategy per market at a time**, as in the backtest and paper mode. A new signal is
+  skipped while an order on that market is waiting for approval, approved, being placed or open; approving
+  an older order is refused if another one opened meanwhile. Rules that stay true on the next candle do
+  not stack a second copy of the same trade.
 - Every order is a market order with the strategy's **stop attached** (and target if any).
 - The broker manages the stop and target. The strategy runner closes positions for
   rule exits, time stops and weekend closes. The `reconcile-orders` job records any

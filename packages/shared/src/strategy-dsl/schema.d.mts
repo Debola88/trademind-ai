@@ -63,6 +63,11 @@ export type StrategyDefinition = {
     avoidWeekendHold?: boolean;
     /** No entries this many minutes after a market reopens (gaps are common then). */
     avoidOpenGapMinutes?: number;
+    /**
+     * Optional confirmation: enter only if the entry rules still hold this
+     * many candles after the setup appeared (on every candle in between).
+     */
+    confirmCandles?: number;
   };
   risk?: { riskPercent?: number; maxDailyLosses?: number };
 };

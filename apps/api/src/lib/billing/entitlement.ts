@@ -41,3 +41,13 @@ export const ENTITLED_SQL = `(
   OR (s.status = 'past_due' AND s.current_period_end > now() - interval '${GRACE_DAYS} days')
   OR (s.status = 'canceled' AND s.current_period_end > now())
 )`;
+
+/**
+ * True when the user (`userColumn`, e.g. "u.id") holds a paid subscription
+ * that currently gives Pro. Paying never changes auth_users.plan, so any
+ * query that asks "is this person Pro?" must include this as well.
+ */
+export function paidSubscriptionSql(userColumn: string) {
+  if (!/^[a-z_]+(\.[a-z_]+)?$/.test(userColumn)) throw new Error("Bad column name.");
+  return `EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = ${userColumn} AND ${ENTITLED_SQL})`;
+}

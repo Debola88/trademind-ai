@@ -5,6 +5,7 @@ import { BRAND_NAME } from "@trademind/shared/brand";
 import type { PageId } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { pageDescriptions, pageTitle } from "./navigation";
+import { FeedbackButton } from "./feedback-button";
 
 function greeting(now: Date) {
   const hour = now.getHours();
@@ -62,6 +63,7 @@ export function AppFooter() {
   return (
     <footer className="app-footer">
       <span>{BRAND_NAME}</span>
+      <FeedbackButton />
       <span>
         <ShieldCheck size={13} /> Past results do not predict future ones · Not financial advice
       </span>

@@ -121,8 +121,8 @@ test("rules read as plain English", () => {
 test("a whole strategy is summarised in plain English", () => {
   const lines = describeStrategy(swingPreset());
   assert.equal(lines[0], "Looks for entries on the 1-hour chart.");
-  assert.ok(lines.some((line) => line.startsWith("Buy when close crosses above ema50 and weeklyTrend is above 0")));
-  assert.ok(lines.some((line) => line.startsWith("Sell when ")));
+  assert.ok(lines.some((line) => line.startsWith("Buy at the close of a candle where close crosses above ema50 and weeklyTrend is above 0")));
+  assert.ok(lines.some((line) => line.startsWith("Sell at the close of a candle where ")));
   assert.ok(lines.some((line) => line.includes("Skip the trade if the stop would be wider than 1.5 ATR")));
   assert.ok(lines.includes("Target: 2 times the risk."));
   assert.ok(lines.some((line) => line.startsWith("Close a buy when close is below ema50")));

@@ -46,6 +46,8 @@ export function EmailAdmin() {
   const [broadcast, setBroadcast] = useState({ template: "product-update", title: "", preheaderText: "", bodyText: "", ctaUrl: "", ctaLabel: "" });
   const [audience, setAudience] = useState<number | null>(null);
   const [broadcastPreview, setBroadcastPreview] = useState<Rendered | null>(null);
+  // Narrows the audience; it is always limited to people who opted in.
+  const [segment, setSegment] = useState<{ plan: string; activeWithinDays: string; country: string }>({ plan: "", activeWithinDays: "", country: "" });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -88,6 +90,11 @@ export function EmailAdmin() {
     template: broadcast.template,
     action,
     confirmAudience: audience,
+    segment: {
+      ...(segment.plan ? { plan: segment.plan } : {}),
+      ...(segment.activeWithinDays ? { activeWithinDays: Number(segment.activeWithinDays) } : {}),
+      ...(segment.country ? { country: segment.country } : {}),
+    },
     variables: {
       title: broadcast.title,
       preheaderText: broadcast.preheaderText,
@@ -109,7 +116,7 @@ export function EmailAdmin() {
   );
 
   return (
-    <main className="min-h-svh bg-[var(--bg)] p-4 text-zinc-100 sm:p-6">
+    <div className="text-zinc-100">
       {confirmDialog}
       <div className="mx-auto max-w-6xl space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-2">
@@ -188,6 +195,16 @@ export function EmailAdmin() {
                   <option value="marketing">Offer (marketing opt-in)</option>
                 </select>
               </label>
+              <fieldset className="grid grid-cols-3 gap-2 text-[11px] text-zinc-400">
+                <legend className="mb-1">Send to (always only people who opted in)</legend>
+                <select value={segment.plan} onChange={(event) => { setSegment((value) => ({ ...value, plan: event.target.value })); setAudience(null); }} className="h-8 rounded-md border border-zinc-700 bg-zinc-950/80 px-2 text-xs text-zinc-100" aria-label="Plan">
+                  <option value="">Any plan</option><option value="pro">Pro (incl. free Pro, trials)</option><option value="free">Free only</option>
+                </select>
+                <select value={segment.activeWithinDays} onChange={(event) => { setSegment((value) => ({ ...value, activeWithinDays: event.target.value })); setAudience(null); }} className="h-8 rounded-md border border-zinc-700 bg-zinc-950/80 px-2 text-xs text-zinc-100" aria-label="Last seen">
+                  <option value="">Any time</option><option value="7">Seen in 7 days</option><option value="30">Seen in 30 days</option><option value="90">Seen in 90 days</option>
+                </select>
+                <input value={segment.country} onChange={(event) => { setSegment((value) => ({ ...value, country: event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2) })); setAudience(null); }} placeholder="Country (NG)" className="h-8 rounded-md border border-zinc-700 bg-zinc-950/80 px-2 font-mono text-xs text-zinc-100" aria-label="Country code" />
+              </fieldset>
               {field("title", "Headline")}
               {field("preheaderText", "Inbox preview line", { placeholder: "Optional" })}
               {field("bodyText", "Message", { textarea: true, placeholder: "Blank lines start new paragraphs." })}
@@ -225,6 +242,6 @@ export function EmailAdmin() {
           </Button>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

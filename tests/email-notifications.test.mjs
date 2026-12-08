@@ -192,13 +192,19 @@ test("terms: accounts that agreed to the dated text count as version 1; others m
       return { rows: [{ terms_version: legacy, privacy_version: legacy }] };
     },
   });
-  assert.equal((await termsStatus(USER, db("3 November 2026"))).needsReconsent, false);
+  // Agreed to the first text: counts as version 1, so they are asked about version 2 and shown only its changes.
+  const firstText = await termsStatus(USER, db("3 November 2026"));
+  assert.equal(firstText.acceptedTerms, 1);
+  assert.equal(firstText.needsReconsent, true);
+  assert.deepEqual(firstText.changes.map((change) => change.termsVersion), [2]);
   assert.equal((await termsStatus(USER, db(null))).needsReconsent, true);
-  const accepted = [
+  const acceptedV1 = [
     { kind: "terms", granted: true, version: "1", created_at: new Date() },
     { kind: "privacy", granted: true, version: "1", created_at: new Date() },
   ];
-  assert.equal((await termsStatus(USER, db(null, accepted))).needsReconsent, false);
+  assert.equal((await termsStatus(USER, db(null, acceptedV1))).needsReconsent, true, "version 1 must accept version 2");
+  const acceptedV2 = acceptedV1.map((row) => ({ ...row, version: "2" }));
+  assert.equal((await termsStatus(USER, db(null, acceptedV2))).needsReconsent, false);
 });
 
 test("signup records the terms and each email choice, unticked meaning no", async () => {

@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { NormalizedSubscription, ParsedBillingEvent, SubscriptionStatus } from "./types";
+import type { BillingInterval, NormalizedPayment, NormalizedSubscription, ParsedBillingEvent, SubscriptionStatus } from "./types";
 
 const API = "https://api.paystack.co";
 
@@ -41,6 +41,54 @@ function normalizeStatus(status: unknown): { status: SubscriptionStatus; cancelA
   }
 }
 
+const PAYSTACK_INTERVALS: Record<string, BillingInterval> = {
+  weekly: "week",
+  monthly: "month",
+  quarterly: "quarter",
+  biannually: "half_year",
+  annually: "year",
+};
+
+/** A plan's renewal price: Paystack amounts are already in the smallest unit (kobo). */
+function paystackPrice(plan: Record<string, unknown> | null): NormalizedSubscription["price"] {
+  if (!plan || typeof plan.amount !== "number") return null;
+  const interval = PAYSTACK_INTERVALS[String(plan.interval)];
+  if (!interval) return null;
+  const currency = typeof plan.currency === "string" ? plan.currency.toUpperCase() : "NGN";
+  return { amount: plan.amount, currency, interval };
+}
+
+/**
+ * A successful charge, a failed subscription invoice, or a refund, as a ledger
+ * entry. Only charges for our Pro plan count (a charge with no plan is ignored).
+ */
+function paystackPayment(type: string, data: Record<string, unknown>, planCode: string): NormalizedPayment | null {
+  const customer = isObject(data.customer) ? data.customer : null;
+  const email = typeof customer?.email === "string" ? customer.email.trim().toLowerCase() : null;
+  const customerId = typeof customer?.customer_code === "string" ? customer.customer_code : null;
+  const currency = typeof data.currency === "string" ? data.currency.toUpperCase() : "NGN";
+  if (type === "refund.processed") {
+    const reference = typeof data.transaction_reference === "string" ? data.transaction_reference : null;
+    if (!reference || typeof data.amount !== "number") return null;
+    // Keyed by the refund itself, so two partial refunds of one charge are both kept.
+    const refundId = typeof data.id === "number" || typeof data.id === "string" ? String(data.id) : `${reference}:${data.amount}`;
+    return { paymentId: `refund:${refundId}`, refundOf: reference, subscriptionId: null, customerId, userId: null, email, amount: data.amount, currency, status: "refunded", occurredAt: parseDate(data.updated_at ?? data.created_at) };
+  }
+  const plan = isObject(data.plan) ? data.plan : isObject(data.subscription) && isObject(data.subscription.plan) ? data.subscription.plan : null;
+  const planOf = typeof plan?.plan_code === "string" ? plan.plan_code : typeof data.plan === "string" ? data.plan : null;
+  if (planOf !== planCode) return null;
+  const subscription = isObject(data.subscription) ? data.subscription : null;
+  const subscriptionId = typeof subscription?.subscription_code === "string" ? subscription.subscription_code : null;
+  if (type === "charge.success") {
+    if (typeof data.reference !== "string" || typeof data.amount !== "number") return null;
+    return { paymentId: data.reference, subscriptionId, customerId, userId: null, email, amount: data.amount, currency, status: "paid", occurredAt: parseDate(data.paid_at ?? data.paidAt) };
+  }
+  // invoice.payment_failed
+  const code = typeof data.invoice_code === "string" ? data.invoice_code : null;
+  if (!code || typeof data.amount !== "number") return null;
+  return { paymentId: code, subscriptionId, customerId, userId: null, email, amount: data.amount, currency, status: "failed", occurredAt: parseDate(data.created_at ?? data.createdAt) };
+}
+
 const SUBSCRIPTION_EVENTS = ["subscription.create", "subscription.disable", "subscription.not_renew"];
 const INVOICE_EVENTS = ["invoice.payment_failed", "invoice.update"];
 
@@ -67,6 +115,11 @@ export function parsePaystackEvent(rawBody: string, planCode: string): ParsedBil
   const parsed: ParsedBillingEvent = { eventId: paystackEventId(rawBody), type, occurredAt: null, subscription: null };
   const data = isObject(event.data) ? event.data : null;
   if (!data) return parsed;
+
+  // Money moving: kept in the payments ledger.
+  if (type === "charge.success" || type === "invoice.payment_failed" || type === "refund.processed") {
+    parsed.payment = paystackPayment(type, data, planCode);
+  }
 
   const isSubscriptionEvent = SUBSCRIPTION_EVENTS.includes(type);
   const isInvoiceEvent = INVOICE_EVENTS.includes(type);
@@ -102,6 +155,7 @@ export function parsePaystackEvent(rawBody: string, planCode: string): ParsedBil
     currentPeriodEnd: parseDate(subscription.next_payment_date),
     cancelAtPeriodEnd,
     providerData: emailToken ? { emailToken } : {},
+    price: paystackPrice(plan),
   } satisfies NormalizedSubscription;
   return parsed;
 }

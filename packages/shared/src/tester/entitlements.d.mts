@@ -33,3 +33,9 @@ export declare function authorizeStrategy(
   definition: { entryTimeframe: "M15" | "H1" | "H4" | "D1" },
   pairs: string[],
 ): { ok: true } | { ok: false; status: number; message: string };
+
+export type EditableLimitKey = "historyDays" | "testsPerMonth" | "savedStrategies" | "activeDeployments" | "translationsPerDay";
+export type LimitOverrides = Partial<Record<"free" | "pro", Partial<Record<EditableLimitKey, number | null>>>>;
+export declare const EDITABLE_LIMITS: ReadonlyArray<{ key: EditableLimitKey; label: string; min: number; max: number; nullable: boolean }>;
+export declare function validateLimitOverrides(input: unknown): { ok: true; value: LimitOverrides } | { ok: false; error: string };
+export declare function applyLimitOverrides(overrides: unknown): Readonly<{ free: PlanLimits; pro: PlanLimits }>;

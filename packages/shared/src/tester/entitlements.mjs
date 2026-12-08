@@ -110,3 +110,56 @@ export function authorizeStrategy(limits, definition, pairs) {
   }
   return { ok: true };
 }
+
+// ---------------------------------------------------------------- owner-edited limits
+//
+// The owner can change the numeric limits of each plan from the admin console
+// (Settings). Only these numbers are editable; markets and timeframes stay in
+// code. `nullable` limits may be set to null, meaning unlimited.
+
+export const EDITABLE_LIMITS = Object.freeze([
+  Object.freeze({ key: "historyDays", label: "History available (days)", min: 30, max: 3650, nullable: false }),
+  Object.freeze({ key: "testsPerMonth", label: "Tests per month", min: 1, max: 10_000, nullable: true }),
+  Object.freeze({ key: "savedStrategies", label: "Saved strategies", min: 1, max: 1000, nullable: false }),
+  Object.freeze({ key: "activeDeployments", label: "Strategies running at once", min: 0, max: 100, nullable: false }),
+  Object.freeze({ key: "translationsPerDay", label: "AI strategy write-ups per day", min: 0, max: 100, nullable: false }),
+]);
+
+/**
+ * Checks owner-edited limits: { free?: { key: number|null }, pro?: {...} }.
+ * Returns { ok: true, value } with only known, in-range keys, or { ok: false, error }.
+ */
+export function validateLimitOverrides(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: "Send the limits for each plan." };
+  const value = {};
+  for (const plan of Object.keys(input)) {
+    if (!PLAN_IDS.includes(plan)) return { ok: false, error: `Unknown plan "${plan}".` };
+    const planInput = input[plan];
+    if (!planInput || typeof planInput !== "object") return { ok: false, error: `Send numbers for ${plan}.` };
+    value[plan] = {};
+    for (const key of Object.keys(planInput)) {
+      const rule = EDITABLE_LIMITS.find((item) => item.key === key);
+      if (!rule) return { ok: false, error: `"${key}" cannot be changed here.` };
+      const raw = planInput[key];
+      if (raw === null) {
+        if (!rule.nullable) return { ok: false, error: `${rule.label} needs a number.` };
+        value[plan][key] = null;
+        continue;
+      }
+      if (!Number.isInteger(raw) || raw < rule.min || raw > rule.max) {
+        return { ok: false, error: `${PLAN_LIMITS[plan].label}: ${rule.label} must be a whole number from ${rule.min} to ${rule.max}${rule.nullable ? ", or unlimited" : ""}.` };
+      }
+      value[plan][key] = raw;
+    }
+  }
+  return { ok: true, value };
+}
+
+/** The plan table with valid owner edits applied; anything invalid is ignored. */
+export function applyLimitOverrides(overrides) {
+  const checked = validateLimitOverrides(overrides ?? {});
+  const edits = checked.ok ? checked.value : {};
+  return Object.freeze(
+    Object.fromEntries(PLAN_IDS.map((plan) => [plan, Object.freeze({ ...PLAN_LIMITS[plan], ...(edits[plan] ?? {}) })])),
+  );
+}

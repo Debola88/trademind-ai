@@ -18,6 +18,7 @@ import { FocusSwitcher } from "@/components/strategy-focus/focus-switcher";
 import { FocusedOverview, FocusedSignals } from "@/components/strategy-focus/focused-views";
 import { FocusedAnalysis } from "@/components/strategy-focus/strategy-analysis";
 import { GettingStarted } from "@/components/strategy-focus/getting-started";
+import { SetupChecklist } from "@/components/strategy-focus/setup-checklist";
 
 /** The strategy in focus: one of the user's running strategies, or the official one. */
 export function OverviewRoute() {
@@ -38,6 +39,7 @@ export function OverviewRoute() {
     <div className="dashboard-stack">
       <FocusSwitcher hint={running} />
       {running ? <UserSignalsPanel /> : <GettingStarted />}
+      <SetupChecklist />
       <Dashboard
         go={go}
         timeframe={chart.timeframe}

@@ -16,7 +16,20 @@ export type BillingView = {
   source: "subscription" | "granted" | null;
   subscription: SubscriptionView | null;
   providers: { stripe: boolean; paystack: boolean };
+  /** The limits in force, including any the owner changed. */
+  plans?: { free: PlanLimits; pro: PlanLimits };
+  /** Payments and refunds, newest first; amounts in the smallest currency unit. */
+  payments?: Array<{ id: string; provider: string; amount: number; currency: string; status: "paid" | "failed" | "refunded"; occurredAt: string }>;
 };
+
+/** "₦5,000.00" / "$12.00" from an amount in the smallest unit. */
+export function formatMoney(minor: number, currency: string) {
+  try {
+    return new Intl.NumberFormat("en-GB", { style: "currency", currency: currency.toUpperCase() }).format(minor / 100);
+  } catch {
+    return `${(minor / 100).toFixed(2)} ${currency.toUpperCase()}`;
+  }
+}
 
 const PROVIDER_NAME = { stripe: "card (Stripe)", paystack: "Paystack" } as const;
 

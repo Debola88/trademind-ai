@@ -5,11 +5,13 @@ import { TRIAL_DAYS } from "./signup-guard";
 
 type Db = Pick<PoolClient, "query">;
 
-export type TokenPurpose = "verify_email" | "reset_password";
+export type TokenPurpose = "verify_email" | "reset_password" | "set_password";
 
 export const TOKEN_LIFETIME_HOURS: Record<TokenPurpose, number> = {
   verify_email: 24,
   reset_password: 1,
+  // An invitation from the team (an account opened for someone): a week to act on it.
+  set_password: 7 * 24,
 };
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -182,7 +184,8 @@ export async function resetPassword(
   const owned = client ?? (await getPool().connect());
   try {
     await owned.query("BEGIN");
-    const userId = await consumeToken(token, "reset_password", owned);
+    // A reset link, or the invitation link of an account the team opened.
+    const userId = (await consumeToken(token, "reset_password", owned)) ?? (await consumeToken(token, "set_password", owned));
     if (!userId) {
       await owned.query("ROLLBACK");
       return false;
@@ -194,6 +197,11 @@ export async function resetPassword(
       [userId, passwordHash],
     );
     await owned.query("DELETE FROM auth_sessions WHERE user_id = $1", [userId]);
+    // Any other reset or invitation link still in an old email stops working too.
+    await owned.query(
+      "UPDATE auth_email_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL AND purpose IN ('reset_password', 'set_password')",
+      [userId],
+    );
     await owned.query("COMMIT");
     return true;
   } catch (error) {
@@ -208,12 +216,23 @@ export async function resetPassword(
   }
 }
 
+/** Refused: deleting this account would leave nobody who can run the admin console. */
+export class LastOwnerError extends Error {
+  constructor() {
+    super("This is the only owner account, so it cannot be deleted. Make another account the owner first.");
+  }
+}
+
 /** Permanently removes a user's account and all account-owned database rows. */
 export async function deleteAccount(userId: string, client?: Db): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return false;
   const owned = client ?? (await getPool().connect());
   try {
     await owned.query("BEGIN");
+    // The last owner cannot be deleted (locks the owner rows so two owners
+    // deleting themselves at once cannot both succeed).
+    const owners = await owned.query<{ id: string }>("SELECT id FROM auth_users WHERE role = 'superadmin' AND is_active = true FOR UPDATE");
+    if (owners.rows.length === 1 && owners.rows[0].id === userId) throw new LastOwnerError();
     await owned.query(
       "DELETE FROM paper_trades WHERE session_id = $1",
       [userId],

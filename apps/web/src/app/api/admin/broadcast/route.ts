@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * Only people who opted in to the category, and are not suppressed, receive a broadcast.
  */
 export async function POST(request: NextRequest) {
-  const auth = await requireAdmin(request);
+  const auth = await requireAdmin(request, "comms.send");
   if (auth.response) return auth.response;
   const parsed = await readJson(request);
   if (parsed.response) return parsed.response;

@@ -81,6 +81,12 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
           <span>Signed-in account</span>
           <strong>{accountEmail || "Loading…"}</strong>
         </div>
+        <div className="settings-info">
+          <span>Your data</span>
+          <a href="/api/account/export" download className="text-[12px] text-brand-300 hover:underline">
+            Download everything we hold about you (JSON)
+          </a>
+        </div>
         <div className="notice-box">
           <Trash2 size={17} />
           <p>

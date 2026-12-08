@@ -1,8 +1,12 @@
 import type { AuthUser } from "@trademind/api/lib/auth";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import {
+  checkUsername,
   CommunityError,
   connect,
+  deletedSince,
+  listPinned,
+  setPinned,
   copySharedStrategy,
   deleteMessage,
   editMessage,
@@ -17,9 +21,12 @@ import {
   postMessage,
   profile,
   report,
+  reportUser,
+  searchPeople,
   setBlock,
   setProfile,
   listShareableTrades,
+  touchPresence,
 } from "@trademind/api/lib/community/store";
 import { recordAdminAction } from "@trademind/api/lib/admin-audit";
 import { adminRefusal } from "./http";
@@ -46,7 +53,26 @@ async function run(work: () => Promise<FlowResult>): Promise<FlowResult> {
   }
 }
 
-export const meFlow = (user: AuthUser) => run(async () => ({ status: 200, body: { me: await getMe(user.id) } }));
+export const meFlow = (user: AuthUser) =>
+  run(async () => {
+    await touchPresence(user.id);
+    return { status: 200, body: { me: await getMe(user.id) } };
+  });
+
+/** Whether a username can be used, checked while the user types. */
+export const usernameCheckFlow = (user: AuthUser, query: URLSearchParams) =>
+  run(async () => ({ status: 200, body: await checkUsername(user.id, query.get("name") ?? "") }));
+
+/** The heartbeat an open app sends, so connections can see the user is online. */
+export const presenceFlow = (user: AuthUser) =>
+  run(async () => {
+    await touchPresence(user.id);
+    return { status: 200, body: { success: true } };
+  });
+
+/** Traders whose username starts with ?search=, to find and connect with. */
+export const searchPeopleFlow = (user: AuthUser, query: URLSearchParams) =>
+  run(async () => ({ status: 200, body: { people: await searchPeople(user.id, query.get("search") ?? "") } }));
 
 export const updateMeFlow = (user: AuthUser, body: unknown) =>
   run(async () => {
@@ -70,7 +96,15 @@ export const messagesFlow = (user: AuthUser, channelId: string, query: URLSearch
       before: isTime(before) ? before! : undefined,
       limit: Number(query.get("limit")) || 50,
     });
-    return { status: 200, body: { messages } };
+    // Deletions since the caller's last check (by the server's clock), so a
+    // deleted message disappears from screens that already show it.
+    const since = query.get("deletedSince");
+    const [sync, pinned] = await Promise.all([
+      deletedSince(user.id, channelId, isTime(since) ? since! : new Date().toISOString()),
+      // At most three, so they ride along with every poll and stay current.
+      listPinned(user.id, channelId),
+    ]);
+    return { status: 200, body: { messages, deleted: sync.ids, serverTime: sync.serverTime, pinned } };
   });
 
 export const postFlow = (user: AuthUser, channelId: string, body: unknown) =>
@@ -103,6 +137,7 @@ export const messageActionFlow = (user: AuthUser, messageId: string, body: unkno
     if (input.action === "edit") await editMessage(user.id, messageId, input.body);
     else if (input.action === "delete") await deleteMessage(user.id, messageId);
     else if (input.action === "report") await report(user.id, { messageId, reason: input.reason, detail: input.detail });
+    else if (input.action === "pin" || input.action === "unpin") await setPinned(user.id, messageId, input.action === "pin");
     else if (input.action === "copy") {
       const strategy = await copySharedStrategy(user.id, messageId, getEntitlements(user).limits.savedStrategies);
       return { status: 201, body: { strategy } };
@@ -114,7 +149,7 @@ export const profileFlow = (user: AuthUser, username: string) => run(async () =>
 
 export const connectionsFlow = (user: AuthUser) => run(async () => ({ status: 200, body: await listConnections(user.id) }));
 
-/** { username, action: "request" | "accept" | "decline" | "remove" | "block" | "unblock" | "message" } */
+/** { username, action: "request" | "accept" | "decline" | "remove" | "block" | "unblock" | "message" | "report", reason?, detail? } */
 export const peopleActionFlow = (user: AuthUser, body: unknown) =>
   run(async () => {
     const input = asObject(body);
@@ -132,6 +167,9 @@ export const peopleActionFlow = (user: AuthUser, body: unknown) =>
         return { status: 200, body: { connection: input.action === "block" ? "blocked" : "none" } };
       case "message":
         return { status: 200, body: { channelId: await openDirectMessage(user.id, username) } };
+      case "report":
+        await reportUser(user.id, { username, reason: input.reason, detail: input.detail });
+        return { status: 200, body: { success: true } };
       default:
         return { status: 400, body: { error: "Unknown action." } };
     }
@@ -139,8 +177,7 @@ export const peopleActionFlow = (user: AuthUser, body: unknown) =>
 
 export const reportsFlow = (user: AuthUser) =>
   run(async () => {
-    if (user.role !== "admin") return { status: 403, body: { error: "Only moderators can see reports." } };
-    const refusal = await adminRefusal(user);
+    const refusal = await adminRefusal(user, "community.moderate");
     if (refusal) return refusal;
     return { status: 200, body: { reports: await listReports() } };
   });
@@ -152,7 +189,7 @@ export const moderateFlow = (user: AuthUser, body: unknown) =>
     if (typeof input.reportId !== "string" || !UUID.test(input.reportId) || !["dismiss", "delete", "timeout", "ban"].includes(action as string)) {
       return { status: 400, body: { error: "Choose a report and an action." } };
     }
-    const refusal = await adminRefusal(user);
+    const refusal = await adminRefusal(user, "community.moderate");
     if (refusal) return refusal;
     await moderate(user.id, {
       reportId: input.reportId,

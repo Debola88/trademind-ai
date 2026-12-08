@@ -6,15 +6,18 @@ import type { PoolClient } from "pg";
 import {
   containsLink,
   extractMentions,
+  isOnline,
   NEW_ACCOUNT_LINK_HOURS,
   normalizeUsername,
   POSTS_PER_MINUTE,
   prepareMessage,
+  USERNAME_HOLD_DAYS,
   usernameProblem,
 } from "@trademind/shared/community/rules";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { can } from "@trademind/shared/permissions";
 import { getPool } from "../market-data-store";
-import { notify } from "../mail/notifications";
+import { markNotificationsReadForLink, notify } from "../mail/notifications";
 import { createStrategy, latestTestsByStrategy } from "../tester-store";
 
 type Db = Pick<PoolClient, "query">;
@@ -29,8 +32,10 @@ export class CommunityError extends Error {
 export type Me = { id: string; username: string | null; displayName: string | null; bio: string | null; isModerator: boolean; bannedUntil: string | null; joinedAt: string };
 
 export async function getMe(userId: string, db: Db = getPool()): Promise<Me> {
-  const result = await db.query<{ id: string; username: string | null; display_name: string | null; bio: string | null; role: string; community_banned_until: Date | null; created_at: Date }>(
-    "SELECT id, username, display_name, bio, role, community_banned_until, created_at FROM auth_users WHERE id = $1",
+  const result = await db.query<{ id: string; username: string | null; display_name: string | null; bio: string | null; role: string; community_banned_until: Date | null; created_at: Date; permissions: string[] | null }>(
+    `SELECT id, username, display_name, bio, role, community_banned_until, created_at,
+            (SELECT array_agg(permission) FROM staff_permissions WHERE user_id = auth_users.id) AS permissions
+       FROM auth_users WHERE id = $1`,
     [userId],
   );
   const row = result.rows[0];
@@ -40,25 +45,73 @@ export async function getMe(userId: string, db: Db = getPool()): Promise<Me> {
     username: row.username,
     displayName: row.display_name,
     bio: row.bio,
-    isModerator: row.role === "admin",
+    // A moderator is the owner, or staff given "community.moderate".
+    isModerator: can({ role: row.role, permissions: row.permissions ?? [] }, "community.moderate"),
     bannedUntil: row.community_banned_until && row.community_banned_until.getTime() > Date.now() ? row.community_banned_until.toISOString() : null,
     joinedAt: row.created_at.toISOString(),
   };
 }
 
-export async function setProfile(userId: string, input: { username?: string; displayName?: string | null; bio?: string | null }, db: Db = getPool()) {
+export type UsernameCheck = { username: string; available: boolean; problem: string | null };
+
+/**
+ * Whether `raw` can be the user's username: the format rules, then whether
+ * another trader has it or is holding it after a recent change. The user's
+ * own current username, and one they gave up themselves, count as available.
+ */
+export async function checkUsername(userId: string, raw: unknown, db: Db = getPool()): Promise<UsernameCheck> {
+  const username = normalizeUsername(raw);
+  const problem = usernameProblem(username);
+  if (problem) return { username, available: false, problem };
+  const result = await db.query<{ taken: boolean; held: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM auth_users WHERE username = $1 AND id <> $2) AS taken,
+            EXISTS (SELECT 1 FROM username_holds WHERE username = $1 AND user_id <> $2 AND held_until > now()) AS held`,
+    [username, userId],
+  );
+  const { taken, held } = result.rows[0] ?? { taken: false, held: false };
+  if (taken) return { username, available: false, problem: "That username already exists." };
+  if (held) return { username, available: false, problem: "That username was just given up by another trader and is not free yet." };
+  return { username, available: true, problem: null };
+}
+
+export async function setProfile(
+  userId: string,
+  input: { username?: string; displayName?: string | null; bio?: string | null },
+  db: Db = getPool(),
+  /** Staff setting a username from the admin console are not held to the once-a-day limit. */
+  { byStaff = false }: { byStaff?: boolean } = {},
+) {
   const me = await getMe(userId, db);
   if (input.username !== undefined) {
-    const username = normalizeUsername(input.username);
-    const problem = usernameProblem(username);
-    if (problem) throw new CommunityError(problem, 400);
-    // Usernames are permanent once chosen, so mentions and history stay meaningful.
-    if (me.username && me.username !== username) throw new CommunityError("Usernames cannot be changed once chosen.", 409);
-    try {
-      await db.query("UPDATE auth_users SET username = $2 WHERE id = $1", [userId, username]);
-    } catch (error) {
-      if ((error as { code?: string }).code === "23505") throw new CommunityError("That username is taken.", 409);
-      throw error;
+    const check = await checkUsername(userId, input.username, db);
+    if (!check.available) throw new CommunityError(check.problem ?? "That username cannot be used.", check.problem && /exists|given up/.test(check.problem) ? 409 : 400);
+    const username = check.username;
+    if (username !== me.username) {
+      if (me.username && !byStaff) {
+        // At most one change a day (choosing a first username is not limited).
+        const recent = await db.query<{ recent: boolean }>(
+          "SELECT username_changed_at > now() - interval '1 day' AS recent FROM auth_users WHERE id = $1",
+          [userId],
+        );
+        if (recent.rows[0]?.recent) throw new CommunityError("You can change your username once a day. Try again tomorrow.", 429);
+      }
+      if (me.username) {
+        // Hold the old name for its owner before giving it up, so nobody can take it in between.
+        // Only the latest old name is held: changing again releases the earlier one.
+        await db.query("DELETE FROM username_holds WHERE user_id = $1 AND username <> $2", [userId, me.username]);
+        await db.query(
+          `INSERT INTO username_holds (username, user_id, held_until) VALUES ($1, $2, now() + ($3 * interval '1 day'))
+           ON CONFLICT (username) DO UPDATE SET user_id = EXCLUDED.user_id, held_until = EXCLUDED.held_until`,
+          [me.username, userId, USERNAME_HOLD_DAYS],
+        );
+      }
+      try {
+        await db.query("UPDATE auth_users SET username = $2, username_changed_at = now() WHERE id = $1", [userId, username]);
+      } catch (error) {
+        // Someone took it between the check and the save.
+        if ((error as { code?: string }).code === "23505") throw new CommunityError("That username already exists.", 409);
+        throw error;
+      }
     }
   }
   if (input.displayName !== undefined) {
@@ -74,6 +127,28 @@ export async function setProfile(userId: string, input: { username?: string; dis
   return getMe(userId, db);
 }
 
+// ---------------------------------------------------------------- presence
+
+export type Presence = { online: boolean; lastSeenAt: string | null };
+
+const presenceOf = (lastSeen: Date | null): Presence => {
+  const lastSeenAt = lastSeen?.toISOString() ?? null;
+  return { online: isOnline(lastSeenAt), lastSeenAt };
+};
+
+/**
+ * Records that the user is active. Called by a heartbeat while the app is
+ * open; at most one write every 30 seconds per user.
+ */
+export async function touchPresence(userId: string, db: Db = getPool()) {
+  await db.query(
+    "UPDATE auth_users SET last_seen_at = now() WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '30 seconds')",
+    [userId],
+  );
+  // One row per user per day they used the app, for active-user history.
+  await db.query("INSERT INTO user_activity_days (user_id, day) VALUES ($1, (now() AT TIME ZONE 'UTC')::date) ON CONFLICT DO NOTHING", [userId]);
+}
+
 async function requireUsername(db: Db, userId: string) {
   const me = await getMe(userId, db);
   if (!me.username) throw new CommunityError("Choose a username first.", 409, "USERNAME_REQUIRED");
@@ -81,8 +156,8 @@ async function requireUsername(db: Db, userId: string) {
 }
 
 export async function findUser(username: string, db: Db = getPool()) {
-  const result = await db.query<{ id: string; username: string; display_name: string | null; bio: string | null; created_at: Date }>(
-    "SELECT id, username, display_name, bio, created_at FROM auth_users WHERE username = $1 AND is_active = true",
+  const result = await db.query<{ id: string; username: string; display_name: string | null; bio: string | null; created_at: Date; last_seen_at: Date | null }>(
+    "SELECT id, username, display_name, bio, created_at, last_seen_at FROM auth_users WHERE username = $1 AND is_active = true",
     [normalizeUsername(username)],
   );
   return result.rows[0] ?? null;
@@ -99,20 +174,38 @@ async function blockedBetween(db: Db, a: string, b: string) {
 
 // ---------------------------------------------------------------- channels
 
-export type ChannelView = { id: string; slug: string | null; name: string; kind: "public" | "dm"; topic: string; readOnly: boolean; unread: number; otherUsername: string | null };
+export type ChannelView = {
+  id: string;
+  slug: string | null;
+  name: string;
+  kind: "public" | "dm";
+  topic: string;
+  readOnly: boolean;
+  unread: number;
+  otherUsername: string | null;
+  /** The other person's status in a direct message, while you are connected. */
+  otherPresence: Presence | null;
+};
 
 export async function listChannels(userId: string, db: Db = getPool()): Promise<ChannelView[]> {
-  const result = await db.query<{ id: string; slug: string | null; name: string; kind: "public" | "dm"; topic: string; read_only: boolean; unread: string; other_username: string | null }>(
+  const result = await db.query<{ id: string; slug: string | null; name: string; kind: "public" | "dm"; topic: string; read_only: boolean; unread: string; other_username: string | null; other_seen: Date | null; other_connected: boolean | null }>(
     `SELECT c.id, c.slug, c.name, c.kind, c.topic, c.read_only,
             COALESCE((SELECT COUNT(*) FROM messages AS m
                        WHERE m.channel_id = c.id AND m.deleted_at IS NULL AND m.author_id <> $1
                          AND m.created_at > cm.last_read_at
                          AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = $1 AND b.blocked_id = m.author_id)), 0)::text AS unread,
-            (SELECT u.username FROM channel_members AS other JOIN auth_users AS u ON u.id = other.user_id
-              WHERE c.kind = 'dm' AND other.channel_id = c.id AND other.user_id <> $1 LIMIT 1) AS other_username
+            dm.username AS other_username, dm.last_seen_at AS other_seen,
+            EXISTS (SELECT 1 FROM user_connections AS uc
+                     WHERE uc.status = 'accepted'
+                       AND ((uc.requester_id = $1 AND uc.addressee_id = dm.id) OR (uc.requester_id = dm.id AND uc.addressee_id = $1))) AS other_connected
        FROM channels AS c
+       LEFT JOIN LATERAL (
+         SELECT u.id, u.username, u.last_seen_at FROM channel_members AS other JOIN auth_users AS u ON u.id = other.user_id
+          WHERE c.kind = 'dm' AND other.channel_id = c.id AND other.user_id <> $1 LIMIT 1
+       ) AS dm ON true
        LEFT JOIN channel_members AS cm ON cm.channel_id = c.id AND cm.user_id = $1
-      WHERE c.kind = 'public' OR cm.user_id IS NOT NULL
+      -- Archived channels are hidden; their history is kept.
+      WHERE (c.kind = 'public' AND c.archived_at IS NULL) OR (c.kind = 'dm' AND cm.user_id IS NOT NULL)
       ORDER BY c.kind DESC, c.position, c.created_at`,
     [userId],
   );
@@ -126,12 +219,13 @@ export async function listChannels(userId: string, db: Db = getPool()): Promise<
     // A public channel the user never opened shows no unread badge.
     unread: Number(row.unread),
     otherUsername: row.other_username,
+    otherPresence: row.kind === "dm" && row.other_connected ? presenceOf(row.other_seen) : null,
   }));
 }
 
 async function channelFor(db: Db, userId: string, channelId: string) {
   const result = await db.query<{ id: string; kind: "public" | "dm"; read_only: boolean; member: boolean }>(
-    `SELECT c.id, c.kind, c.read_only,
+    `SELECT c.id, c.kind, (c.read_only OR c.archived_at IS NOT NULL) AS read_only,
             EXISTS (SELECT 1 FROM channel_members WHERE channel_id = c.id AND user_id = $2) AS member
        FROM channels AS c WHERE c.id = $1`,
     [channelId, userId],
@@ -165,6 +259,8 @@ export async function listMessages(
     `SELECT m.id, m.channel_id, m.author_id, u.username, u.display_name, m.body, m.reply_to, m.attachment, m.edited_at, m.deleted_at, m.created_at
        FROM messages AS m JOIN auth_users AS u ON u.id = m.author_id
       WHERE m.channel_id = $1
+        -- A deleted message is gone for everyone; the row is kept only for moderation.
+        AND m.deleted_at IS NULL
         -- Clients send millisecond timestamps; Postgres keeps microseconds.
         AND ($2::timestamptz IS NULL OR date_trunc('milliseconds', m.created_at) > $2)
         AND ($3::timestamptz IS NULL OR date_trunc('milliseconds', m.created_at) < $3)
@@ -176,15 +272,29 @@ export async function listMessages(
     id: row.id,
     channelId: row.channel_id,
     author: { username: row.username, displayName: row.display_name },
-    // Deleted messages keep their place in the conversation but lose their content.
-    body: row.deleted_at ? "" : row.body,
+    body: row.body,
     replyTo: row.reply_to,
-    attachment: row.deleted_at ? null : row.attachment,
+    attachment: row.attachment,
     editedAt: row.edited_at?.toISOString() ?? null,
-    deleted: Boolean(row.deleted_at),
+    deleted: false,
     createdAt: row.created_at.toISOString(),
     mine: row.author_id === userId,
   }));
+}
+
+/**
+ * Ids of messages in a channel deleted after `since` (the server time of the
+ * viewer's previous check), so screens already showing them can drop them.
+ * Returns the server time to use as the next `since`.
+ */
+export async function deletedSince(userId: string, channelId: string, since: string, db: Db = getPool()) {
+  await channelFor(db, userId, channelId);
+  const result = await db.query<{ id: string; now: Date }>(
+    `SELECT id, now() AS now FROM messages WHERE channel_id = $1 AND deleted_at > $2 ORDER BY deleted_at LIMIT 500`,
+    [channelId, since],
+  );
+  const now = result.rows[0]?.now ?? (await db.query<{ now: Date }>("SELECT now() AS now")).rows[0].now;
+  return { ids: result.rows.map((row) => row.id), serverTime: now.toISOString() };
 }
 
 export async function markRead(userId: string, channelId: string, db: Db = getPool()) {
@@ -194,6 +304,8 @@ export async function markRead(userId: string, channelId: string, db: Db = getPo
      ON CONFLICT (channel_id, user_id) DO UPDATE SET last_read_at = now()`,
     [channelId, userId],
   );
+  // Opening a conversation also clears its bell items (messages, mentions, replies).
+  await markNotificationsReadForLink(userId, `/community?channel=${channelId}`, db);
 }
 
 /** A frozen copy of a saved strategy for sharing: its rules and its latest test. */
@@ -326,6 +438,10 @@ export async function postMessage(
     const other = await db.query<{ user_id: string }>("SELECT user_id FROM channel_members WHERE channel_id = $1 AND user_id <> $2", [channelId, userId]);
     otherMember = other.rows[0]?.user_id ?? null;
     if (!otherMember || (await blockedBetween(db, userId, otherMember))) throw new CommunityError("You cannot message this person.", 403);
+    // A removed or never-accepted connection ends direct messages.
+    if ((await connectionState(db, userId, otherMember)) !== "connected") {
+      throw new CommunityError("You are no longer connected with this trader. Connect again to message them.", 403);
+    }
   }
 
   const recent = await db.query<{ count: string; joined: Date }>(
@@ -339,9 +455,14 @@ export async function postMessage(
     throw new CommunityError("New accounts can post links after their first day. This keeps spam out.", 403);
   }
 
+  let parentAuthor: string | null = null;
   if (input.replyTo) {
-    const parent = await db.query("SELECT 1 FROM messages WHERE id = $1 AND channel_id = $2", [input.replyTo, channelId]);
-    if ((parent.rowCount ?? 0) === 0) throw new CommunityError("The message you replied to is not in this channel.", 400);
+    const parent = await db.query<{ author_id: string; deleted_at: Date | null }>(
+      "SELECT author_id, deleted_at FROM messages WHERE id = $1 AND channel_id = $2",
+      [input.replyTo, channelId],
+    );
+    if (!parent.rows[0]) throw new CommunityError("The message you replied to is not in this channel.", 400);
+    parentAuthor = parent.rows[0].deleted_at ? null : parent.rows[0].author_id;
   }
 
   const inserted = await db.query<{ id: string; created_at: Date }>(
@@ -351,28 +472,52 @@ export async function postMessage(
   await markRead(userId, channelId, db);
   const messageId = inserted.rows[0].id;
 
+  const link = `/community?channel=${channelId}`;
+  const excerpt = (prepared.body || (attachment?.type === "trade" ? `Shared a ${attachment.symbol} trade` : `Shared a strategy: ${attachment?.name}`)).slice(0, 160);
+
+  // A direct message: one bell item per conversation, counting new messages,
+  // cleared when the conversation is opened. It covers mentions and replies
+  // inside the conversation too, so those are not notified separately.
+  if (channel.kind === "dm") {
+    if (otherMember) {
+      await notify(otherMember, {
+        category: "community_digest",
+        title: `New message from @${me.username}`,
+        body: excerpt,
+        link,
+        dedupeKey: `dm:${channelId}`,
+        group: { title: (count) => (count === 1 ? `New message from @${me.username}` : `${count} new messages from @${me.username}`) },
+      }, db);
+    }
+    return { id: messageId, createdAt: inserted.rows[0].created_at.toISOString() };
+  }
+
   // Mentions notify people who can see the message and have not blocked the author.
   const mentioned = extractMentions(prepared.body).filter((name) => name !== me.username);
+  const mentionedIds = new Set<string>();
   for (const name of mentioned) {
     const target = await findUser(name, db);
     if (!target || (await blockedBetween(db, userId, target.id))) continue;
-    if (channel.kind === "dm" && target.id !== otherMember) continue;
+    mentionedIds.add(target.id);
     await notify(target.id, {
       category: "community_digest",
       title: `@${me.username} mentioned you`,
       body: prepared.body.slice(0, 160),
       link: `/community?channel=${channelId}`,
       dedupeKey: `mention:${messageId}:${target.id}`,
-      email: { template: "community-mention", variables: { fromUsername: me.username, channel: channel.kind === "dm" ? "a direct message" : (await channelName(db, channelId)), excerpt: prepared.body.slice(0, 300), url: `/community?channel=${channelId}` } },
+      email: { template: "community-mention", variables: { fromUsername: me.username, channel: await channelName(db, channelId), excerpt: prepared.body.slice(0, 300), url: link } },
     }, db);
   }
-  if (channel.kind === "dm" && otherMember && !mentioned.length) {
-    await notify(otherMember, {
+
+  // A reply tells the author of the original message, unless it is their own
+  // reply, they already got a mention for it, or either has blocked the other.
+  if (parentAuthor && parentAuthor !== userId && !mentionedIds.has(parentAuthor) && !(await blockedBetween(db, userId, parentAuthor))) {
+    await notify(parentAuthor, {
       category: "community_digest",
-      title: `New message from @${me.username}`,
-      body: (prepared.body || (attachment?.type === "trade" ? `Shared a ${attachment.symbol} trade` : `Shared a strategy: ${attachment?.name}`)).slice(0, 160),
-      link: `/community?channel=${channelId}`,
-      dedupeKey: `dm:${messageId}`,
+      title: `@${me.username} replied to your message`,
+      body: excerpt,
+      link,
+      dedupeKey: `reply:${messageId}`,
     }, db);
   }
   return { id: messageId, createdAt: inserted.rows[0].created_at.toISOString() };
@@ -436,12 +581,15 @@ export async function profile(viewerId: string, username: string, db: Db = getPo
       ORDER BY m.created_at DESC LIMIT 10`,
     [user.id],
   );
+  const connection = await connectionState(db, viewerId, user.id);
   return {
     username: user.username,
     displayName: user.display_name,
     bio: user.bio,
     joinedAt: user.created_at.toISOString(),
-    connection: await connectionState(db, viewerId, user.id),
+    connection,
+    // Online status and last seen are shown only between connected traders.
+    presence: connection === "connected" || connection === "self" ? presenceOf(user.last_seen_at) : null,
     sharedStrategies: shared.rows.map((row) => ({
       messageId: row.id,
       channelId: row.channel_id,
@@ -494,8 +642,8 @@ export async function connect(userId: string, username: string, action: "request
 }
 
 export async function listConnections(userId: string, db: Db = getPool()) {
-  const result = await db.query<{ username: string; display_name: string | null; status: string; incoming: boolean }>(
-    `SELECT u.username, u.display_name, c.status, (c.addressee_id = $1) AS incoming
+  const result = await db.query<{ username: string; display_name: string | null; status: string; incoming: boolean; last_seen_at: Date | null }>(
+    `SELECT u.username, u.display_name, c.status, (c.addressee_id = $1) AS incoming, u.last_seen_at
        FROM user_connections AS c
        JOIN auth_users AS u ON u.id = CASE WHEN c.requester_id = $1 THEN c.addressee_id ELSE c.requester_id END
       WHERE (c.requester_id = $1 OR c.addressee_id = $1) AND u.username IS NOT NULL
@@ -503,8 +651,50 @@ export async function listConnections(userId: string, db: Db = getPool()) {
     [userId],
   );
   const pick = (status: string, incoming?: boolean) =>
-    result.rows.filter((row) => row.status === status && (incoming === undefined || row.incoming === incoming)).map((row) => ({ username: row.username, displayName: row.display_name }));
-  return { connected: pick("accepted"), incoming: pick("requested", true), outgoing: pick("requested", false) };
+    result.rows
+      .filter((row) => row.status === status && (incoming === undefined || row.incoming === incoming))
+      .map((row) => ({
+        username: row.username,
+        displayName: row.display_name,
+        // Only accepted connections see each other's status.
+        presence: status === "accepted" ? presenceOf(row.last_seen_at) : null,
+      }));
+  const connected = pick("accepted");
+  // Online first, then most recently seen.
+  connected.sort((a, b) =>
+    Number(b.presence?.online) - Number(a.presence?.online) ||
+    (b.presence?.lastSeenAt ?? "").localeCompare(a.presence?.lastSeenAt ?? ""),
+  );
+  return { connected, incoming: pick("requested", true), outgoing: pick("requested", false) };
+}
+
+export type PersonResult = { username: string; displayName: string | null; connection: ConnectionState };
+
+/**
+ * Finds traders whose username (or display name) starts with `query`, so a
+ * user can look someone up and send a connection request. People who blocked
+ * the searcher are left out; nothing about anyone's activity is revealed.
+ */
+export async function searchPeople(userId: string, query: unknown, db: Db = getPool()): Promise<PersonResult[]> {
+  await requireUsername(db, userId);
+  const text = normalizeUsername(query).replace(/[^a-z0-9_ ]/g, "").slice(0, 40);
+  if (text.length < 2) return [];
+  // Escaped for LIKE: only letters, digits, underscores and spaces remain, and _ is a wildcard.
+  const pattern = `${text.replace(/_/g, "\\_")}%`;
+  const result = await db.query<{ id: string; username: string; display_name: string | null }>(
+    `SELECT u.id, u.username, u.display_name FROM auth_users AS u
+      WHERE u.username IS NOT NULL AND u.is_active = true AND u.id <> $1
+        AND (u.username LIKE $2 OR lower(u.display_name) LIKE $2)
+        AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = u.id AND b.blocked_id = $1)
+      ORDER BY (u.username = $3) DESC, length(u.username), u.username
+      LIMIT 10`,
+    [userId, pattern, text],
+  );
+  const people: PersonResult[] = [];
+  for (const row of result.rows) {
+    people.push({ username: row.username, displayName: row.display_name, connection: await connectionState(db, userId, row.id) });
+  }
+  return people;
 }
 
 /** The direct-message channel with a connected trader, created on first use. */
@@ -552,6 +742,19 @@ export async function report(userId: string, input: { messageId: string; reason:
     `INSERT INTO community_reports (reporter_id, message_id, reported_user_id, reason, detail) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (reporter_id, message_id) DO NOTHING`,
     [userId, input.messageId, row.author_id, input.reason, typeof input.detail === "string" ? input.detail.slice(0, 500) : null],
+  );
+}
+
+/** Reports a trader (their behaviour, profile or direct messages) rather than one message. */
+export async function reportUser(userId: string, input: { username: string; reason: unknown; detail?: unknown }, db: Db = getPool()) {
+  if (!REASONS.includes(input.reason as (typeof REASONS)[number])) throw new CommunityError("Choose a reason.", 400);
+  await requireUsername(db, userId);
+  const other = await findUser(input.username, db);
+  if (!other || other.id === userId) throw new CommunityError("No trader with that username.", 404);
+  await db.query(
+    `INSERT INTO community_reports (reporter_id, message_id, reported_user_id, reason, detail) VALUES ($1, NULL, $2, $3, $4)
+     ON CONFLICT (reporter_id, reported_user_id) WHERE message_id IS NULL AND status = 'open' DO NOTHING`,
+    [userId, other.id, input.reason, typeof input.detail === "string" ? input.detail.slice(0, 500) : null],
   );
 }
 
@@ -625,4 +828,55 @@ export async function copySharedStrategy(userId: string, messageId: string, save
     meta: { ...checked.definition.meta, description: `Copied from @${row.author}. ${checked.definition.meta.description ?? ""}`.trim().slice(0, 300) },
   };
   return createStrategy(userId, definition, savedLimit, db);
+}
+
+/** How many messages a channel may have pinned at once. */
+export const MAX_PINS = 3;
+
+/** Moderators: pin or unpin a message in a public channel. */
+export async function setPinned(userId: string, messageId: string, pinned: boolean, db: Db = getPool()) {
+  const me = await getMe(userId, db);
+  if (!me.isModerator) throw new CommunityError("Only moderators can pin messages.", 403);
+  const found = await db.query<{ channel_id: string; kind: string; pinned_at: Date | null; author_id: string }>(
+    "SELECT m.channel_id, c.kind, m.pinned_at, m.author_id FROM messages AS m JOIN channels AS c ON c.id = m.channel_id WHERE m.id = $1 AND m.deleted_at IS NULL",
+    [messageId],
+  );
+  const message = found.rows[0];
+  if (!message) throw new CommunityError("That message was not found.", 404);
+  if (message.kind !== "public") throw new CommunityError("Only messages in public channels can be pinned.", 409);
+  if (pinned === (message.pinned_at !== null)) return;
+  if (pinned) {
+    const count = await db.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM messages WHERE channel_id = $1 AND pinned_at IS NOT NULL AND deleted_at IS NULL", [message.channel_id]);
+    if ((count.rows[0]?.n ?? 0) >= MAX_PINS) throw new CommunityError(`A channel can have ${MAX_PINS} pinned messages. Unpin one first.`, 409);
+  }
+  await db.query(pinned ? "UPDATE messages SET pinned_at = now(), pinned_by = $2 WHERE id = $1" : "UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = $1 AND $2::uuid IS NOT NULL", [messageId, userId]);
+  await db.query("INSERT INTO moderation_actions (moderator_id, target_user_id, message_id, action) VALUES ($1, $2, $3, $4)", [userId, message.author_id, messageId, pinned ? "pin" : "unpin"]);
+}
+
+/** A channel's pinned messages, newest pin first. Empty before migration 031. */
+export async function listPinned(userId: string, channelId: string, db: Db = getPool()): Promise<MessageView[]> {
+  const result = await db
+    .query<{ id: string; channel_id: string; author_id: string; username: string; display_name: string | null; body: string; reply_to: string | null; attachment: unknown; edited_at: Date | null; created_at: Date }>(
+      `SELECT m.id, m.channel_id, m.author_id, u.username, u.display_name, m.body, m.reply_to, m.attachment, m.edited_at, m.created_at
+         FROM messages AS m JOIN auth_users AS u ON u.id = m.author_id
+        WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL AND m.deleted_at IS NULL
+        ORDER BY m.pinned_at DESC LIMIT $2`,
+      [channelId, MAX_PINS],
+    )
+    .catch((error: { code?: string }) => {
+      if (error.code === "42703") return { rows: [] };
+      throw error;
+    });
+  return result.rows.map((row) => ({
+    id: row.id,
+    channelId: row.channel_id,
+    author: { username: row.username, displayName: row.display_name },
+    body: row.body,
+    replyTo: row.reply_to,
+    attachment: row.attachment,
+    editedAt: row.edited_at?.toISOString() ?? null,
+    deleted: false,
+    createdAt: row.created_at.toISOString(),
+    mine: row.author_id === userId,
+  }));
 }

@@ -5,6 +5,40 @@ export const LAYOUT = {
 };
 
 export const TEMPLATES = {
+  "account-invite": {
+    "meta": {
+      "label": "Account",
+      "category": "transactional",
+      "description": "Sent when the CorraTrade team opens an account for someone.",
+      "preheader": "Your account is ready. Choose a password to sign in.",
+      "layout": true,
+      "variables": {
+        "setPasswordUrl": {
+          "required": true,
+          "sample": "https://corratrade.example/reset-password?token=abc&welcome=1",
+          "description": "The link to choose a password."
+        },
+        "username": {
+          "required": true,
+          "sample": "ada_fx",
+          "description": "The username the account was given."
+        },
+        "planLine": {
+          "required": true,
+          "sample": "Your plan: Pro, free until 6 January 2027.",
+          "description": "The plan the account starts on, in words."
+        },
+        "expiresIn": {
+          "required": true,
+          "sample": "7 days",
+          "description": "How long the link works, in words."
+        }
+      }
+    },
+    "subject": "Your {{brandName}} account is ready",
+    "html": "<h1 class=\"ct-headline\" style=\"margin:0 0 10px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:23px;line-height:30px;font-weight:600;letter-spacing:-0.4px;color:#ECEEF1;\">Your account is ready</h1>\n<p style=\"margin:0 0 0px;font-size:15px;line-height:24px;color:#9A9EA6;\">The {{brandName}} team opened an account for you. Your username is <strong style=\"color:#ECEEF1;\">@{{username}}</strong>.</p>\n<p style=\"margin:8px 0 0;font-size:15px;line-height:24px;color:#9A9EA6;\">{{planLine}}</p>\n<table role=\"presentation\" class=\"ct-button\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:24px 0 0;\">\n<tr><td align=\"center\" bgcolor=\"#D4F94A\" style=\"background-color:#D4F94A;border-radius:999px;\">\n<a href=\"{{setPasswordUrl}}\" style=\"display:inline-block;padding:14px 28px;font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:18px;font-weight:600;color:#07080B;text-decoration:none;border-radius:999px;\">Choose your password</a>\n</td></tr>\n</table>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin-top:20px;background-color:#1E1A10;border:1px solid #3A3018;border-radius:12px;border-collapse:separate;\">\n<tr><td style=\"padding:13px 18px;font-family:'DM Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:20px;color:#F2BF68;\"><span style=\"font-size:10px;\">&#9679;</span>&nbsp;&nbsp;Works once &middot; expires in {{expiresIn}}</td></tr>\n</table>\n<p style=\"margin:16px 0 0;font-size:12px;line-height:19px;color:#6B7079;\">If the button does not work, copy this address into your browser:<br><a href=\"{{setPasswordUrl}}\" style=\"color:#9A9EA6;text-decoration:underline;word-break:break-all;\">{{setPasswordUrl}}</a></p>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin-top:28px;\"><tr><td style=\"border-top:1px solid #23262D;font-size:1px;line-height:1px;\">&nbsp;</td></tr></table>\n<p style=\"margin:18px 0 0;font-size:12px;line-height:20px;color:#6B7079;\">When you first sign in, you will be asked to accept the Terms and Privacy Policy. If you did not expect this email, ignore it and nothing will happen.</p>\n",
+    "text": "Your account is ready\n\nThe {{brandName}} team opened an account for you. Your username is @{{username}}.\n{{planLine}}\n\nChoose a password to sign in: {{setPasswordUrl}}\nThis link works once and expires in {{expiresIn}}. When you first sign in, you will be asked to accept the Terms and Privacy Policy.\n\nIf you did not expect this, ignore this email and nothing will happen.\n"
+  },
   "broker-connection-error": {
     "meta": {
       "label": "Action needed",
