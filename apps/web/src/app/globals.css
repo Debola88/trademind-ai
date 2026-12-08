@@ -1489,8 +1489,17 @@
     @apply w-[min(260px,calc(100vw-44px))] -translate-x-[105%] shadow-[16px_0_45px_rgba(0,0,0,0.5)];
   }
 
+  /* Closed: off-screen and out of the tab order. Visibility switches after the slide. */
+  .sidebar {
+    visibility: hidden;
+  }
+
+  /* Open: visible at once (so its close button can take focus), then slides in.
+     Closing keeps it visible until the slide out has finished. */
   .sidebar-mobile-open {
     @apply translate-x-0;
+    visibility: visible;
+    transition-property: transform, width, box-shadow;
   }
 
   .sidebar-collapsed {
@@ -1509,11 +1518,13 @@
   }
 
   .sidebar-collapsed .brand-row {
-    @apply px-[15px];
+    @apply h-[64px] flex-row justify-start gap-[10px] px-[15px] py-0;
   }
 
-  .sidebar-collapse {
-    @apply hidden;
+  /* On phones this button closes the drawer. */
+  .sidebar-collapse,
+  .sidebar-collapsed .sidebar-collapse {
+    @apply ml-auto;
   }
 
   .main-shell,
@@ -1878,21 +1889,28 @@
     transition: none;
   }
 
-  .mobile-scrim {
-    position: fixed;
-    z-index: 30;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: rgb(7 8 11 / 72%);
-    backdrop-filter: blur(2px);
-    cursor: default;
-  }
+}
 
+/* Behind the open phone drawer: dims the page; a tap on it closes the drawer. */
+.mobile-scrim {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgb(7 8 11 / 72%);
+  backdrop-filter: blur(2px);
+  cursor: default;
+}
+
+@media (min-width: 761px) {
+  .mobile-scrim {
+    display: none;
+  }
 }
 
 /* Action menus open with a short drop from their trigger. */

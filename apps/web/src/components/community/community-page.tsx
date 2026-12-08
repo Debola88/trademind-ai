@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Hash, Megaphone, Pencil, Pin, Plus, Users } from "lucide-react";
+import { AtSign, Contact, Hash, Megaphone, Pencil, Pin, Plus, Users } from "lucide-react";
 import { communityApi, type ChannelView, type Me, type MessageView } from "@/lib/client/community-api";
 import { useChannelFeed } from "@/lib/client/use-channel-feed";
 import { useFeatures } from "@/lib/client/use-features";
 import { cn } from "../ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Composer } from "./composer";
 import { EditProfileDialog } from "./edit-profile-dialog";
 import { FindTraderDialog } from "./find-trader-dialog";
@@ -37,6 +38,8 @@ export function CommunityPage() {
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [finding, setFinding] = useState(false);
+  // Narrow screens: requests, connections and reports open in a dialog (the side column is hidden).
+  const [peopleOpen, setPeopleOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const feed = useChannelFeed(me?.username ? channelId : null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -147,14 +150,20 @@ export function CommunityPage() {
 
       <section className="flex min-h-0 min-w-0 flex-col" aria-label={channel ? `Conversation in ${channel.name}` : "Conversation"}>
         <header className="flex items-center gap-3 border-b border-zinc-800 px-4 py-2.5">
-          <select
-            className="h-8 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 lg:hidden"
-            value={channelId ?? ""}
-            onChange={(event) => setChannelId(event.target.value)}
-            aria-label="Channel"
-          >
-            {channels?.map((item) => <option key={item.id} value={item.id}>{item.kind === "dm" ? "@" : "#"}{item.name}</option>)}
-          </select>
+          <div className="min-w-0 lg:hidden">
+            <select
+              className="h-8 max-w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100"
+              value={channelId ?? ""}
+              onChange={(event) => setChannelId(event.target.value)}
+              aria-label="Channel"
+            >
+              {channels?.map((item) => <option key={item.id} value={item.id}>{item.kind === "dm" ? "@" : "#"}{item.name}</option>)}
+            </select>
+            {/* The other person's online status, shown in the wide header on larger screens. */}
+            {channel?.kind === "dm" && channel.otherPresence && (
+              <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-zinc-500"><PresenceDot presence={channel.otherPresence} /> {presenceLabel(channel.otherPresence)}</p>
+            )}
+          </div>
           <div className="hidden min-w-0 lg:block">
             <h2 className="text-[13px] font-semibold text-zinc-100">{channel ? `${channel.kind === "dm" ? "@" : "#"}${channel.name}` : ""}</h2>
             {channel?.kind === "dm" ? (
@@ -166,6 +175,9 @@ export function CommunityPage() {
             )}
           </div>
           <span className="ml-auto flex items-center gap-1 lg:hidden">
+            <button type="button" onClick={() => setPeopleOpen(true)} className="flex items-center gap-1 rounded px-1.5 py-1 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label={me.isModerator ? "People: requests, connections and reports" : "People: requests and connections"}>
+              <Contact size={13} aria-hidden="true" /> People
+            </button>
             <button type="button" onClick={() => setFinding(true)} className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" aria-label="New message: find a trader"><Plus size={14} aria-hidden="true" /></button>
             <button type="button" onClick={() => setEditingProfile(true)} className="flex items-center gap-1 rounded px-1.5 py-1 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100" aria-label="Edit your profile"><Users size={12} aria-hidden="true" /> @{me.username}</button>
           </span>
@@ -263,6 +275,18 @@ export function CommunityPage() {
       <div className="hidden overflow-y-auto border-l border-zinc-800 lg:block">
         <SidePanel isModerator={me.isModerator} onOpenProfile={setProfileOf} />
       </div>
+
+      {peopleOpen && (
+        <Dialog open onOpenChange={(open) => !open && setPeopleOpen(false)}>
+          <DialogContent className="max-h-[85svh] max-w-100 overflow-y-auto p-0">
+            <DialogHeader className="px-4 pt-4">
+              <DialogTitle className="text-sm font-semibold">People</DialogTitle>
+              <DialogDescription className="text-[11px] text-zinc-400">Connection requests and your connections{me.isModerator ? ", and open reports" : ""}.</DialogDescription>
+            </DialogHeader>
+            <SidePanel isModerator={me.isModerator} onOpenProfile={(username) => { setPeopleOpen(false); setProfileOf(username); }} />
+          </DialogContent>
+        </Dialog>
+      )}
 
       {profileOf && (
         <ProfileDialog

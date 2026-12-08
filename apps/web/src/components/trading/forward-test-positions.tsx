@@ -51,7 +51,8 @@ function TradeList({ trades, empty, chartFor, onChart }: { trades: ForwardTestTr
               side={trade.side === "Long" ? "long" : "short"}
               status={<StatusPill tone="info" dot={false}>Paper</StatusPill>}
               fields={[
-                { label: "Strategy", value: trade.strategyName },
+                // Links to the strategy, as the desktop table does.
+                { label: "Strategy", value: <Link href={`/strategies?open=${trade.deploymentId}`} className="hover:text-zinc-100 hover:underline">{trade.strategyName}</Link> },
                 { label: "Entry", value: price(trade.entry, decimals(trade.symbol)) },
                 { label: "Stop", value: price(trade.stop, decimals(trade.symbol)) },
                 { label: "Target", value: trade.target === null ? "–" : price(trade.target, decimals(trade.symbol)) },

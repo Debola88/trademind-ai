@@ -69,7 +69,7 @@ export function SidePanel({ isModerator, onOpenProfile }: { isModerator: boolean
         {!people ? (
           <div className="h-10 animate-pulse rounded bg-zinc-900" />
         ) : people.connected.length === 0 ? (
-          <p className="text-[11px] leading-5 text-zinc-500">Use + next to Direct messages to find a trader by username, or open anyone&apos;s name in a channel. Once they accept, you can message each other.</p>
+          <p className="text-[11px] leading-5 text-zinc-500">Use the + (new message) button to find a trader by username, or open anyone&apos;s name in a channel. Once they accept, you can message each other.</p>
         ) : (
           <ul className="space-y-1">
             {people.connected.map((person) => (
