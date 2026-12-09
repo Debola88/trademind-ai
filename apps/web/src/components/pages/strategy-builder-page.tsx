@@ -243,7 +243,7 @@ export function StrategyBuilder({
             </div>
             <Button
               variant="secondary"
-              className="button secondary-button full-width h-auto px-[12px] py-[9px] text-[11px]"
+              className="button secondary-button full-width h-auto px-3 py-2.25 text-[11px]"
               onClick={() => go("backtesting")}
             >
               <FlaskConical size={14} /> Backtest strategy
