@@ -26,7 +26,7 @@ import {
   YAxis,
 } from "recharts";
 import { MetricCard, PanelTitle, money, cx } from "./shared";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   getBacktestHistoryDays,
   runLondonMomentumPullback,
@@ -70,6 +70,11 @@ export function Backtesting({
   maxStopAtrByTimeframe: { H1: number; H4: number };
 }) {
   const [symbol, setSymbol] = useState(strategyPair);
+  // The saved pair (Official Signal Settings) loads from this browser just after
+  // the page opens, and can change there: start from it whenever it changes.
+  useEffect(() => {
+    setSymbol(strategyPair);
+  }, [strategyPair]);
   const [entryTimeframe, setEntryTimeframe] = useState<"H1" | "H4">("H1");
   const [balance, setBalance] = useState("10000");
   const [spread, setSpread] = useState("0.4");
@@ -931,11 +936,12 @@ export function Backtesting({
                 <SelectItem value="30D">30 days (1 month)</SelectItem>
                 <SelectItem value="90D">90 days (3 months)</SelectItem>
                 <SelectItem value="180D">180 days (6 months)</SelectItem>
-                <SelectItem value="365D">365 days (1 year)</SelectItem>
-                <SelectItem value="730D">730 days (2 years)</SelectItem>
-                <SelectItem value="1095D">1,095 days (~3 years / 20k candles)</SelectItem>
+                <SelectItem value="365D" disabled={entryTimeframe === "H4"}>365 days (1 year)</SelectItem>
+                <SelectItem value="730D" disabled={entryTimeframe === "H4"}>730 days (2 years)</SelectItem>
+                <SelectItem value="1095D" disabled={entryTimeframe === "H4"}>1,095 days (~3 years / 20k candles)</SelectItem>
               </SelectContent>
             </Select>
+            {entryTimeframe === "H4" && <p className="mt-1 text-[10px] text-zinc-500">H4 history supports windows up to 180 days.</p>}
           </div>
           <div>
             <label className="field-label">INITIAL BALANCE</label>

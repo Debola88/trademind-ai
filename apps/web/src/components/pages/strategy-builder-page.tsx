@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ShieldCheck, BrainCircuit, FlaskConical } from "lucide-react";
 import { PanelTitle } from "./shared";
 import type { PageId, PaperRiskPolicy } from "@trademind/shared/trademind-types";
@@ -33,6 +33,19 @@ export function StrategyBuilder({
 }) {
   const [h1LimitInput, setH1LimitInput] = useState(String(maxStopAtrH1));
   const [h4LimitInput, setH4LimitInput] = useState(String(maxStopAtrH4));
+  const editing = useRef<"h1" | "h4" | null>(null);
+  // The saved limits load from this browser just after the page opens (and can
+  // change elsewhere): follow them, except while that box is being typed in.
+  useEffect(() => {
+    if (editing.current !== "h1") setH1LimitInput(String(maxStopAtrH1));
+  }, [maxStopAtrH1]);
+  useEffect(() => {
+    if (editing.current !== "h4") setH4LimitInput(String(maxStopAtrH4));
+  }, [maxStopAtrH4]);
+  // Enter saves, like leaving the box.
+  const commitOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") event.currentTarget.blur();
+  };
   const isTrendTrading = strategy === "trend-trading";
   const strategyTitle = isTrendTrading ? "Trend Trading" : "Trend Pullback";
 
@@ -146,14 +159,17 @@ export function StrategyBuilder({
                   max="10"
                   step="0.1"
                   value={h1LimitInput}
+                  onFocus={() => (editing.current = "h1")}
+                  onKeyDown={commitOnEnter}
                   onChange={(event) => setH1LimitInput(event.target.value)}
-                  onBlur={() =>
+                  onBlur={() => {
+                    editing.current = null;
                     commitLimit(
                       h1LimitInput,
                       setMaxStopAtrH1,
                       () => setH1LimitInput(String(maxStopAtrH1)),
-                    )
-                  }
+                    );
+                  }}
                 />
               </div>
               <div>
@@ -168,14 +184,17 @@ export function StrategyBuilder({
                   max="10"
                   step="0.1"
                   value={h4LimitInput}
+                  onFocus={() => (editing.current = "h4")}
+                  onKeyDown={commitOnEnter}
                   onChange={(event) => setH4LimitInput(event.target.value)}
-                  onBlur={() =>
+                  onBlur={() => {
+                    editing.current = null;
                     commitLimit(
                       h4LimitInput,
                       setMaxStopAtrH4,
                       () => setH4LimitInput(String(maxStopAtrH4)),
-                    )
-                  }
+                    );
+                  }}
                 />
               </div>
             </div>
