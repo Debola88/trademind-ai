@@ -17,6 +17,8 @@ export type PlanLimits = {
   telegramAlerts: boolean;
   /** The "Is it overfit?" check on a test result. */
   robustnessCheck: boolean;
+  /** Trade journal insights shown; null for all. */
+  journalInsights: number | null;
 };
 
 export declare const PLAN_LIMITS: Readonly<{ free: PlanLimits; pro: PlanLimits }>;

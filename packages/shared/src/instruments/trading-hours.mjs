@@ -93,6 +93,45 @@ export function isMarketOpen(instrument, date) {
   return cachedIntervals(instrument.tradingHours).some(([start, end]) => minute >= start && minute < end);
 }
 
+const STEP_MS = 5 * 60_000;
+
+/**
+ * Minutes the market was open between two moments, in 5-minute steps (close
+ * enough for data-freshness checks). Looks back at most `maxDays`.
+ */
+export function openMinutesBetween(instrument, from, to, maxDays = 4) {
+  const end = to.getTime();
+  const start = Math.max(from.getTime(), end - maxDays * 86_400_000);
+  let minutes = 0;
+  for (let time = start; time < end; time += STEP_MS) {
+    const slice = Math.min(STEP_MS, end - time);
+    if (isMarketOpen(instrument, new Date(time + slice / 2))) minutes += slice / 60_000;
+  }
+  return minutes;
+}
+
+/**
+ * How long the market has been open without a break, and how long it was
+ * closed just before that (both in minutes, in 5-minute steps, looking back
+ * at most `maxHours`). Zeros when it is closed now.
+ */
+export function currentSession(instrument, date, maxHours = 72) {
+  const limit = date.getTime() - maxHours * 3_600_000;
+  let time = date.getTime() - STEP_MS / 2;
+  let openFor = 0;
+  while (time > limit && isMarketOpen(instrument, new Date(time))) {
+    openFor += 5;
+    time -= STEP_MS;
+  }
+  if (openFor === 0) return { openFor: 0, closedBefore: 0 };
+  let closedBefore = 0;
+  while (time > limit && !isMarketOpen(instrument, new Date(time))) {
+    closedBefore += 5;
+    time -= STEP_MS;
+  }
+  return { openFor, closedBefore };
+}
+
 /** Open hours in a normal week; used to estimate how many candles a date range holds. */
 export function openHoursPerWeek(instrument) {
   return cachedIntervals(instrument.tradingHours).reduce((sum, [start, end]) => sum + (end - start), 0) / 60;

@@ -113,3 +113,9 @@ test("the billing client sends the right requests and reports server messages", 
     globalThis.fetch = original;
   }
 });
+
+test("plan table: journal insights read naturally", () => {
+  const rows = Object.fromEntries(comparisonRows().map((row) => [row.label, row]));
+  assert.equal(rows["Trade journal insights"].free, "First insight only");
+  assert.equal(rows["Trade journal insights"].pro, "All");
+});

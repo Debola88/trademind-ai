@@ -35,6 +35,8 @@ export const PLAN_LIMITS = Object.freeze({
     telegramAlerts: false,
     // The "Is it overfit?" check on a test result.
     robustnessCheck: false,
+    // Trade journal insights: Free sees the first one, Pro all of them.
+    journalInsights: 1,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -50,6 +52,7 @@ export const PLAN_LIMITS = Object.freeze({
     propChallenge: "full",
     telegramAlerts: true,
     robustnessCheck: true,
+    journalInsights: null,
   }),
 });
 

@@ -68,6 +68,7 @@ export function describePlan(view: BillingView): string[] {
   return lines;
 }
 
+const insightsText = (value: number | null) => (value === null ? "All" : value === 1 ? "First insight only" : `First ${value}`);
 const countText = (value: number | null) => (value === null ? "Unlimited" : String(value));
 
 const TIMEFRAME_WORDS: Record<string, string> = { M15: "15-minute", H1: "1-hour", H4: "4-hour", D1: "daily" };
@@ -103,6 +104,7 @@ export function comparisonRows(
       pro: plans.pro.propChallenge === "full" ? "Every firm, risk finder, Challenge Guard" : "FTMO 2-Step pass chance",
     },
     { label: "Plain-English findings on each test", free: "Top 2", pro: "All" },
+    { label: "Trade journal insights", free: insightsText(plans.free.journalInsights), pro: insightsText(plans.pro.journalInsights) },
     { label: "\"Is it overfit?\" check", free: plans.free.robustnessCheck ? "Included" : "Not included", pro: plans.pro.robustnessCheck ? "Included" : "Not included" },
     ...(telegramEnabled
       ? [{ label: "Telegram alerts and one-tap approvals", free: plans.free.telegramAlerts ? "Included" : "Not included", pro: plans.pro.telegramAlerts ? "Included" : "Not included" }]

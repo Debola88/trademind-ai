@@ -137,6 +137,17 @@ Under a test report that passed the go-live gate (`packages/shared/src/backtest/
 
 The verdict is **Holds up** (no failures), **Fragile** (one failure) or **Likely overfit** (two or more, or the luck check). The higher-costs re-run is registered as a hidden run (`settings.check = "costs"`), so it can download candles. It is closed as failed, so it never counts as a test result, and it is left out of the test history. Free accounts get 403 if they try to start one.
 
+### Trade journal
+
+Trade History opens with the journal (`components/journal/trade-journal.tsx`, `/api/journal`, migration `034`). For each closed paper or broker trade, the user records:
+
+- whether it followed their rules;
+- how they felt;
+- what happened (fixed tags);
+- a lesson.
+
+From these reviews, `packages/shared/src/journal/journal.mjs` reports groups of at least 5 reviewed trades whose average R differs from the rest by 0.25R or more ("When you break your rules: your trades do worse"), plus the most common mistake. It shows one insight per distinct set of trades, warnings first. Free accounts see the first insight; Pro sees all of them. The existing note on each paper trade (`paper_trades.journal`) is unchanged. Reviews are included in the account data export.
+
 ### Strategy Health
 
 The Overview shows one light per running strategy (`packages/shared/src/strategy-runner/health.mjs`): the live running total of R is compared with what the strategy's own test predicts for that many trades. **Too early** under 10 trades; **On track** inside the normal range; **Watch** more than 2 spreads below it (or, after 30 trades, an average under the test's 95% range); **Off track** more than 3 below, which the drift check already pauses. The drift job sends one "needs a look" notice per 10 trades while a strategy is on Watch. Everyone sees the light; Pro also gets the chart of the live total inside the test's likely range.

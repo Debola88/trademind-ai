@@ -5,6 +5,7 @@ import { MetricCard, PanelTitle, PositionsTable, money } from "./shared";
 import type { Position } from "@trademind/shared/trademind-types";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { TradeJournal } from "@/components/journal/trade-journal";
 
 export function TradeHistory({
   positions,
@@ -54,10 +55,11 @@ export function TradeHistory({
           tone="cyan"
         />
       </div>
+      <TradeJournal />
       <section className="panel">
         <PanelTitle
-          title="Trade journal"
-          subtitle="Persisted paper-trade journal for this browser session"
+          title="Paper trades"
+          subtitle="Every paper trade with its note. Notes are saved to your account."
           action={
             <div className="filter-pills" aria-label="Trade history filter">
               {(["ALL", "OPEN", "CLOSED"] as const).map((value) => (

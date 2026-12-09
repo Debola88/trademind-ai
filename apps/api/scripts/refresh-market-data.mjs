@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getInstrument, INSTRUMENT_SYMBOLS } from "../../../packages/shared/src/instruments/registry.mjs";
-import { isMarketOpen } from "../../../packages/shared/src/instruments/trading-hours.mjs";
+import { currentSession, isMarketOpen, openMinutesBetween } from "../../../packages/shared/src/instruments/trading-hours.mjs";
 
 async function parseEnvFile(url, targetEnv = process.env) {
   let contents;
@@ -98,6 +98,30 @@ export const TIINGO_MAX_REQUESTS_PER_HOUR = 50;
  * two days of hourly, five of 4-hour and ten daily. Still one provider request
  * per market, and any run that was missed is filled in by the next one.
  */
+/**
+ * Temporary provider failures (OANDA answers 504 now and then) are retried
+ * after these pauses. The whole run gets at most RETRY_BUDGET retries, so an
+ * outage cannot push it past the workflow's time limit.
+ */
+export const RETRY_DELAYS_MS = Object.freeze([3_000, 8_000]);
+export const RETRY_BUDGET = 10;
+/** No retry starts after this long into the run (the workflow allows 10 minutes). */
+export const RETRY_WINDOW_MS = 4 * 60_000;
+const RETRYABLE = /HTTP 5\d\d|timed? ?out|timeout|aborted|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i;
+/**
+ * After a market has been closed at least this long (overnight, weekend), its
+ * first candles are thin, so freshness is not judged for the first WARM_UP minutes.
+ */
+const LONG_CLOSE_MINUTES = 180;
+const WARM_UP_MINUTES = 120;
+
+/** An error for a failed reply; 5xx replies are temporary and may be retried. */
+function httpError(message, status) {
+  const error = new Error(message);
+  error.temporary = status >= 500;
+  return error;
+}
+
 export const REFRESH_CANDLES = Object.freeze({ "15min": 96, "1h": 48, "4h": 30, "1day": 10 });
 export const TIINGO_MAX_REQUESTS_PER_DAY = 1_000;
 const DEFAULT_DAILY_API_CALL_BUDGET = 800;
@@ -176,7 +200,31 @@ export async function refreshMarketData({
   schedule = process.env.MARKET_DATA_SCHEDULE ?? "",
   forceRefresh = process.env.MARKET_DATA_FORCE_REFRESH === "true",
   now = new Date(),
+  retryDelaysMs = RETRY_DELAYS_MS,
+  retryBudget = RETRY_BUDGET,
+  retryWindowMs = RETRY_WINDOW_MS,
 } = {}) {
+  // Retries stop when either the count or the time window runs out: a request
+  // that times out takes 45 s, so the count alone could outlast the workflow.
+  let retriesLeft = retryBudget;
+  const retryUntil = Date.now() + retryWindowMs;
+  /** Runs `attempt`, retrying temporary failures (when `allowed`) within the run's budget. */
+  async function withRetry(label, allowed, attempt) {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        return await attempt();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const delay = retryDelaysMs[tries];
+        // Temporary: a 5xx reply (marked by `httpError`) or a timeout / dropped connection.
+        const temporary = (error && typeof error === "object" && error.temporary === true) || RETRYABLE.test(message);
+        if (!allowed || delay === undefined || retriesLeft <= 0 || Date.now() + delay >= retryUntil || !temporary) throw error;
+        retriesLeft -= 1;
+        console.warn(`${label}: ${message} Retrying in ${Math.round(delay / 1000)}s.`);
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
   const apiBaseUrl = apiUrl.replace(/\/+$/, "");
   const allTimeframeConfigs = [
     { timeframe: "15min", maxAgeHours: 1 },
@@ -286,44 +334,47 @@ export async function refreshMarketData({
         if (usesTiingo(symbol)) ingestionRequests += 1;
 
         try {
-          const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${secret}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({
-              symbol,
-              timeframe,
-              mode: "refresh",
-              count: REFRESH_CANDLES[timeframe],
-            }),
-            signal: AbortSignal.timeout(45_000),
-          });
-          const ingestResult = await ingestResponse.json().catch(() => ({}));
-          if (!ingestResponse.ok) {
-            throw new Error(
-              ingestResult.error ?? `Ingestion returned HTTP ${ingestResponse.status}.`,
-            );
-          }
-
-         const params = new URLSearchParams({ symbol, timeframe });
-          const marketResponse = await fetch(
-            `${apiBaseUrl}/api/market?${params}`,
-            {
+          // Provider retries are for OANDA only: a Tiingo retry would spend the
+          // limited Tiingo request budget and break its required spacing.
+          const ingestResult = await withRetry(`${symbol} ${timeframe}`, !usesTiingo(symbol), async () => {
+            const ingestResponse = await fetch(`${apiBaseUrl}/api/market/ingest`, {
+              method: "POST",
               headers: {
                 authorization: `Bearer ${secret}`,
+                "content-type": "application/json",
               },
+              body: JSON.stringify({
+                symbol,
+                timeframe,
+                mode: "refresh",
+                count: REFRESH_CANDLES[timeframe],
+              }),
+              signal: AbortSignal.timeout(45_000),
+            });
+            const result = await ingestResponse.json().catch(() => ({}));
+            if (!ingestResponse.ok) {
+              throw httpError(result.error ?? `Ingestion returned HTTP ${ingestResponse.status}.`, ingestResponse.status);
+            }
+            return result;
+          });
+
+          // Reading the stored candles costs no provider request, so it may be retried for every market.
+          const marketResult = await withRetry(`${symbol} ${timeframe} freshness`, true, async () => {
+            const params = new URLSearchParams({ symbol, timeframe });
+            const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
+              headers: { authorization: `Bearer ${secret}` },
               cache: "no-store",
               signal: AbortSignal.timeout(20_000),
-            },
-          );
-          const marketResult = await marketResponse.json().catch(() => ({}));
-          if (!marketResponse.ok || typeof marketResult.latestCandleAt !== "string") {
-            throw new Error(
-              marketResult.error ?? "Latest stored candle timestamp is unavailable.",
-            );
-          }
+            });
+            const result = await marketResponse.json().catch(() => ({}));
+            if (!marketResponse.ok || typeof result.latestCandleAt !== "string") {
+              throw httpError(
+                result.error ?? (marketResponse.ok ? "Latest stored candle timestamp is unavailable." : `Market data returned HTTP ${marketResponse.status}.`),
+                marketResponse.status,
+              );
+            }
+            return result;
+          });
 
           const latestTime = Date.parse(marketResult.latestCandleAt);
           if (!Number.isFinite(latestTime)) {
@@ -333,9 +384,25 @@ export async function refreshMarketData({
             throw new Error("Latest stored candle timestamp is in the future.");
           }
           const ageHours = (checkedAt.getTime() - latestTime) / 3_600_000;
-          if (symbolOpen && ageHours > timeframeMaxAgeHours) {
+          // Intraday candles: judge staleness by the hours the market was actually
+          // open since the latest candle, so nights, weekends and daily breaks do
+          // not count (US stocks overnight, for example). Daily candles keep the
+          // clock-time limit, which already allows for one closed night; in open
+          // hours a missing daily candle on a stock would go unnoticed for days.
+          const instrument = getInstrument(symbol);
+          const intraday = timeframe !== "1day" && Boolean(instrument?.tradingHours);
+          const openAgeHours = intraday ? openMinutesBetween(instrument, new Date(latestTime), checkedAt) / 60 : ageHours;
+          const session = intraday ? currentSession(instrument, checkedAt) : null;
+          const warmingUp = session !== null && session.closedBefore >= LONG_CLOSE_MINUTES && session.openFor < WARM_UP_MINUTES;
+          if (symbolOpen && warmingUp && openAgeHours > timeframeMaxAgeHours) {
+            console.log(`${symbol} ${timeframe}: the market opened ${session.openFor} minutes ago; freshness is checked once trading has settled.`);
+          }
+          if (symbolOpen && !warmingUp && openAgeHours > timeframeMaxAgeHours) {
+            // Say how much of the gap was trading time when it differs from the clock time.
             throw new Error(
-              `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
+              Math.abs(openAgeHours - ageHours) >= 0.1
+                ? `Latest stored candle is ${ageHours.toFixed(1)} hours old, ${openAgeHours.toFixed(1)} of them while the market was open (maximum ${timeframeMaxAgeHours} open hours).`
+                : `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
             );
           }
 

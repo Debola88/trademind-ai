@@ -26,14 +26,15 @@ export async function exportAccountData(userId: string, db: Db = getPool()) {
     [userId],
   );
   if (profile.length === 0) return null;
-  const [consents, strategies, versions, runs, deployments, signals, paperTrades, brokerConnections, brokerOrders, messages, connections, blocks, notifications, payments, subscriptions] = await Promise.all([
+  const [consents, strategies, versions, runs, deployments, signals, paperTrades, brokerConnections, brokerOrders, messages, connections, blocks, notifications, payments, subscriptions, journal] = await Promise.all([
     rows(db, "SELECT kind, version, granted, created_at FROM consent_records WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT id, name, definition, created_at, updated_at FROM tester_strategies WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT id, strategy_id, definition, created_at FROM tester_strategy_versions WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT id, version_id, pairs, settings, status, report, created_at, completed_at FROM tester_runs WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT id, strategy_id, version_id, name, instruments, mode, status, paused_reason, created_at, stopped_at FROM strategy_deployments WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT id, deployment_id, symbol, direction, entry_timeframe, signal_time, entry_reference, stop_loss, take_profit, status, status_reason FROM strategy_signals WHERE user_id = $1 ORDER BY signal_time", [userId]),
-    rows(db, "SELECT p.* FROM paper_trades AS p JOIN strategy_deployments AS d ON d.id = p.deployment_id WHERE d.user_id = $1 ORDER BY p.opened_at", [userId]),
+    // Manual paper trades belong to the user through session_id; strategy ones through their deployment.
+    rows(db, "SELECT p.* FROM paper_trades AS p WHERE p.session_id = $1 OR p.deployment_id IN (SELECT id FROM strategy_deployments WHERE user_id = $1) ORDER BY p.opened_at", [userId]),
     rows(db, "SELECT id, broker, environment, label, account_id, account_currency, status, created_at FROM broker_connections WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT id, symbol, direction, units, planned_entry, stop_loss, take_profit, state, fill_price, close_price, realized_pnl, account_currency, exit_reason, created_at, closed_at FROM order_intents WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT m.id, c.kind AS channel_kind, c.slug AS channel, m.body, m.created_at, m.edited_at, m.deleted_at FROM messages AS m JOIN channels AS c ON c.id = m.channel_id WHERE m.author_id = $1 ORDER BY m.created_at", [userId]),
@@ -43,6 +44,7 @@ export async function exportAccountData(userId: string, db: Db = getPool()) {
     rows(db, "SELECT category, title, body, link, read_at, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at", [userId]),
     rows(db, "SELECT provider, amount, currency, status, occurred_at FROM billing_payments WHERE user_id = $1 ORDER BY occurred_at", [userId]),
     rows(db, "SELECT provider, status, current_period_end, cancel_at_period_end, price_amount, currency, billing_interval, created_at FROM billing_subscriptions WHERE user_id = $1", [userId]),
+    rows(db, "SELECT trade_kind, trade_id, followed_plan, moods, tags, lesson, created_at, updated_at FROM trade_journal WHERE user_id = $1 ORDER BY created_at", [userId]),
   ]);
   return {
     exportedAt: new Date().toISOString(),
@@ -55,6 +57,7 @@ export async function exportAccountData(userId: string, db: Db = getPool()) {
     runningStrategies: deployments,
     signals,
     paperTrades,
+    tradeJournal: journal,
     brokerConnections,
     brokerOrders,
     community: { messages, connections, blocks },

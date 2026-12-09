@@ -86,6 +86,10 @@
       "types": "./src/backtest/report.d.mts",
       "import": "./src/backtest/report.mjs"
     },
+    "./journal/journal": {
+      "types": "./src/journal/journal.d.mts",
+      "import": "./src/journal/journal.mjs"
+    },
     "./prop/rulesets": {
       "types": "./src/prop/rulesets.d.mts",
       "import": "./src/prop/rulesets.mjs"
