@@ -11,6 +11,7 @@ import { ForwardTestReportCard } from "@/components/strategies/forward-test-repo
 import { cn } from "@/components/ui/button";
 import { MarketCard } from "./strategy-checks";
 import { ChallengeMeters } from "@/components/strategies/prop-progress";
+import { StrategyHealthCard } from "@/components/strategies/strategy-health-card";
 
 // Overview for one of the user's running strategies: how it is doing, a chart
 // of one of its markets with that market's latest check, its forward test
@@ -139,6 +140,9 @@ export function StrategyOverview({ detail }: { detail: DeploymentDetail }) {
           )}
         </section>
       </div>
+
+      {/* Every running strategy's health, right under this one's forward test. */}
+      <StrategyHealthCard />
     </div>
   );
 }

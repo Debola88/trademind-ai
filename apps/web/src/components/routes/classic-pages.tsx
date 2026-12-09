@@ -29,7 +29,6 @@ export function OverviewRoute() {
     return (
       <div className="dashboard-stack">
         <FocusSwitcher />
-        <StrategyHealthCard />
         <FocusedOverview deployment={focus.deployment} />
       </div>
     );
