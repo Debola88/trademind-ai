@@ -414,6 +414,18 @@ export async function refreshMarketData({
     }
   }
 
+  // Retry Telegram alerts that could not be sent at once (most go out immediately).
+  try {
+    const telegramResponse = await fetch(`${apiBaseUrl}/api/jobs/send-telegram`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}`, "x-job-trigger": "market-refresh" },
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!telegramResponse.ok && telegramResponse.status !== 404) console.warn(`Telegram retries returned ${telegramResponse.status}.`);
+  } catch (error) {
+    console.warn(`Telegram retries were skipped: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   // Automate the forward test after trying all market-data refreshes. A failure
   // in an optional chart timeframe should not skip the hourly paper-trade sync.
   let autoSyncError = null;

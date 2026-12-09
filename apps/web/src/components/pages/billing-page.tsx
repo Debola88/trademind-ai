@@ -217,7 +217,7 @@ export function BillingPage() {
               </tr>
             </thead>
             <tbody>
-              {comparisonRows(view?.plans, { cfdEnabled: features?.cfd, nlStrategyEnabled: features?.nlStrategy }).map((row) => (
+              {comparisonRows(view?.plans, { cfdEnabled: features?.cfd, nlStrategyEnabled: features?.nlStrategy, telegramEnabled: features?.telegram }).map((row) => (
                 <tr key={row.label} className="border-t border-zinc-800">
                   <td className="py-2 pr-3 text-zinc-100">{row.label}</td>
                   <td className="py-2 pr-3">{row.free}</td>

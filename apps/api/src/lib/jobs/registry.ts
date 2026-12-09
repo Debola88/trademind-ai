@@ -6,6 +6,7 @@ import type { JobDefinition } from "./runner";
 import { pauseDriftedStrategies } from "../strategy-runner/drift-check";
 import { runDeployments } from "../strategy-runner/run";
 import { sendQueuedEmails } from "../mail/outbox";
+import { sendQueuedTelegram } from "../telegram/send";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
 import { expireApprovals, reconcileOpenOrders } from "../execution/service";
 import { runDailyAdmin } from "../admin/daily";
@@ -49,6 +50,13 @@ const jobs: JobDefinition[] = [
     description: "Sends queued emails through Resend, retrying failures with backoff.",
     async run({ db, now }) {
       return sendQueuedEmails({ db, now });
+    },
+  },
+  {
+    name: "send-telegram",
+    description: "Retries Telegram alerts that could not be sent at once.",
+    async run({ db }) {
+      return sendQueuedTelegram({ db });
     },
   },
   {

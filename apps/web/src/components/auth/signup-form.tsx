@@ -94,7 +94,7 @@ export default function SignupForm({ open }: { open: boolean }) {
   return (
     <AuthCard
       title="Create your account"
-      subtitle="Test trading strategies on historical data, with costs included. Every new account starts with 3 days of Pro, free, no card needed."
+      subtitle="Test trading strategies on historical data, with costs included. Every new account starts with 7 days of Pro, free, no card needed."
       footer={
         <>
           Already have an account?{" "}

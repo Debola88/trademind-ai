@@ -78,6 +78,18 @@
       "types": "./src/backtest/report.d.mts",
       "import": "./src/backtest/report.mjs"
     },
+    "./prop/rulesets": {
+      "types": "./src/prop/rulesets.d.mts",
+      "import": "./src/prop/rulesets.mjs"
+    },
+    "./prop/guard": {
+      "types": "./src/prop/guard.d.mts",
+      "import": "./src/prop/guard.mjs"
+    },
+    "./prop/simulate": {
+      "types": "./src/prop/simulate.d.mts",
+      "import": "./src/prop/simulate.mjs"
+    },
     "./tester/entitlements": {
       "types": "./src/tester/entitlements.d.mts",
       "import": "./src/tester/entitlements.mjs"

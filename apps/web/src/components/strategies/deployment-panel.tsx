@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ForwardTestReportCard } from "./forward-test-report";
+import { PropProgress } from "./prop-progress";
 import * as Tabs from "@radix-ui/react-tabs";
 import Link from "next/link";
 import { GitCompareArrows, Pause, Play, Square } from "lucide-react";
@@ -131,6 +132,15 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                 <Link href="/positions" className="mt-2 inline-block text-brand-300 hover:underline">Open positions</Link>
               </section>
             )}
+
+            <PropProgress
+              mode={deployment.mode}
+              setup={deployment.propChallenge}
+              state={detail.challenge}
+              access={detail.propChallenge}
+              busy={busy}
+              onChange={(next) => void change(next)}
+            />
 
             {deployment.hasUnpublishedChanges && (
               <section className="mt-3 rounded-lg border border-sky-400/25 bg-sky-950/20 p-3" aria-label="Unpublished changes">

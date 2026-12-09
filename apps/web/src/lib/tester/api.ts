@@ -48,6 +48,14 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 const json = (value: unknown) => JSON.stringify(value);
 
+/** The server takes at most 100 KB; the packed trade log is the only part that can be left out. */
+const UPLOAD_LIMIT_BYTES = 95_000;
+export function withinUploadLimit<T extends { report: StoredReport } | { error: string }>(outcome: T): T {
+  if (!("report" in outcome) || !outcome.report.tradeLog) return outcome;
+  if (new Blob([JSON.stringify(outcome)]).size <= UPLOAD_LIMIT_BYTES) return outcome;
+  return { ...outcome, report: { ...outcome.report, tradeLog: null } };
+}
+
 export const testerApi = {
   listStrategies: () => call<{ strategies: SavedStrategy[]; limit: number | null }>("/api/tester/strategies"),
   saveStrategy: (definition: unknown) =>
@@ -64,5 +72,5 @@ export const testerApi = {
       body: json(input),
     }),
   completeRun: (id: string, outcome: { report: StoredReport } | { error: string }) =>
-    call<{ success: true }>(`/api/tester/runs/${id}/complete`, { method: "POST", body: json(outcome) }),
+    call<{ success: true }>(`/api/tester/runs/${id}/complete`, { method: "POST", body: json(withinUploadLimit(outcome)) }),
 };

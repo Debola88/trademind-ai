@@ -25,8 +25,14 @@ export const PLAN_LIMITS = Object.freeze({
     // Strategies running live (signals or paper trades) at the same time.
     activeDeployments: 1,
     // Strategies described in words and turned into rules by the AI, per UTC
-    // day. A Pro feature: the 3-day trial includes it.
+    // day. A Pro feature: the 7-day trial includes it.
     translationsPerDay: 0,
+    // Prop challenge simulator: "basic" is the pass chance for one preset
+    // (FTMO 2-Step); "full" adds every firm, custom rules, the risk finder and
+    // Challenge Guard on running strategies.
+    propChallenge: "basic",
+    // Alerts and trade approvals in Telegram.
+    telegramAlerts: false,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -39,6 +45,8 @@ export const PLAN_LIMITS = Object.freeze({
     savedStrategies: 50,
     activeDeployments: 5,
     translationsPerDay: 2,
+    propChallenge: "full",
+    telegramAlerts: true,
   }),
 });
 

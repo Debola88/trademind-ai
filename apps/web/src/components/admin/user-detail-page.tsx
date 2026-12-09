@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import type { AdminUserRow } from "@trademind/api/lib/admin/users";
 import { ADMIN_TABS } from "@trademind/shared/permissions";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { useConfirm } from "../ui/confirm-dialog";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { ago, dateTime, day, Pill, planLabel, rValue, Section, STATUS_TONE } from "./admin-format";
@@ -79,6 +79,38 @@ function PlanDialog({ user, onClose, onSave }: { user: AdminUserRow; onClose: ()
   );
 }
 
+/** Corrects the account's email. Typed twice, because a typo is usually why it needs changing. */
+function EmailDialog({ user, onClose, onSave }: { user: AdminUserRow; onClose: () => void; onSave: (email: string) => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const clean = email.trim().toLowerCase();
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+  const matches = clean === again.trim().toLowerCase();
+  const problem = !email ? "" : !valid ? "That does not look like an email address." : again && !matches ? "The two addresses do not match." : clean === user.email ? "That is already their email address." : "";
+  const field = "mt-1 h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 text-[13px] text-zinc-100";
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="max-w-110">
+        <DialogHeader>
+          <DialogTitle className="text-sm font-semibold">Change email</DialogTitle>
+          <DialogDescription className="text-[11px] leading-5 text-zinc-400">
+            Now: <span className="font-mono text-zinc-200">{user.email}</span>. They sign in with the new address from now on. Any unused links sent to the old address stop working. You will be asked for your authenticator code.
+          </DialogDescription>
+        </DialogHeader>
+        <label className="mt-3 block text-[11px] text-zinc-300">New email<input type="email" value={email} onChange={(event) => setEmail(event.target.value.slice(0, 254))} autoComplete="off" className={field} /></label>
+        <label className="mt-3 block text-[11px] text-zinc-300">Type it again<input type="email" value={again} onChange={(event) => setAgain(event.target.value.slice(0, 254))} onPaste={(event) => event.preventDefault()} autoComplete="off" className={field} /></label>
+        {(problem || error) && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error || problem}</p>}
+        <DialogFooter className="mt-4">
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button size="sm" disabled={busy || !valid || !matches || clean === user.email} onClick={() => { setBusy(true); setError(""); onSave(clean).then(onClose, (cause) => { setError(cause instanceof Error ? cause.message : "Not saved."); setBusy(false); }); }}>{busy ? "Saving…" : "Save email"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function UsernameDialog({ user, onClose, onSave }: { user: AdminUserRow; onClose: () => void; onSave: (username: string) => Promise<void> }) {
   const [value, setValue] = useState(user.username ?? "");
   const [usable, setUsable] = useState(false);
@@ -105,7 +137,7 @@ export function UserDetailPage({ id, can: abilities }: { id: string; can: Abilit
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [dialog, setDialog] = useState<"plan" | "username" | null>(null);
+  const [dialog, setDialog] = useState<"plan" | "username" | "email" | null>(null);
   const [note, setNote] = useState("");
 
   const load = useCallback(() => {
@@ -150,6 +182,7 @@ export function UserDetailPage({ id, can: abilities }: { id: string; can: Abilit
         </dl>
         <div className="mt-4 flex flex-wrap gap-2">
           {abilities.plans && <Button size="sm" variant="secondary" onClick={() => setDialog("plan")}>Change plan</Button>}
+          {abilities.support && user.role !== "superadmin" && <Button size="sm" variant="secondary" onClick={() => setDialog("email")}>Change email</Button>}
           {abilities.support && <Button size="sm" variant="secondary" onClick={() => setDialog("username")}>{user.username ? "Change username" : "Give a username"}</Button>}
           {abilities.support && <Button size="sm" variant="secondary" onClick={() => void run({ action: "reset_password" }, "A password reset link was sent.")}>Send password reset</Button>}
           {abilities.support && user.status === "unconfirmed" && <Button size="sm" variant="secondary" onClick={() => void run({ action: "resend_confirmation" }, "The confirmation email was sent again.")}>Resend confirmation</Button>}
@@ -244,6 +277,7 @@ export function UserDetailPage({ id, can: abilities }: { id: string; can: Abilit
       </div>
 
       {dialog === "plan" && <PlanDialog user={user} onClose={() => setDialog(null)} onSave={(body) => act(body, "Plan changed.")} />}
+      {dialog === "email" && <EmailDialog user={user} onClose={() => setDialog(null)} onSave={(email) => act({ action: "email", email }, `Email changed to ${email}.`)} />}
       {dialog === "username" && <UsernameDialog user={user} onClose={() => setDialog(null)} onSave={(username) => act({ action: "username", username }, "Username saved.")} />}
     </div>
   );

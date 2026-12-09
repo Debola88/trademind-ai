@@ -11,6 +11,9 @@ import { LEGAL_CHANGES, LEGAL_UPDATED, PRIVACY_VERSION, TERMS_VERSION } from "@t
 import { consentCovers, currentConsents, recordConsent, type ConsentEvidence, type ConsentKind } from "../consent/store";
 import { getPool } from "../market-data-store";
 import { queueEmail } from "./outbox";
+import { siteUrl } from "../email";
+import { queueTelegram } from "../telegram/send";
+import type { InlineButton } from "../telegram/config";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -40,7 +43,22 @@ export type NotifyInput = {
    */
   group?: { title: (count: number) => string };
   email?: { template: string; variables: Record<string, unknown> };
+  /** Buttons on the Telegram message (Pro users with Telegram linked), or false to keep it off Telegram. */
+  telegram?: { buttons?: InlineButton[] } | false;
 };
+
+/** The notification as a plain Telegram message, with a link back to the app. */
+export function telegramText(input: Pick<NotifyInput, "title" | "body" | "link">) {
+  let link = "";
+  if (input.link) {
+    try {
+      link = `\n${siteUrl()}${input.link}`;
+    } catch {
+      link = "";
+    }
+  }
+  return `${input.title}${input.body ? `\n${input.body}` : ""}${link}`;
+}
 
 /**
  * One bell item per group key. A new event bumps an unread item's count and
@@ -102,6 +120,14 @@ export async function notify(userId: string, input: NotifyInput, db: Db = getPoo
       );
     }
   }
+  if (input.telegram !== false) {
+    await queueTelegram(
+      userId,
+      input.category,
+      { text: telegramText(input), buttons: input.telegram?.buttons ?? null, dedupeKey: input.dedupeKey ?? null },
+      db,
+    );
+  }
 }
 
 export type NotificationItem = { id: string; category: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string };
@@ -147,14 +173,26 @@ export async function clearNotifications(userId: string, db: Db = getPool()) {
 
 // ------------------------------------------------------------- preferences
 
-export type PreferenceView = { id: NotificationCategory; label: string; description: string; inApp: boolean; email: boolean; emailLocked: boolean };
+export type PreferenceView = {
+  id: NotificationCategory;
+  label: string;
+  description: string;
+  inApp: boolean;
+  email: boolean;
+  emailLocked: boolean;
+  /** Sent to Telegram when linked (Pro); null for categories that never go there. */
+  telegram: boolean | null;
+};
+
+const TELEGRAM_CATEGORY_IDS = new Set<string>(["trade_alerts", "account"]);
 
 export async function getPreferences(userId: string, db: Db = getPool()) {
   const [rows, consents] = await Promise.all([
-    db.query<{ category: string; in_app: boolean }>("SELECT category, in_app FROM notification_preferences WHERE user_id = $1", [userId]),
+    db.query<{ category: string; in_app: boolean; telegram: boolean }>("SELECT category, in_app, telegram FROM notification_preferences WHERE user_id = $1", [userId]),
     currentConsents(userId, db),
   ]);
   const inApp = new Map(rows.rows.map((row) => [row.category, row.in_app]));
+  const telegram = new Map(rows.rows.map((row) => [row.category, row.telegram]));
   const preferences: PreferenceView[] = NOTIFICATION_CATEGORIES.map((category) => ({
     id: category.id,
     label: category.label,
@@ -162,6 +200,7 @@ export async function getPreferences(userId: string, db: Db = getPool()) {
     inApp: inApp.get(category.id) ?? true,
     email: category.emailConsent ? consentCovers(consents[category.emailConsent as ConsentKind], 1) : true,
     emailLocked: category.emailConsent === null,
+    telegram: TELEGRAM_CATEGORY_IDS.has(category.id) ? telegram.get(category.id) ?? true : null,
   }));
   return {
     preferences,
@@ -171,7 +210,7 @@ export async function getPreferences(userId: string, db: Db = getPool()) {
 
 export async function setPreference(
   userId: string,
-  change: { category: NotificationCategory; inApp?: boolean; email?: boolean },
+  change: { category: NotificationCategory; inApp?: boolean; email?: boolean; telegram?: boolean },
   evidence: ConsentEvidence,
   db: Db = getPool(),
 ) {
@@ -182,6 +221,13 @@ export async function setPreference(
       `INSERT INTO notification_preferences (user_id, category, in_app) VALUES ($1, $2, $3)
        ON CONFLICT (user_id, category) DO UPDATE SET in_app = EXCLUDED.in_app, updated_at = now()`,
       [userId, change.category, change.inApp],
+    );
+  }
+  if (change.telegram !== undefined && TELEGRAM_CATEGORY_IDS.has(change.category)) {
+    await db.query(
+      `INSERT INTO notification_preferences (user_id, category, telegram) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, category) DO UPDATE SET telegram = EXCLUDED.telegram, updated_at = now()`,
+      [userId, change.category, change.telegram],
     );
   }
   if (change.email !== undefined && category.emailConsent) {

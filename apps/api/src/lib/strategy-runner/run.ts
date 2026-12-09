@@ -24,6 +24,7 @@ import { latestConversionRates } from "../market-data/conversion";
 import { fetchProviderQuote, type ProviderQuote } from "../market-data/providers";
 import { notify, type NotifyInput } from "../mail/notifications";
 import { closeIntent, handleBrokerSignal, type SignalForExecution, type SignalOutcome } from "../execution/service";
+import { applyChallengeGuard } from "../prop/guard-store";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -84,6 +85,8 @@ type ActiveDeployment = {
   paper_starting_balance: string;
   definition: unknown;
   definition_hash: string;
+  /** Set when the strategy runs a prop-firm challenge (Challenge Guard). */
+  prop_challenge: unknown;
 };
 
 type OpenPaperTrade = {
@@ -408,6 +411,14 @@ async function handleEntry(
     return;
   }
 
+  // Challenge Guard: keep a prop-firm challenge inside the firm's limits.
+  const guarded = await applyChallengeGuard(db, deployment, now, deps.notify);
+  if (guarded) {
+    await db.query("UPDATE strategy_signals SET status = 'SKIPPED', status_reason = $2 WHERE id = $1", [signalId, guarded.slice(0, 300)]);
+    summary.skipped.push({ deploymentId: deployment.id, symbol: instrument.symbol, reason: guarded });
+    return;
+  }
+
   if (deployment.mode === "broker") {
     // The execution service decides, notifies (approval or fill) and records the order.
     const outcome = await deps.execution.onSignal({
@@ -489,7 +500,7 @@ export async function runDeployments({ db, now = new Date(), deps = databaseRunn
     // Paused and stopped deployments are included while they still have open
     // paper trades: those keep being managed to their exits, but nothing new opens.
     `SELECT d.id, d.status, d.user_id, d.version_id, d.name, d.instruments, d.mode, d.broker_connection_id, d.paper_starting_balance::text,
-            v.definition, v.definition_hash
+            v.definition, v.definition_hash, d.prop_challenge
        FROM strategy_deployments AS d
        JOIN tester_strategy_versions AS v ON v.id = d.version_id
       WHERE d.status = 'active'

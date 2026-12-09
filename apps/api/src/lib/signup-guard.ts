@@ -17,7 +17,7 @@ import { getPool } from "./market-data-store";
 type Db = Pick<PoolClient, "query">;
 
 export const SIGNUPS_PER_NETWORK_PER_DAY = 3;
-export const TRIAL_DAYS = 3;
+export const TRIAL_DAYS = 7;
 
 export type DeviceSignals = { deviceId: string; fingerprint: string | null; ip: string };
 type Hashed = { cookie: string; fingerprint: string | null; network: string };

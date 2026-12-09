@@ -4,6 +4,7 @@
 // computed from out-of-sample trades only. Each trade needs: symbol, direction,
 // entryTime, exitReason, netR, closedInWindow.
 import { evaluateGoLiveGate, monteCarloRisk, summarizeR } from "../strategy-validation.mjs";
+import { encodeTradeLog } from "../prop/simulate.mjs";
 
 const SESSIONS = [
   { key: "Asia (00-07 UTC)", from: 0, to: 7 },
@@ -76,5 +77,7 @@ export function buildReport(results, { monteCarloRuns = 2000, riskPercent = 1 } 
         ),
       }));
     })(),
+    // The closed trades themselves (packed), for the prop challenge simulator.
+    tradeLog: encodeTradeLog(trades),
   };
 }

@@ -65,11 +65,12 @@ export async function updatePreferencesFlow(user: AuthUser, body: unknown, evide
   if (!category) return { status: 400, body: { error: "Unknown notification category." } };
   const inApp = typeof input.inApp === "boolean" ? input.inApp : undefined;
   const email = typeof input.email === "boolean" ? input.email : undefined;
-  if (inApp === undefined && email === undefined) return { status: 400, body: { error: "Nothing to change." } };
+  const telegram = typeof input.telegram === "boolean" ? input.telegram : undefined;
+  if (inApp === undefined && email === undefined && telegram === undefined) return { status: 400, body: { error: "Nothing to change." } };
   if (email === false && category.emailConsent === null) {
     return { status: 400, body: { error: "Account and security emails cannot be turned off." } };
   }
-  await setPreference(user.id, { category: category.id as NotificationCategory, inApp, email }, consentEvidence);
+  await setPreference(user.id, { category: category.id as NotificationCategory, inApp, email, telegram }, consentEvidence);
   return preferencesFlow(user);
 }
 

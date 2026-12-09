@@ -23,6 +23,7 @@ import { notify, type NotifyInput } from "../mail/notifications";
 import { isTwoFactorEnabled } from "../two-factor/store";
 import { openConnection, recordConnectionFailure, recordConnectionSuccess, type LiveConnection } from "../brokers/connections-store";
 import { BrokerError } from "../brokers/types";
+import { approvalButtons } from "../telegram/config";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -203,6 +204,7 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
       body: `${signal.deploymentName} · risk ${money(plan.riskAmount, live.view.accountCurrency)} · until ${signal.expiresAt.toISOString().slice(11, 16)} UTC`,
       link: "/approvals",
       dedupeKey: `approval:${intentId}`,
+      telegram: { buttons: approvalButtons(intentId) },
       email: {
         template: "trade-approval-request",
         variables: {

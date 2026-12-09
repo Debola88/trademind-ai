@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<string, string> = {
   "user.delete": "Deleted an account",
   "user.export": "Downloaded an account's data",
   "user.username": "Changed a username",
+  "user.email": "Changed an email address",
   "user.reset_password": "Sent a password reset",
   "user.password_link": "Created a password link (owner)",
   "user.resend_confirmation": "Resent the email confirmation",

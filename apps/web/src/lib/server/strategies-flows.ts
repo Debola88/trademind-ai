@@ -27,6 +27,9 @@ import { track } from "@trademind/api/lib/analytics/track";
 import { EVENTS } from "@trademind/shared/analytics/events";
 import type { FlowResult } from "./account-flows";
 import { marketAccessFor } from "./market-access";
+import { normalizeRuleset, propRuleset } from "@trademind/shared/prop/rulesets";
+import type { ChallengeState } from "@trademind/shared/prop/guard";
+import { loadChallengeState } from "@trademind/api/lib/prop/guard-store";
 
 // My strategies: saved strategies, what is running, and the changes users make
 // to what is running. Plain functions of (user, input, dependencies).
@@ -58,6 +61,8 @@ export type StrategiesDeps = {
   getDeployment: typeof getDeployment;
   events: typeof listDeploymentEvents;
   signals: typeof listStrategySignals;
+  /** Where each prop challenge stands (optional: older callers and tests leave it out). */
+  challengeStates?: (deployments: Deployment[]) => Promise<Record<string, ChallengeState>>;
   deploymentTrades: (userId: string, deploymentId: string) => Promise<DeploymentTrade[]>;
   forwardTrades: (userId: string) => Promise<ForwardTestTrade[]>;
   forwardTestInputs: typeof forwardTestInputs;
@@ -159,6 +164,16 @@ export const realStrategiesDeps: StrategiesDeps = {
   getDeployment,
   events: listDeploymentEvents,
   signals: listStrategySignals,
+  async challengeStates(deployments) {
+    const states: Record<string, ChallengeState> = {};
+    const now = new Date();
+    for (const deployment of deployments) {
+      if (!deployment.propChallenge || deployment.status === "stopped") continue;
+      const loaded = await loadChallengeState(getPool(), deployment.id, deployment.propChallenge, now);
+      if (loaded) states[deployment.id] = loaded.state;
+    }
+    return states;
+  },
   deploymentTrades: listDeploymentTrades,
   forwardTrades: listForwardTestTrades,
   forwardTestInputs,
@@ -247,6 +262,7 @@ export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): P
     deps.latestTests(user.id),
     deps.performance(user.id),
   ]);
+  const challenges = (await deps.challengeStates?.(deployments)) ?? {};
   const byStrategy = new Map(deployments.filter((d) => d.strategyId).map((d) => [d.strategyId!, d]));
   const rows: StrategyRow[] = strategies.map((strategy) => {
     const currentHash = safeHash(strategy.definition);
@@ -272,6 +288,8 @@ export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): P
     body: {
       strategies: rows,
       orphanedDeployments: orphaned.map((deployment) => ({ deployment, performance: performance[deployment.id] ?? null })),
+      challenges,
+      propChallenge: limits.propChallenge,
       limits: {
         activeDeployments: limits.activeDeployments,
         running: deployments.filter((d) => d.status === "active").length,
@@ -321,7 +339,7 @@ export async function activateFlow(user: AuthUser, body: unknown, deps = realStr
   return { status: 201, body: { deployment } };
 }
 
-const ACTIONS = new Set(["pause", "resume", "stop", "publish", "set_instruments", "set_mode", "set_limits"]);
+const ACTIONS = new Set(["pause", "resume", "stop", "publish", "set_instruments", "set_mode", "set_limits", "set_prop_challenge", "next_phase"]);
 
 export async function changeFlow(user: AuthUser, id: string, body: unknown, deps = realStrategiesDeps): Promise<FlowResult> {
   const input = asObject(body);
@@ -351,6 +369,18 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
     const parsed = parseLimits(input.limits);
     if (!parsed) return { status: 400, body: { error: "Set the limits for this strategy." } };
     change = { action: "set_limits", limits: parsed };
+  } else if (input.action === "set_prop_challenge") {
+    // { rulesetId: preset id } or { rulesetId: "custom", ruleset } to start; { rulesetId: null } to stop.
+    if (input.rulesetId === null) {
+      change = { action: "set_prop_challenge", ruleset: null };
+    } else {
+      if (limits.propChallenge !== "full") return { status: 403, body: { error: "Challenge Guard is part of Pro." } };
+      const ruleset = input.rulesetId === "custom" ? normalizeRuleset(input.ruleset) : typeof input.rulesetId === "string" ? propRuleset(input.rulesetId) : null;
+      if (!ruleset) return { status: 400, body: { error: "Choose a prop firm challenge." } };
+      change = { action: "set_prop_challenge", ruleset };
+    }
+  } else if (input.action === "next_phase") {
+    change = { action: "next_phase" };
   } else if (input.action === "pause") {
     change = { action: "pause", reason: typeof input.reason === "string" ? input.reason.slice(0, 200) : undefined };
   } else {
@@ -375,10 +405,14 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
     deps.forwardTestInputs(user.id, id),
     deps.marketChecks(user.id, id),
   ]);
+  const challenge = deployment.propChallenge ? ((await deps.challengeStates?.([deployment])) ?? {})[deployment.id] ?? null : null;
   return {
     status: 200,
     body: {
       deployment,
+      // Where its prop challenge stands (Challenge Guard), and whether the plan includes starting one.
+      challenge,
+      propChallenge: getEntitlements(user).limits.propChallenge,
       events,
       signals,
       trades,

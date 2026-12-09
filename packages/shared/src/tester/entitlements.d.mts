@@ -11,6 +11,10 @@ export type PlanLimits = {
   activeDeployments: number;
   /** Strategies described in words and translated by the AI each UTC day; null for admins (unlimited). */
   translationsPerDay: number | null;
+  /** basic: pass chance for the free preset only. full: every firm, custom rules, risk finder and Challenge Guard. */
+  propChallenge: "basic" | "full";
+  /** Alerts and trade approvals in Telegram. */
+  telegramAlerts: boolean;
 };
 
 export declare const PLAN_LIMITS: Readonly<{ free: PlanLimits; pro: PlanLimits }>;

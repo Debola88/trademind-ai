@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { telegramEnabled } from "@trademind/api/lib/telegram/config";
 import {
   authCookieName,
   getAuthenticatedUser,
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
       {
         user: { email: user.email, role: user.role, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null },
         // Read on the server, so the browser sees the deployment's real switches.
-        features: { cfd: isEnabled("cfd"), community: isEnabled("community"), nlStrategy: isEnabled("nlStrategy") },
+        features: { cfd: isEnabled("cfd"), community: isEnabled("community"), nlStrategy: isEnabled("nlStrategy"), telegram: telegramEnabled() },
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

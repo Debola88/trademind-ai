@@ -115,6 +115,8 @@ export function TesterPage() {
 
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
+  // Pro (and the trial) gets every prop firm, custom rules and the risk finder.
+  const propAccess = usage?.planId === "pro" ? "full" : "basic";
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<StoredRun | null>(null);
@@ -553,7 +555,7 @@ export function TesterPage() {
               curve={cumulativeR(outcome.results)}
             />
           </div>
-          <ReportView report={outcome.report} results={outcome.results} />
+          <ReportView report={outcome.report} results={outcome.results} propAccess={propAccess} />
         </>
       )}
       {viewing?.report && (
@@ -581,7 +583,7 @@ export function TesterPage() {
               }
             />
           </section>
-          <ReportView report={viewing.report} curve={viewing.report.curve} />
+          <ReportView report={viewing.report} curve={viewing.report.curve} propAccess={propAccess} />
         </>
       )}
 

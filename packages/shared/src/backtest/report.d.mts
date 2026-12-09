@@ -1,5 +1,6 @@
 import type { GoLiveGate, MonteCarloRisk, RSummary } from "../strategy-validation.mjs";
 import type { StrategyWalkForwardResult } from "./walk-forward.mjs";
+import type { TradeLog } from "../prop/simulate.mjs";
 
 export type ReportRow = { key: string; summary: RSummary };
 
@@ -16,6 +17,8 @@ export type StrategyReport = {
   byMonth: ReportRow[];
   byDirection: ReportRow[];
   sensitivity: Array<{ value: number | string | null; summary: RSummary }>;
+  /** Closed out-of-sample trades, packed. Missing on reports saved before it was added. */
+  tradeLog?: TradeLog | null;
 };
 
 export declare function sessionOf(entryTime: string): string;

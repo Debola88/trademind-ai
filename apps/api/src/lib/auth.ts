@@ -102,13 +102,24 @@ export async function createAuthSession(userId: string, remember: boolean) {
  * are never read.
  */
 export function sessionUserSql(billingOn: boolean) {
-  // A running free trial, or free Pro given until a date, counts as Pro either way.
-  const plan = billingOn
+  const plan = livePlanSql(billingOn);
+  return sessionUserSelect(plan);
+}
+
+/**
+ * The plan a user has right now, as a SQL expression over `users` (auth_users).
+ * A running free trial, or free Pro given until a date, counts as Pro either way.
+ */
+export function livePlanSql(billingOn: boolean) {
+  return billingOn
     ? `CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR EXISTS (
               SELECT 1 FROM billing_subscriptions AS s
               WHERE s.user_id = users.id AND ${ENTITLED_SQL}
             ) THEN 'pro' ELSE 'free' END`
     : "CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() THEN 'pro' ELSE users.plan END";
+}
+
+function sessionUserSelect(plan: string) {
   return `SELECT users.id, users.email, users.role, ${plan} AS plan,
             to_char(users.trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "trialEndsAt",
             to_char(users.comp_pro_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "compProUntil",

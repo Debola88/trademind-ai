@@ -241,6 +241,33 @@ export async function setUsernameFor(id: string, username: unknown, db: Db = get
   return { before: { username: before.username }, after: { username: check.username } };
 }
 
+/**
+ * Corrects an account's email address (for example a typo when the account was
+ * opened). Owner accounts are never changed here, and only the owner may change
+ * a staff account's address. The account stays confirmed (staff vouch for the
+ * new address, as when opening an account), and links already sent to the old
+ * address stop working.
+ */
+export async function changeEmailFor(id: string, rawEmail: unknown, actor: { id: string; role: string }, db: Db = getPool()) {
+  const before = await accountSnapshot(db, id);
+  if (before.role === "superadmin") throw new AdminError("An owner account's email cannot be changed here.", 409);
+  if (before.role === "staff" && actor.role !== "superadmin") throw new AdminError("Only the owner can change a staff member's email.", 403);
+  const email = normalizeEmail(rawEmail);
+  if (!email) throw new AdminError("Enter a valid email address.");
+  if (email === before.email) throw new AdminError("That is already their email address.", 409);
+  const taken = await db.query("SELECT 1 FROM auth_users WHERE email = $1 AND id <> $2", [email, id]);
+  if ((taken.rowCount ?? 0) > 0) throw new AdminError("Another account already uses that email address.", 409);
+  try {
+    await db.query("UPDATE auth_users SET email = $2 WHERE id = $1", [id, email]);
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") throw new AdminError("Another account already uses that email address.", 409);
+    throw error;
+  }
+  // Links sent to the old address (invitation, reset, confirmation) may have gone to the wrong person.
+  const cancelled = await db.query("UPDATE auth_email_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL", [id]);
+  return { before: { email: before.email }, after: { email }, cancelledLinks: cancelled.rowCount ?? 0 };
+}
+
 /** Disables or re-enables an account. The owner's own account can never be disabled here. */
 export async function setDisabled(id: string, disabled: boolean, actorId: string, db: Db = getPool()) {
   const before = await accountSnapshot(db, id);

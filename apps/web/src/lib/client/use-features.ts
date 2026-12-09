@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-export type Features = { cfd: boolean; community: boolean; nlStrategy: boolean };
+export type Features = { cfd: boolean; community: boolean; nlStrategy: boolean; telegram: boolean };
 export type AccountRole = "user" | "staff" | "superadmin";
 
-const OFF: Features = { cfd: false, community: false, nlStrategy: false };
+const OFF: Features = { cfd: false, community: false, nlStrategy: false, telegram: false };
 
 type Session = { features: Features; role: AccountRole };
 let cached: Promise<Session> | null = null;

@@ -10,6 +10,7 @@ import { CandlestickChartView, MetricCard, PanelTitle } from "@/components/pages
 import { ForwardTestReportCard } from "@/components/strategies/forward-test-report";
 import { cn } from "@/components/ui/button";
 import { MarketCard } from "./strategy-checks";
+import { ChallengeMeters } from "@/components/strategies/prop-progress";
 
 // Overview for one of the user's running strategies: how it is doing, a chart
 // of one of its markets with that market's latest check, its forward test
@@ -52,6 +53,16 @@ export function StrategyOverview({ detail }: { detail: DeploymentDetail }) {
           foot={forwardTest && deployment.mode !== "signals" ? `Forward test: ${Math.min(forwardTest.live.trades, forwardTest.targetTrades)} of ${forwardTest.targetTrades} trades` : "Markets with a setup on the latest candle"}
         />
       </div>
+
+      {deployment.propChallenge && detail.challenge && (
+        <section className="panel" aria-label="Prop challenge">
+          <PanelTitle
+            title={`${deployment.propChallenge.ruleset.name} · ${detail.challenge.phaseName}`}
+            subtitle={detail.challenge.targetReached ? "Target reached: the strategy was paused to protect it." : "Kept inside the firm's limits by Challenge Guard"}
+          />
+          <div className="mt-3"><ChallengeMeters state={detail.challenge} /></div>
+        </section>
+      )}
 
       <section className="panel">
         <PanelTitle

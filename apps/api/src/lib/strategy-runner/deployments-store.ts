@@ -10,6 +10,8 @@
 import type { PoolClient } from "pg";
 import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
+import { DEFAULT_BUFFER_PCT, normalizeChallengeSetup, type ChallengeSetup } from "@trademind/shared/prop/guard";
+import type { PropRuleset } from "@trademind/shared/prop/rulesets";
 import { getPool } from "../market-data-store";
 import { hashDefinition, TesterError, upsertVersion } from "../tester-store";
 
@@ -86,6 +88,8 @@ export type Deployment = {
   /** True when the saved strategy's rules differ from the running version. */
   hasUnpublishedChanges: boolean;
   entryTimeframe: string;
+  /** The prop-firm challenge this strategy runs under Challenge Guard, if any. */
+  propChallenge: ChallengeSetup | null;
 };
 
 type DeploymentRow = {
@@ -110,6 +114,8 @@ type DeploymentRow = {
   version_hash: string;
   entry_timeframe: string;
   strategy_definition: unknown | null;
+  prop_challenge: unknown | null;
+  version_risk_percent: string | null;
 };
 
 const SELECT_DEPLOYMENT = `
@@ -118,7 +124,8 @@ const SELECT_DEPLOYMENT = `
          d.last_run_at, d.broker_connection_id, p.approval, p.max_risk_percent::text, p.max_daily_loss_percent::text,
          p.max_open_positions, p.max_leverage::text, v.definition_hash AS version_hash,
          v.definition->>'entryTimeframe' AS entry_timeframe,
-         s.definition AS strategy_definition
+         s.definition AS strategy_definition, d.prop_challenge,
+         v.definition->'risk'->>'riskPercent' AS version_risk_percent
     FROM strategy_deployments AS d
     JOIN tester_strategy_versions AS v ON v.id = d.version_id
     LEFT JOIN tester_strategies AS s ON s.id = d.strategy_id
@@ -158,6 +165,7 @@ function toDeployment(row: DeploymentRow): Deployment {
       : null,
     hasUnpublishedChanges: unpublished,
     entryTimeframe: row.entry_timeframe,
+    propChallenge: row.prop_challenge ? normalizeChallengeSetup(row.prop_challenge) : null,
   };
 }
 
@@ -291,7 +299,9 @@ export type DeploymentAction =
   | { action: "publish" }
   | { action: "set_instruments"; instruments: string[] }
   | { action: "set_mode"; mode: DeploymentMode; brokerConnectionId?: string; limits?: ExecutionLimits }
-  | { action: "set_limits"; limits: ExecutionLimits };
+  | { action: "set_limits"; limits: ExecutionLimits }
+  | { action: "set_prop_challenge"; ruleset: PropRuleset | null }
+  | { action: "next_phase" };
 
 /**
  * Changes a deployment. "publish" switches it to the saved strategy's current
@@ -383,6 +393,31 @@ export async function changeDeployment(
         checkLimits(change.limits);
         await savePermissions(db, userId, id, change.limits);
         await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { limits: change.limits } });
+        break;
+      }
+      case "set_prop_challenge": {
+        if (change.ruleset === null) {
+          await db.query("UPDATE strategy_deployments SET prop_challenge = NULL, updated_at = now() WHERE id = $1", [id]);
+          await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { propChallenge: null } });
+          break;
+        }
+        if (row.mode === "signals") throw new TesterError("Challenge Guard needs paper trading or a broker account: signals only places no trades.", 409);
+        // The risk each trade really takes: the strategy's own, capped by a broker strategy's limit.
+        const strategyRisk = Number(row.version_risk_percent ?? 1) || 1;
+        const riskPct = row.mode === "broker" && row.max_risk_percent ? Math.min(strategyRisk, Number(row.max_risk_percent)) : strategyRisk;
+        const setup = normalizeChallengeSetup({ ruleset: change.ruleset, phaseIndex: 0, riskPct, bufferPct: DEFAULT_BUFFER_PCT, startedAt: new Date().toISOString() });
+        if (!setup) throw new TesterError("Those challenge rules could not be used.", 400);
+        await db.query("UPDATE strategy_deployments SET prop_challenge = $2::jsonb, updated_at = now() WHERE id = $1", [id, JSON.stringify(setup)]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { propChallenge: { ruleset: setup.ruleset.id, riskPct } } });
+        break;
+      }
+      case "next_phase": {
+        const setup = row.prop_challenge ? normalizeChallengeSetup(row.prop_challenge) : null;
+        if (!setup) throw new TesterError("This strategy is not running a challenge.", 409);
+        if (setup.phaseIndex + 1 >= setup.ruleset.phases.length) throw new TesterError("This was the last phase of the challenge.", 409);
+        const next = { ...setup, phaseIndex: setup.phaseIndex + 1, startedAt: new Date().toISOString() };
+        await db.query("UPDATE strategy_deployments SET prop_challenge = $2::jsonb, updated_at = now() WHERE id = $1", [id, JSON.stringify(next)]);
+        await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { propChallengePhase: next.phaseIndex } });
         break;
       }
       default:

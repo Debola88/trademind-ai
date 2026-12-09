@@ -77,7 +77,7 @@ export type ComparisonRow = { label: string; free: string; pro: string };
 /** The Free versus Pro table, generated from the same limits the server enforces. */
 export function comparisonRows(
   plans: { free: PlanLimits; pro: PlanLimits } = PLAN_LIMITS,
-  { cfdEnabled = false, nlStrategyEnabled = false }: { cfdEnabled?: boolean; nlStrategyEnabled?: boolean } = {},
+  { cfdEnabled = false, nlStrategyEnabled = false, telegramEnabled = false }: { cfdEnabled?: boolean; nlStrategyEnabled?: boolean; telegramEnabled?: boolean } = {},
 ): ComparisonRow[] {
   // Markets a plan includes that are actually offered: CFDs only once switched on.
   const pairs = (plan: PlanLimits) => {
@@ -97,6 +97,14 @@ export function comparisonRows(
     { label: "Tests per month", free: countText(plans.free.testsPerMonth), pro: countText(plans.pro.testsPerMonth) },
     { label: "Saved strategies", free: String(plans.free.savedStrategies), pro: String(plans.pro.savedStrategies) },
     { label: "Strategies running at once", free: String(plans.free.activeDeployments), pro: String(plans.pro.activeDeployments) },
+    {
+      label: "Prop challenge odds",
+      free: plans.free.propChallenge === "full" ? "Every firm, risk finder, Challenge Guard" : "FTMO 2-Step pass chance",
+      pro: plans.pro.propChallenge === "full" ? "Every firm, risk finder, Challenge Guard" : "FTMO 2-Step pass chance",
+    },
+    ...(telegramEnabled
+      ? [{ label: "Telegram alerts and one-tap approvals", free: plans.free.telegramAlerts ? "Included" : "Not included", pro: plans.pro.telegramAlerts ? "Included" : "Not included" }]
+      : []),
     // Only listed once describing strategies in words is switched on.
     ...(nlStrategyEnabled
       ? [{ label: "Strategies described in words, per day", free: plans.free.translationsPerDay === 0 ? "Not included" : countText(plans.free.translationsPerDay), pro: countText(plans.pro.translationsPerDay) }]

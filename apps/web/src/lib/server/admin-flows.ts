@@ -26,6 +26,7 @@ import {
   planLine,
   setDisabled,
   setUsernameFor,
+  changeEmailFor,
   signOutEverywhere,
 } from "@trademind/api/lib/admin/users";
 import { checkUsername, CommunityError } from "@trademind/api/lib/community/store";
@@ -128,6 +129,14 @@ export function userActionFlow(admin: AuthUser, id: string, body: unknown): Prom
         if (!can(admin, "users.support")) return forbidden("support actions");
         const result = await setUsernameFor(id, input.username);
         return { status: 200, body: { success: true, username: result.after.username }, audit: audit("username", result) };
+      }
+      case "email": {
+        // Changing the address and then sending a reset would hand over the account,
+        // so this also needs a fresh authenticator code.
+        if (!can(admin, "users.support")) return forbidden("support actions");
+        if (!hasFreshStepUp(admin)) return { status: 403, body: { error: "Confirm your authenticator code to do this.", code: "STEP_UP_REQUIRED" } };
+        const result = await changeEmailFor(id, input.email, admin);
+        return { status: 200, body: { success: true, email: result.after.email }, audit: audit("email", result) };
       }
       case "reset_password":
       case "resend_confirmation": {

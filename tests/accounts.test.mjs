@@ -149,9 +149,9 @@ test("verifying an email marks the account, and starts the trial, only when the 
   const good = fakeDb([[/UPDATE auth_email_tokens/, { rows: [{ user_id: "u1" }] }]]);
   assert.equal(await verifyEmail(VALID_TOKEN, good), true);
   assert.match(good.calls[1].sql, /SET email_verified_at = COALESCE\(email_verified_at, now\(\)\)/);
-  // Confirming starts the 3-day trial, once, only for an eligible account.
+  // Confirming starts the 7-day trial, once, only for an eligible account.
   assert.match(good.calls[1].sql, /trial_ends_at = CASE WHEN trial_eligible AND trial_ends_at IS NULL/);
-  assert.deepEqual(good.calls[1].params, ["u1", 3]);
+  assert.deepEqual(good.calls[1].params, ["u1", 7]);
 
   const bad = fakeDb();
   assert.equal(await verifyEmail(VALID_TOKEN, bad), false);
