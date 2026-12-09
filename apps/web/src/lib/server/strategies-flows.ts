@@ -30,6 +30,7 @@ import { marketAccessFor } from "./market-access";
 import { normalizeRuleset, propRuleset } from "@trademind/shared/prop/rulesets";
 import type { ChallengeState } from "@trademind/shared/prop/guard";
 import { loadChallengeState } from "@trademind/api/lib/prop/guard-store";
+import { healthCurve, strategyHealth, type HealthPoint, type StrategyHealth } from "@trademind/shared/strategy-runner/health";
 
 // My strategies: saved strategies, what is running, and the changes users make
 // to what is running. Plain functions of (user, input, dependencies).
@@ -254,8 +255,22 @@ export async function forwardTradesFlow(user: AuthUser, deps = realStrategiesDep
   return { status: 200, body: { trades: await deps.forwardTrades(user.id) } };
 }
 
+/** Health of each running or paused strategy; Pro also gets the live-versus-test chart. */
+async function healthByDeployment(user: AuthUser, deployments: Deployment[], withCurve: boolean, deps: StrategiesDeps) {
+  const health: Record<string, StrategyHealth & { curve?: HealthPoint[] }> = {};
+  if (!deps.forwardTestInputs) return health;
+  for (const deployment of deployments) {
+    if (deployment.status === "stopped") continue;
+    const inputs = await deps.forwardTestInputs(user.id, deployment.id);
+    const backtest = inputs?.backtest ?? null;
+    const liveR = inputs?.liveR ?? [];
+    health[deployment.id] = { ...strategyHealth(backtest, liveR, deployment), ...(withCurve ? { curve: healthCurve(backtest, liveR) } : {}) };
+  }
+  return health;
+}
+
 export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): Promise<FlowResult> {
-  const { limits } = getEntitlements(user);
+  const { limits, planId } = getEntitlements(user);
   const [strategies, deployments, tests, performance] = await Promise.all([
     deps.listStrategies(user.id),
     deps.listDeployments(user.id),
@@ -263,6 +278,7 @@ export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): P
     deps.performance(user.id),
   ]);
   const challenges = (await deps.challengeStates?.(deployments)) ?? {};
+  const health = await healthByDeployment(user, deployments, planId === "pro", deps);
   const byStrategy = new Map(deployments.filter((d) => d.strategyId).map((d) => [d.strategyId!, d]));
   const rows: StrategyRow[] = strategies.map((strategy) => {
     const currentHash = safeHash(strategy.definition);
@@ -290,6 +306,8 @@ export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): P
       orphanedDeployments: orphaned.map((deployment) => ({ deployment, performance: performance[deployment.id] ?? null })),
       challenges,
       propChallenge: limits.propChallenge,
+      health,
+      healthChart: planId === "pro",
       limits: {
         activeDeployments: limits.activeDeployments,
         running: deployments.filter((d) => d.status === "active").length,

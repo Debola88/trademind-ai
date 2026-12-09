@@ -19,6 +19,7 @@ import { FocusedOverview, FocusedSignals } from "@/components/strategy-focus/foc
 import { FocusedAnalysis } from "@/components/strategy-focus/strategy-analysis";
 import { GettingStarted } from "@/components/strategy-focus/getting-started";
 import { SetupChecklist } from "@/components/strategy-focus/setup-checklist";
+import { StrategyHealthCard } from "@/components/strategies/strategy-health-card";
 
 /** The strategy in focus: one of the user's running strategies, or the official one. */
 export function OverviewRoute() {
@@ -28,6 +29,7 @@ export function OverviewRoute() {
     return (
       <div className="dashboard-stack">
         <FocusSwitcher />
+        <StrategyHealthCard />
         <FocusedOverview deployment={focus.deployment} />
       </div>
     );
@@ -38,6 +40,7 @@ export function OverviewRoute() {
   return (
     <div className="dashboard-stack">
       <FocusSwitcher hint={running} />
+      {running && <StrategyHealthCard />}
       {running ? <UserSignalsPanel /> : <GettingStarted />}
       <SetupChecklist />
       <Dashboard

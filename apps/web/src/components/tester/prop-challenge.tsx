@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Lock } from "lucide-react";
-import type { TradeLog } from "@trademind/shared/prop/simulate";
+import type { ChallengeResult, TradeLog } from "@trademind/shared/prop/simulate";
 import { decodeTradeLog, RISK_STEPS, scanRisk, simulateChallenge } from "@trademind/shared/prop/simulate";
 import { FREE_PROP_RULESET_ID, normalizeRuleset, PROP_RULESETS, type PropRuleset } from "@trademind/shared/prop/rulesets";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -90,14 +90,32 @@ export function PropChallenge({ tradeLog, access }: { tradeLog: TradeLog | null 
     });
   }, [rulesetId, custom]);
 
-  const result = useMemo(
-    () => (ruleset && !locked && trades.length > 0 ? simulateChallenge({ trades, ruleset, riskPct, attempts: 5000 }) : null),
-    [trades, ruleset, riskPct, locked],
-  );
-  const scan = useMemo(
-    () => (full && ruleset && trades.length > 0 ? scanRisk({ trades, ruleset, attempts: 1500 }) : null),
-    [full, trades, ruleset],
-  );
+  // The simulation can take a second on a slow phone, so it runs a moment after
+  // the last change (not on every keystroke), outside the render.
+  const [result, setResult] = useState<ChallengeResult | null>(null);
+  const [scan, setScan] = useState<ReturnType<typeof scanRisk>>(null);
+  const [calculating, setCalculating] = useState(false);
+  useEffect(() => {
+    if (!ruleset || locked || trades.length === 0) {
+      setResult(null);
+      setScan(null);
+      return;
+    }
+    setCalculating(true);
+    const timer = setTimeout(() => {
+      setResult(simulateChallenge({ trades, ruleset, riskPct, attempts: 5000 }));
+      setCalculating(false);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [trades, ruleset, riskPct, locked]);
+  useEffect(() => {
+    if (!full || !ruleset || trades.length === 0) {
+      setScan(null);
+      return;
+    }
+    const timer = setTimeout(() => setScan(scanRisk({ trades, ruleset, attempts: 1000 })), 600);
+    return () => clearTimeout(timer);
+  }, [full, trades, ruleset]);
 
   if (!tradeLog || trades.length === 0) {
     return (
@@ -112,7 +130,9 @@ export function PropChallenge({ tradeLog, access }: { tradeLog: TradeLog | null 
   }
 
   const few = trades.length < FEW_TRADES;
-  const money = (sharePct: number) => `$${Math.round((accountSize * sharePct) / 100).toLocaleString()}`;
+  // The box keeps whatever is typed; the sums use a sensible size while it is being edited.
+  const size = accountSize >= 1000 && accountSize <= 2_000_000 ? accountSize : 100_000;
+  const money = (sharePct: number) => `$${Math.round((size * sharePct) / 100).toLocaleString()}`;
   const look = result ? tone(result.passPct) : null;
   const firstPhase = ruleset?.phases[0];
 
@@ -147,7 +167,7 @@ export function PropChallenge({ tradeLog, access }: { tradeLog: TradeLog | null 
             </SelectContent>
           </Select>
         </div>
-        <NumberField label="ACCOUNT SIZE" value={accountSize} onChange={(value) => setAccountSize(Math.min(2_000_000, Math.max(1_000, value || 0)))} min={1000} max={2000000} step={1000} suffix="$" />
+        <NumberField label="ACCOUNT SIZE" value={accountSize} onChange={(value) => setAccountSize(value)} min={1000} max={2000000} step={1000} suffix="$" />
       </div>
 
       {rulesetId === "custom" && full && (
@@ -188,10 +208,10 @@ export function PropChallenge({ tradeLog, access }: { tradeLog: TradeLog | null 
 
       {result && look && (
         <>
-          <div className={cx("mt-4 grid gap-4 sm:grid-cols-[auto_1fr] sm:items-center", few && "opacity-60")}>
+          <div className={cx("mt-4 grid gap-4 transition-opacity sm:grid-cols-[auto_1fr] sm:items-center", (few || calculating) && "opacity-60")} aria-busy={calculating}>
             <div>
               <div className={cx("text-[44px] font-semibold leading-none tabular-nums", look.text)}>{pct(result.passPct)}</div>
-              <div className="mt-1 text-[12px] text-zinc-400">chance of passing · {look.word}</div>
+              <div className="mt-1 text-[12px] text-zinc-400">chance of passing · {calculating ? "Updating…" : look.word}</div>
             </div>
             <div className="space-y-2">
               <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-800" aria-hidden>

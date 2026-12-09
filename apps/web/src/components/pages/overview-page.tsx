@@ -7,7 +7,6 @@ import type { PageId, Signal, Position } from "@trademind/shared/trademind-types
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChallengesCard } from "@/components/strategies/challenges-card";
 
 export function Dashboard({
   go,
@@ -67,7 +66,6 @@ export function Dashboard({
           tone={backtestRun && backtestRun.totalReturnPct < 0 ? "red" : "purple"}
         />
       </div>
-      <ChallengesCard />
       <div className="dashboard-main-grid">
         <section className="panel chart-panel">
           <div className="chart-panel-head">

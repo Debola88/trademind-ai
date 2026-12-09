@@ -12,6 +12,8 @@ export type ChallengeState = {
   dailyLimitPct: number;
   dailyRoomPct: number;
   floorPct: number;
+  /** The firm's max loss, % of the initial balance. */
+  maxLossPct: number;
   maxLossRoomPct: number;
   tradedDays: number;
   minTradingDays: number;

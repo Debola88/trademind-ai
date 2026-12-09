@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
-import { listRuns, monthlyRunCount, startRun } from "@trademind/api/lib/tester-store";
+import { listRuns, monthlyRunCount, startRun, versionsTried } from "@trademind/api/lib/tester-store";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { authorizeStrategy } from "@trademind/shared/tester/entitlements";
 import { readJson, requireUser } from "../../../../lib/server/http";
@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
     pairs?: unknown;
     testDays?: unknown;
     strategyId?: unknown;
+    check?: unknown;
   } | null;
   if (!body || typeof body !== "object" || !Array.isArray(body.pairs) || typeof body.testDays !== "number") {
     return NextResponse.json({ error: "definition, pairs and testDays are required." }, { status: 400 });
@@ -60,6 +61,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `Invalid strategy definition. ${first.join(" ")}` }, { status: 400 });
   }
   const { limits } = getEntitlements(auth.user);
+  const check = body.check === "costs" ? "costs" : null;
+  if (body.check !== undefined && body.check !== null && !check) {
+    return NextResponse.json({ error: "Unknown check." }, { status: 400 });
+  }
+  if (check && !limits.robustnessCheck) {
+    return NextResponse.json({ error: "The overfit check is part of Pro." }, { status: 403 });
+  }
   const allowed = authorizeStrategy(limits, checked.definition, pairs);
   if (!allowed.ok) return NextResponse.json({ error: allowed.message }, { status: allowed.status });
 
@@ -72,10 +80,15 @@ export async function POST(request: NextRequest) {
       userId: auth.user.id,
       definition: checked.definition,
       pairs,
-      settings: { testDays: body.testDays },
+      settings: check ? { testDays: body.testDays, check } : { testDays: body.testDays },
       testsPerMonth: limits.testsPerMonth,
       strategyId,
     });
+    if (check) {
+      const meta = (checked.definition as { meta?: { name?: unknown } }).meta;
+      const tried = await versionsTried(auth.user.id, { strategyId, name: typeof meta?.name === "string" ? meta.name : null });
+      return NextResponse.json({ ...started, versionsTried: tried }, { status: 201 });
+    }
     return NextResponse.json(started, { status: 201 });
   } catch (error) {
     return testerErrorResponse(error, "The test could not be started.");

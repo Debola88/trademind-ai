@@ -29,12 +29,13 @@ export async function telegramApi<T = unknown>(
   method: string,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = 10_000,
 ): Promise<T> {
   const response = await fetchImpl(`https://api.telegram.org/bot${config.token}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const data = (await response.json().catch(() => null)) as { ok?: boolean; result?: T; description?: string; error_code?: number } | null;
   if (!data?.ok) {

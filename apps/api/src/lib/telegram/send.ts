@@ -15,17 +15,21 @@ type Db = Pick<PoolClient, "query">;
 export const TELEGRAM_CATEGORIES = ["trade_alerts", "account"] as const;
 const RETRY_MINUTES = [1, 5, 15, 60];
 const MAX_ATTEMPTS = RETRY_MINUTES.length + 1;
+const IMMEDIATE_TIMEOUT_MS = 4_000;
 
 export type TelegramMessage = { text: string; buttons?: InlineButton[] | null; dedupeKey?: string | null };
 
-/** True when this user should get a Telegram message in this category now. */
-export async function mayTelegram(db: Db, userId: string, category: string) {
+/**
+ * True when this user should get a Telegram message in this category now
+ * (category null: any message at all, i.e. still linked, active and on Pro).
+ */
+export async function mayTelegram(db: Db, userId: string, category: string | null) {
   const result = await db.query(
     `SELECT 1
        FROM telegram_links AS l
        JOIN auth_users AS users ON users.id = l.user_id
        LEFT JOIN notification_preferences AS np ON np.user_id = users.id AND np.category = $2
-      WHERE l.user_id = $1 AND users.is_active = true AND COALESCE(np.telegram, true)
+      WHERE l.user_id = $1 AND users.is_active = true AND ($2::text IS NULL OR COALESCE(np.telegram, true))
         AND (users.role = 'superadmin' OR (${livePlanSql(billingEnabled())}) = 'pro')`,
     [userId, category],
   );
@@ -44,7 +48,9 @@ export async function queueTelegram(userId: string, category: string, message: T
       [userId, message.text.slice(0, 4000), message.buttons?.length ? JSON.stringify(message.buttons) : null, message.dedupeKey ?? null],
     );
     const id = inserted.rows[0]?.id;
-    if (id) await deliver(db, config, id, fetchImpl);
+    // A short first try: this can run inside the strategy runner, which must not wait on Telegram.
+    // Anything not sent now is retried by the send-telegram job.
+    if (id) await deliver(db, config, id, fetchImpl, IMMEDIATE_TIMEOUT_MS);
   } catch (error) {
     console.warn("A Telegram message could not be queued.", error);
   }
@@ -53,7 +59,7 @@ export async function queueTelegram(userId: string, category: string, message: T
 type OutboxRow = { id: string; user_id: string; text: string; buttons: InlineButton[] | null; attempts: number; chat_id: string | null };
 
 /** Sends one queued message. Records success, a retry, or a final failure. */
-async function deliver(db: Db, config: TelegramConfig, id: string, fetchImpl: typeof fetch) {
+async function deliver(db: Db, config: TelegramConfig, id: string, fetchImpl: typeof fetch, timeoutMs = 10_000) {
   // Claim it, so the job and an immediate send never both send it.
   const claimed = await db.query<OutboxRow>(
     `UPDATE telegram_outbox AS o SET attempts = o.attempts + 1, next_attempt_at = now() + interval '2 minutes'
@@ -65,8 +71,9 @@ async function deliver(db: Db, config: TelegramConfig, id: string, fetchImpl: ty
   );
   const row = claimed.rows[0];
   if (!row) return false;
-  if (!row.chat_id) {
-    await db.query("UPDATE telegram_outbox SET status = 'cancelled', last_error = 'Not linked' WHERE id = $1", [id]);
+  // Checked again at send time: a retry may come after the user unlinked or left Pro.
+  if (!row.chat_id || !(await mayTelegram(db, row.user_id, null))) {
+    await db.query("UPDATE telegram_outbox SET status = 'cancelled', last_error = 'No longer eligible' WHERE id = $1", [id]);
     return false;
   }
   try {
@@ -80,6 +87,7 @@ async function deliver(db: Db, config: TelegramConfig, id: string, fetchImpl: ty
         ...(row.buttons?.length ? { reply_markup: { inline_keyboard: [row.buttons] } } : {}),
       },
       fetchImpl,
+      timeoutMs,
     );
     await db.query("UPDATE telegram_outbox SET status = 'sent', sent_at = now(), telegram_message_id = $2, last_error = NULL WHERE id = $1", [id, sent.message_id]);
     return true;

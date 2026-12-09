@@ -61,7 +61,9 @@ export async function handleTelegramUpdate(update: TelegramUpdate, deps: Webhook
   const message = update.message;
   if (!message?.text || message.chat.type !== "private") return;
   const chatId = message.chat.id;
-  const [command, argument] = message.text.trim().split(/\s+/, 2);
+  const [rawCommand, argument] = message.text.trim().split(/\s+/, 2);
+  // Commands picked from the menu can arrive as "/status@BotName".
+  const command = rawCommand.split("@")[0].toLowerCase();
 
   if (command === "/start") {
     if (!argument) {

@@ -109,3 +109,16 @@ test("approval buttons fit Telegram's 64-byte limit; Telegram stays off until fu
   assert.equal(telegramConfig({ TELEGRAM_BOT_TOKEN: "t", TELEGRAM_BOT_USERNAME: "b" }), null);
   assert.deepEqual(telegramConfig({ TELEGRAM_BOT_TOKEN: "t", TELEGRAM_BOT_USERNAME: "@b", TELEGRAM_WEBHOOK_SECRET: "x" }), { token: "t", username: "b", webhookSecret: "x" });
 });
+
+test("commands picked from the menu (/status@BotName) work", async () => {
+  const telegram = fakeTelegram();
+  const linked = fakeDb();
+  const db = {
+    async query(sql, params = []) {
+      if (/FROM strategy_deployments WHERE user_id/.test(sql)) return { rows: [{ running: "2", waiting: "1" }], rowCount: 1 };
+      return linked.query(sql, params);
+    },
+  };
+  await handleTelegramUpdate({ message: { message_id: 1, chat: { id: 777, type: "private" }, text: "/status@CorraBot" } }, { db, config, fetchImpl: telegram.fetchImpl });
+  assert.match(telegram.calls[0].body.text, /Running strategies: 2/);
+});

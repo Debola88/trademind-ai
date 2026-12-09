@@ -4,6 +4,7 @@ import type { ForwardTestReport } from "@trademind/shared/strategy-runner/forwar
 import { apiCall } from "./http";
 import type { ChallengeState } from "@trademind/shared/prop/guard";
 import type { PropRuleset } from "@trademind/shared/prop/rulesets";
+import type { HealthPoint, StrategyHealth } from "@trademind/shared/strategy-runner/health";
 
 export type { Deployment, DeploymentEvent, DeploymentPerformance, DeploymentTrade, ForwardTestTrade, MarketCheck, StrategyRow, StrategySignal };
 
@@ -14,6 +15,10 @@ export type StrategiesOverview = {
   /** Prop challenge progress by deployment id. */
   challenges: Record<string, ChallengeState>;
   propChallenge: "basic" | "full";
+  /** Is each running strategy behaving like its test? (Strategy Health.) */
+  health: Record<string, StrategyHealth & { curve?: HealthPoint[] }>;
+  /** Whether the plan includes the live-versus-test chart. */
+  healthChart: boolean;
 };
 
 export type DeploymentDetail = {

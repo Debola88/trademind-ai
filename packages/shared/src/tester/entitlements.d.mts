@@ -15,6 +15,8 @@ export type PlanLimits = {
   propChallenge: "basic" | "full";
   /** Alerts and trade approvals in Telegram. */
   telegramAlerts: boolean;
+  /** The "Is it overfit?" check on a test result. */
+  robustnessCheck: boolean;
 };
 
 export declare const PLAN_LIMITS: Readonly<{ free: PlanLimits; pro: PlanLimits }>;

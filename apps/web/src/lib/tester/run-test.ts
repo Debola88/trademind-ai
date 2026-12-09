@@ -29,6 +29,16 @@ export function costsFor(instrument: Instrument): WalkForwardCosts {
   };
 }
 
+/** Costs raised (or kept) by a factor between 1 and 3. */
+export function scaledCosts(costs: WalkForwardCosts, multiplier = 1): WalkForwardCosts {
+  const factor = Number.isFinite(multiplier) ? Math.min(3, Math.max(1, multiplier)) : 1;
+  return {
+    spreadPips: costs.spreadPips * factor,
+    slippagePips: costs.slippagePips * factor,
+    commissionPerLotPerSideUsd: costs.commissionPerLotPerSideUsd * factor,
+  };
+}
+
 /**
  * Exchange rate at any moment from a pair's daily closes: the last close at or
  * before that moment (the first close before the data starts).
@@ -56,6 +66,8 @@ export type TestRequest = {
   tune?: WalkForwardTune | null;
   /** Overrides every instrument's own typical costs. */
   costs?: WalkForwardCosts;
+  /** Multiplies each instrument's own costs (the overfit check uses 1.5). Ignored when `costs` is set. */
+  costMultiplier?: number;
   /** Overnight financing; on by default, as a real account would charge it. */
   chargeFinancing?: boolean;
 };
@@ -141,7 +153,7 @@ export async function runStrategyTest({
         symbol,
         entryCandles,
         dailyCandles,
-        costs: request.costs ?? costsFor(instrument),
+        costs: request.costs ?? scaledCosts(costsFor(instrument), request.costMultiplier),
         testDays,
         tune: request.tune ?? null,
         chargeFinancing: request.chargeFinancing ?? true,

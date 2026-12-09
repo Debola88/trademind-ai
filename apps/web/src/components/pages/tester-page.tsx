@@ -102,6 +102,8 @@ export function TesterPage() {
     pairs: string[];
     testDays: number;
     createdAt: string;
+    /** The saved strategy that was tested, if any (the selection can change afterwards). */
+    strategyId: string | null;
   } | null>(null);
   const handle = useRef<{ cancel: () => void } | null>(null);
   // The registered test that is currently running, so it can be closed out.
@@ -241,6 +243,7 @@ export function TesterPage() {
       pairs: [...pairs],
       testDays: days,
       createdAt: new Date().toISOString(),
+      strategyId: currentStrategyId,
     });
 
     handle.current = startStrategyTest(
@@ -555,7 +558,16 @@ export function TesterPage() {
               curve={cumulativeR(outcome.results)}
             />
           </div>
-          <ReportView report={outcome.report} results={outcome.results} propAccess={propAccess} />
+          <ReportView
+            report={outcome.report}
+            results={outcome.results}
+            propAccess={propAccess}
+            findings={propAccess}
+            robustness={{
+              allowed: propAccess === "full",
+              source: outcomeDetails ? { definition: outcomeDetails.definition, pairs: outcomeDetails.pairs, testDays: outcomeDetails.testDays, strategyId: outcomeDetails.strategyId } : null,
+            }}
+          />
         </>
       )}
       {viewing?.report && (
@@ -583,7 +595,16 @@ export function TesterPage() {
               }
             />
           </section>
-          <ReportView report={viewing.report} curve={viewing.report.curve} propAccess={propAccess} />
+          <ReportView
+            report={viewing.report}
+            curve={viewing.report.curve}
+            propAccess={propAccess}
+            findings={propAccess}
+            robustness={{
+              allowed: propAccess === "full",
+              source: viewing.settings?.testDays ? { definition: viewing.definition, pairs: viewing.pairs, testDays: viewing.settings.testDays, strategyId: null } : null,
+            }}
+          />
         </>
       )}
 

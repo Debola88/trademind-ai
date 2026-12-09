@@ -18,8 +18,8 @@ const MINUTE_MS = 60_000;
 export const TRADE_LOG_MAX = 2000;
 /** Weeks of trading days are resampled together. */
 const BLOCK_DAYS = 5;
-/** A phase still running after this many trading days counts as not passing in time. */
-const MAX_SIMULATED_DAYS = 750;
+/** A phase still running after this many trading days (about two years) counts as not passing in time. */
+const MAX_SIMULATED_DAYS = 500;
 const EPSILON = 1e-9;
 
 // ---------------------------------------------------------------------------

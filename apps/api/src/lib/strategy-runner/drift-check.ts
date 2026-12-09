@@ -5,6 +5,7 @@
 
 import type { PoolClient } from "pg";
 import { driftReason, liveDrift } from "@trademind/shared/strategy-runner/drift";
+import { HEALTH_WATCH_Z } from "@trademind/shared/strategy-runner/health";
 import { getPool } from "../market-data-store";
 import { notify } from "../mail/notifications";
 
@@ -45,9 +46,31 @@ export async function pauseDriftedStrategies(db: Db = getPool(), deps: { notify:
   );
 
   const paused: string[] = [];
+  let warned = 0;
   for (const row of candidates.rows) {
     const number = (value: string | null) => (value === null || value === "" ? null : Number(value));
     const drift = liveDrift({ avgR: number(row.avg_r), stdR: number(row.std_r) }, (row.live_r ?? []).map(Number));
+    // Strategy Health "Watch": below the test, but not far enough to pause. A
+    // heads-up at most once every 10 trades, so a long rough patch is not a stream of messages.
+    if (drift.status === "ok" && drift.z !== null && drift.z < -HEALTH_WATCH_Z) {
+      try {
+        await deps.notify(
+          row.user_id,
+          {
+            category: "trade_alerts",
+            title: `${row.name} needs a look`,
+            body: `Its ${drift.trades} live trades are running below what its test suggested. It may be a rough patch; check it before risking more.`,
+            link: "/overview",
+            dedupeKey: `health-watch:${row.id}:${Math.floor(drift.trades / 10)}`,
+          },
+          db,
+        );
+        warned += 1;
+      } catch (error) {
+        console.warn("A Strategy Health notice could not be sent.", error);
+      }
+      continue;
+    }
     if (drift.status !== "drifted") continue;
 
     const reason = driftReason(drift);
@@ -75,5 +98,5 @@ export async function pauseDriftedStrategies(db: Db = getPool(), deps: { notify:
     );
     paused.push(row.id);
   }
-  return { checked: candidates.rows.length, paused: paused.length };
+  return { checked: candidates.rows.length, paused: paused.length, warned };
 }

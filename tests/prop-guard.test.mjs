@@ -98,3 +98,20 @@ test("Pro includes every prop firm and Telegram; Free gets the basic odds only",
   assert.equal(PLAN_LIMITS.pro.propChallenge, "full");
   assert.equal(PLAN_LIMITS.pro.telegramAlerts, true);
 });
+
+test("a trailing max loss crossed in the middle of a day counts, even if the day recovers", () => {
+  const trailing = normalizeChallengeSetup({ ruleset: propRuleset("ftmo-1step"), riskPct: 1, startedAt: new Date(MONDAY).toISOString() });
+  // Day 0: +8% moves the floor to -2%. Days 1-3: -2.5% each (under the 3% daily limit) leave +0.5%.
+  // Day 4: a -2.5% loss touches the -2% floor mid-day; a +3% winner later that day hides it at the close.
+  const trades = [
+    { closedMs: at(0, 10), r: 8 },
+    { closedMs: at(1, 10), r: -2.5 },
+    { closedMs: at(2, 10), r: -2.5 },
+    { closedMs: at(3, 10), r: -2.5 },
+    { closedMs: at(4, 9), r: -2.5 }, // balance 98: on the -2 floor
+    { closedMs: at(4, 12), r: 3 },
+  ];
+  const { state } = decide(trades, { now: at(4, 20), phaseSetup: trailing });
+  assert.equal(state.floorPct, -2);
+  assert.equal(state.breached, true);
+});

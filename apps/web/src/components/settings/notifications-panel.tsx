@@ -78,7 +78,9 @@ function TelegramCard({ status, onChange }: { status: TelegramStatus | null; onC
 
   const who = linked?.username ? ` as @${linked.username}` : "";
   const note = !status.included
-    ? "Get signals and Challenge Guard warnings, and approve trades with one tap, in Telegram. Part of Pro."
+    ? linked
+      ? "Paused: Telegram alerts are part of Pro. Upgrade to get them again, or disconnect."
+      : "Get signals and Challenge Guard warnings, and approve trades with one tap, in Telegram. Part of Pro."
     : linked
       ? "Signals and trade approvals arrive in Telegram, with Approve and Skip buttons."
       : waiting
@@ -97,7 +99,11 @@ function TelegramCard({ status, onChange }: { status: TelegramStatus | null; onC
         </span>
       </span>
       {!status.included ? (
-        <Link href="/billing" className={`${action} bg-brand-300 font-semibold text-zinc-950 hover:bg-brand-200`}>Upgrade to Pro</Link>
+        <span className="flex shrink-0 gap-2 self-start sm:self-auto">
+          {/* Someone who linked it on Pro and later went back to Free can still disconnect. */}
+          {linked && <button type="button" onClick={() => void disconnect()} disabled={busy} className={`${action} border border-zinc-700 text-zinc-200 hover:bg-zinc-800`}>Disconnect</button>}
+          <Link href="/billing" className={`${action} bg-brand-300 font-semibold text-zinc-950 hover:bg-brand-200`}>Upgrade to Pro</Link>
+        </span>
       ) : linked ? (
         <button type="button" onClick={() => void disconnect()} disabled={busy} className={`${action} border border-zinc-700 text-zinc-200 hover:bg-zinc-800`}>Disconnect</button>
       ) : (

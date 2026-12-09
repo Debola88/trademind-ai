@@ -30,7 +30,10 @@ export async function challengeTrades(db: Db, deploymentId: string, since: strin
     ),
     db.query<{ count: string }>(
       `SELECT ((SELECT COUNT(*) FROM paper_trades WHERE deployment_id = $1 AND status = 'OPEN')
-             + (SELECT COUNT(*) FROM order_intents WHERE deployment_id = $1 AND state IN ('approved', 'submitted', 'open')))::text AS count`,
+             -- An order waiting for approval can still become a trade (until its entry window passes).
+             + (SELECT COUNT(*) FROM order_intents WHERE deployment_id = $1
+                  AND (state IN ('approved', 'submitted', 'open')
+                       OR (state = 'pending_approval' AND (expires_at IS NULL OR expires_at >= now())))))::text AS count`,
       [deploymentId],
     ),
   ]);

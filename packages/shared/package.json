@@ -74,6 +74,14 @@
       "types": "./src/strategy-dsl/presets.d.mts",
       "import": "./src/strategy-dsl/presets.mjs"
     },
+    "./backtest/robustness": {
+      "types": "./src/backtest/robustness.d.mts",
+      "import": "./src/backtest/robustness.mjs"
+    },
+    "./backtest/findings": {
+      "types": "./src/backtest/findings.d.mts",
+      "import": "./src/backtest/findings.mjs"
+    },
     "./backtest/report": {
       "types": "./src/backtest/report.d.mts",
       "import": "./src/backtest/report.mjs"
@@ -121,6 +129,10 @@
     "./strategy-runner/drift": {
       "types": "./src/strategy-runner/drift.d.mts",
       "import": "./src/strategy-runner/drift.mjs"
+    },
+    "./strategy-runner/health": {
+      "types": "./src/strategy-runner/health.d.mts",
+      "import": "./src/strategy-runner/health.mjs"
     },
     "./strategy-runner/forward-report": {
       "types": "./src/strategy-runner/forward-report.d.mts",

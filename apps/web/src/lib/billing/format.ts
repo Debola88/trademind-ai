@@ -102,6 +102,8 @@ export function comparisonRows(
       free: plans.free.propChallenge === "full" ? "Every firm, risk finder, Challenge Guard" : "FTMO 2-Step pass chance",
       pro: plans.pro.propChallenge === "full" ? "Every firm, risk finder, Challenge Guard" : "FTMO 2-Step pass chance",
     },
+    { label: "Plain-English findings on each test", free: "Top 2", pro: "All" },
+    { label: "\"Is it overfit?\" check", free: plans.free.robustnessCheck ? "Included" : "Not included", pro: plans.pro.robustnessCheck ? "Included" : "Not included" },
     ...(telegramEnabled
       ? [{ label: "Telegram alerts and one-tap approvals", free: plans.free.telegramAlerts ? "Included" : "Not included", pro: plans.pro.telegramAlerts ? "Included" : "Not included" }]
       : []),

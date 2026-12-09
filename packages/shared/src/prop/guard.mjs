@@ -41,6 +41,7 @@ export function challengeState({ setup, trades, openTrades = 0, nowMs }) {
   let floor = 100 - phase.maxLossPct;
   let worstDailyLoss = 0;
   let lowestBalance = 100;
+  let belowFloor = false;
   let tradedDays = 0;
   let profitableDays = 0;
   let bestDay = 0;
@@ -67,6 +68,8 @@ export function challengeState({ setup, trades, openTrades = 0, nowMs }) {
     balance += trade.r * setup.riskPct;
     worstDailyLoss = Math.max(worstDailyLoss, dayStart - balance);
     lowestBalance = Math.min(lowestBalance, balance);
+    // Checked after every trade: a trailing floor can be crossed mid-day and recovered by the close.
+    if (balance <= floor + EPSILON) belowFloor = true;
   }
   closeDay();
 
@@ -77,7 +80,7 @@ export function challengeState({ setup, trades, openTrades = 0, nowMs }) {
   const buffer = setup.bufferPct / 100;
   const guardFloor = floor + (1 - buffer) * phase.maxLossPct;
   const consistent = phase.bestDayMaxSharePct == null || bestDay <= (phase.bestDayMaxSharePct / 100) * profit + EPSILON;
-  const breached = worstDailyLoss >= phase.maxDailyLossPct - EPSILON || lowestBalance <= 100 - phase.maxLossPct + EPSILON || balance <= floor + EPSILON;
+  const breached = worstDailyLoss >= phase.maxDailyLossPct - EPSILON || lowestBalance <= 100 - phase.maxLossPct + EPSILON || belowFloor;
   const targetReached = profit >= phase.profitTargetPct - EPSILON && profitableDays >= phase.minProfitableDays && consistent;
 
   return {
@@ -91,6 +94,7 @@ export function challengeState({ setup, trades, openTrades = 0, nowMs }) {
     /** Room left today before the guard (not the firm) stops new trades, after open trades' risk. */
     dailyRoomPct: buffer * phase.maxDailyLossPct - lossToday - openRisk,
     floorPct: floor - 100,
+    maxLossPct: phase.maxLossPct,
     /** Room left before the guard's floor, after open trades' risk. */
     maxLossRoomPct: balance - openRisk - guardFloor,
     tradedDays,

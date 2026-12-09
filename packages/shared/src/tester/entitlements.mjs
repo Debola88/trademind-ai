@@ -33,6 +33,8 @@ export const PLAN_LIMITS = Object.freeze({
     propChallenge: "basic",
     // Alerts and trade approvals in Telegram.
     telegramAlerts: false,
+    // The "Is it overfit?" check on a test result.
+    robustnessCheck: false,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -47,6 +49,7 @@ export const PLAN_LIMITS = Object.freeze({
     translationsPerDay: 2,
     propChallenge: "full",
     telegramAlerts: true,
+    robustnessCheck: true,
   }),
 });
 

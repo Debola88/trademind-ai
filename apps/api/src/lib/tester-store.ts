@@ -136,7 +136,12 @@ export async function deleteStrategy(userId: string, id: string, db: Db = getPoo
 
 // ---- Test runs ----
 
-export type RunSettings = { testDays: number };
+/**
+ * check: a hidden re-run used by the "Is it overfit?" check (costs raised).
+ * It is closed as failed, so it never counts as a test result, and it is left
+ * out of the user's test history.
+ */
+export type RunSettings = { testDays: number; check?: "costs" };
 
 export type StartedRun = { runId: string; used: number; limit: number | null };
 
@@ -373,6 +378,24 @@ export type RunSummary = {
   gatePassed: boolean | null;
 };
 
+/**
+ * How many different versions of a strategy finished a test: the saved
+ * strategy's versions, or (for rules tested without saving) versions with the
+ * same name. At least 1. Used to raise the bar in the overfit check.
+ */
+export async function versionsTried(userId: string, input: { strategyId: string | null; name: string | null }, db: Db = getPool()) {
+  const result = await db.query<{ count: string }>(
+    `SELECT COUNT(DISTINCT r.version_id)::text AS count
+       FROM tester_runs r JOIN tester_strategy_versions v ON v.id = r.version_id
+      WHERE r.user_id = $1 AND r.status = 'completed'
+        -- A saved strategy counts its own versions only; rules tested unsaved fall back to the name.
+        AND CASE WHEN $2::uuid IS NOT NULL THEN v.strategy_id = $2::uuid
+                 ELSE $3::text IS NOT NULL AND v.definition->'meta'->>'name' = $3::text END`,
+    [userId, input.strategyId, input.name],
+  );
+  return Math.max(1, Number(result.rows[0]?.count ?? 0));
+}
+
 export async function listRuns(userId: string, limit = 50, db: Db = getPool()): Promise<RunSummary[]> {
   const result = await db.query<{
     id: string;
@@ -393,7 +416,7 @@ export async function listRuns(userId: string, limit = 50, db: Db = getPool()): 
             r.report->'pooled'->>'avgR' AS avg_r,
             (r.report->'gate'->>'passed')::boolean AS gate_passed
      FROM tester_runs r JOIN tester_strategy_versions v ON v.id = r.version_id
-     WHERE r.user_id = $1
+     WHERE r.user_id = $1 AND r.settings->>'check' IS NULL
      ORDER BY r.created_at DESC LIMIT $2`,
     [userId, Math.min(Math.max(limit, 1), 100)],
   );

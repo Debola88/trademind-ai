@@ -35,14 +35,15 @@ export function ChallengeMeters({ state, compact = false }: { state: ChallengeSt
     <div className={cx("grid gap-3", !compact && "sm:grid-cols-2")}>
       <Meter label={`Profit toward the ${state.phaseName} target`} value={Math.max(0, state.profitPct)} max={state.targetPct} tone="good" note={`${fmt(state.profitPct)} of +${state.targetPct}%`} />
       <Meter label="Lost today (daily limit)" value={state.lossTodayPct} max={state.dailyLimitPct} tone="risk" note={`${fmt(state.lossTodayPct)} of ${state.dailyLimitPct}%`} />
-      <Meter label="Below the start (max loss)" value={Math.max(0, -state.profitPct)} max={-state.floorPct + Math.max(0, state.profitPct)} tone="risk" note={`room ${fmt(Math.max(0, state.maxLossRoomPct))}`} />
+      {/* How much of the max-loss allowance is used: the distance to the firm's floor (which may trail the best balance). */}
+      <Meter label={`Max loss used${state.floorPct > -state.maxLossPct ? " (trailing)" : ""}`} value={Math.max(0, state.maxLossPct - (state.profitPct - state.floorPct))} max={state.maxLossPct} tone="risk" note={`${fmt(Math.max(0, state.profitPct - state.floorPct))} left before the limit`} />
       {daysNeeded > 0 && (
         <Meter
           label={state.minProfitableDays ? "Profitable days" : "Trading days"}
           value={state.minProfitableDays ? state.profitableDays : state.tradedDays}
           max={daysNeeded}
           tone="good"
-          note={`${state.minProfitableDays ? state.profitableDays : state.tradedDays} of ${daysNeeded}`}
+          note={`${state.minProfitableDays ? state.profitableDays : state.tradedDays} (${daysNeeded} needed)`}
         />
       )}
     </div>

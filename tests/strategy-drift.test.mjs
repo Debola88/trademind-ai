@@ -41,11 +41,31 @@ test("the check pauses only drifted strategies, records why, and tells the owner
     },
   };
   const result = await pauseDriftedStrategies(db, { notify: async (userId, input) => sent.push({ userId, input }) });
-  assert.deepEqual(result, { checked: 2, paused: 1 });
+  assert.deepEqual(result, { checked: 2, paused: 1, warned: 0 });
   const update = queries.find((query) => query.sql.startsWith("UPDATE strategy_deployments"));
   assert.equal(update.params[0], "d1");
   assert.ok(queries.some((query) => query.sql.includes("'auto_paused'") && query.params[0] === "d1"));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].input.email.template, "strategy-paused");
   assert.equal(sent[0].input.title, "Gold breakout was paused");
+});
+
+test("a strategy running below its test (but not paused) gets one heads-up", async () => {
+  const sent = [];
+  // 12 trades at -0.5R against a test average of +0.3R (spread 1.2).
+  const liveR = Array(12).fill("-0.5");
+  const db = {
+    async query(sql) {
+      if (sql.includes("FROM strategy_deployments AS d")) {
+        return { rows: [{ id: "d3", user_id: "u1", name: "Range fade", avg_r: "0.3", std_r: "1.2", live_r: liveR }] };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+  };
+  const result = await pauseDriftedStrategies(db, { notify: async (userId, input) => sent.push({ userId, input }) });
+  // z = (12 x -0.5 - 12 x 0.3) / (sqrt(12) x 1.2) = -9.6 / 4.16 = -2.31: watch, not drifted.
+  assert.deepEqual(result, { checked: 1, paused: 0, warned: 1 });
+  assert.equal(sent[0].input.title, "Range fade needs a look");
+  assert.equal(sent[0].input.dedupeKey, "health-watch:d3:1");
+  assert.equal(sent[0].input.email, undefined);
 });

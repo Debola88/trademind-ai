@@ -71,6 +71,12 @@ export const testerApi = {
       method: "POST",
       body: json(input),
     }),
+  /** Registers the hidden higher-costs re-run of the overfit check (Pro). */
+  startCheckRun: (input: { definition: unknown; pairs: string[]; testDays: number; strategyId?: string | null }) =>
+    call<{ runId: string; versionsTried: number }>("/api/tester/runs", {
+      method: "POST",
+      body: json({ ...input, check: "costs" }),
+    }),
   completeRun: (id: string, outcome: { report: StoredReport } | { error: string }) =>
     call<{ success: true }>(`/api/tester/runs/${id}/complete`, { method: "POST", body: json(withinUploadLimit(outcome)) }),
 };

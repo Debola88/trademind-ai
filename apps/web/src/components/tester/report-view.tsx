@@ -9,6 +9,8 @@ import { cumulativeR, formatR, type CurvePoint } from "@/lib/tester/format";
 import { MetricCard, PanelTitle, cx } from "../pages/shared";
 import { StackTable } from "../ui/stack-table";
 import { PropChallenge } from "./prop-challenge";
+import { RobustnessCheck, type RobustnessSource } from "./robustness-check";
+import { ReportFindings } from "./report-findings";
 
 function formatRange(summary: RSummary) {
   if (summary.ciLowR === null || summary.ciHighR === null) return "n/a";
@@ -80,12 +82,18 @@ export function ReportView({
   results,
   curve: storedCurve,
   propAccess,
+  robustness,
+  findings,
 }: {
   report: StrategyReport;
   results?: StrategyWalkForwardResult[];
   curve?: CurvePoint[];
   /** Shows the prop challenge section, at this plan level. Left out where it does not belong (admin views). */
   propAccess?: "basic" | "full";
+  /** Shows the "Is it overfit?" check: what the report came from, and whether the plan includes it. */
+  robustness?: { source: RobustnessSource | null; allowed: boolean };
+  /** Shows "What this means": the first findings on Free ("basic"), all of them on Pro ("full"). */
+  findings?: "basic" | "full";
 }) {
   const curve = storedCurve ?? cumulativeR(results ?? []);
   const { pooled, gate, monteCarlo } = report;
@@ -151,6 +159,8 @@ export function ReportView({
         />
       </div>
 
+      {findings && <ReportFindings report={report} all={findings === "full"} />}
+
       <section className="panel">
         <PanelTitle
           title="Running total of R"
@@ -172,6 +182,8 @@ export function ReportView({
           </ResponsiveContainer>
         </div>
       </section>
+
+      {robustness && <RobustnessCheck report={report} source={robustness.source} allowed={robustness.allowed} />}
 
       <BreakdownTable title="By pair" rows={report.byPair} />
       <BreakdownTable title="How trades ended" rows={report.byExitReason} extra />

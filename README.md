@@ -112,6 +112,35 @@ Users connect it in Settings → Notifications ("Connect Telegram" opens the bot
 - **Challenge Guard** on a running paper or broker strategy (`strategy_deployments.prop_challenge`): before each new trade it adds up this strategy's closed trades since the challenge started (R × risk per trade) and acts at 80% of each limit: it skips trades that could break today's loss limit, and pauses the strategy near the max loss or once the target is reached. It only sees this strategy's trades, not others on the same account.
 - Reports saved before this change have no trade log, so they ask the user to run the test again.
 
+### "What this means" findings
+
+Plain-English findings at the top of each test report, written by fixed rules with no AI (`packages/shared/src/backtest/findings.mjs`). A session, side, market or weekday that loses money while the rest of the strategy makes it is shown only when the gap is real: at least 15 trades, and about 2 standard errors from the rest. Other findings:
+
+- too few trades;
+- one month making most of the profit;
+- losers stopped out much faster than winners run;
+- the longest losing streak;
+- deep drawdowns at 1% risk;
+- how the strategy makes money (a low or high win rate).
+
+At most 6 findings are shown, warnings first. Free accounts see the top 2.
+
+### "Is it overfit?" check (Pro)
+
+Under a test report that passed the go-live gate (`packages/shared/src/backtest/robustness.mjs`, `components/tester/robustness-check.tsx`). It checks the result up to five ways:
+
+- **Luck:** the average must clear a higher bar the more versions of the strategy were tested (the 97.5% level split across the versions tried).
+- **Without the best 5% of trades.**
+- **Costs 50% higher:** a real re-run in the browser.
+- **The older and newer half of the history.**
+- **Nearby settings:** only when the test tuned a setting.
+
+The verdict is **Holds up** (no failures), **Fragile** (one failure) or **Likely overfit** (two or more, or the luck check). The higher-costs re-run is registered as a hidden run (`settings.check = "costs"`), so it can download candles. It is closed as failed, so it never counts as a test result, and it is left out of the test history. Free accounts get 403 if they try to start one.
+
+### Strategy Health
+
+The Overview shows one light per running strategy (`packages/shared/src/strategy-runner/health.mjs`): the live running total of R is compared with what the strategy's own test predicts for that many trades. **Too early** under 10 trades; **On track** inside the normal range; **Watch** more than 2 spreads below it (or, after 30 trades, an average under the test's 95% range); **Off track** more than 3 below, which the drift check already pauses. The drift job sends one "needs a look" notice per 10 trades while a strategy is on Watch. Everyone sees the light; Pro also gets the chart of the live total inside the test's likely range.
+
 ## Trading through a broker
 
 Users connect broker accounts in **Settings → Broker connections**: OANDA, MetaTrader 4/5 (through MetaApi), cTrader, IG and Capital.com, practice or live. Credentials are encrypted with `APP_ENCRYPTION_KEY`. A tested strategy can then run in **broker** mode, either asking for approval on each order (**Approvals** page) or placing orders automatically, always within per-strategy limits and always with the strategy's stop attached. **Positions** shows open positions with live P&L and every order's outcome; the **Stop trading** button in the top bar is the kill switch. See `apps/api/src/lib/brokers/README.md`.
