@@ -19,7 +19,6 @@ export type DirectoryBroker = {
   id: string;
   name: string;
   aliases: string[];
-  group: "nigeria" | "worldwide";
   platforms: Array<"mt4" | "mt5" | "ctrader" | "api">;
   routes: string[];
   note?: string;

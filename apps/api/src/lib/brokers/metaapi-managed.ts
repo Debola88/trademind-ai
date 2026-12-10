@@ -27,6 +27,8 @@ export type MtPlatform = "mt4" | "mt5";
 export const maxAccountsPerUser = () => Math.max(1, Number(process.env.METAAPI_MAX_ACCOUNTS_PER_USER) || 3);
 /** Failed adds one trader may make in an hour. */
 export const FAILURES_PER_HOUR = 5;
+/** How long one "add account" request waits for MetaApi before the browser is told to ask again. */
+const CREATE_WAIT_MS = 50_000;
 /** An account added but never connected is removed after this long. */
 export const ABANDONED_AFTER_MINUTES = 60;
 
@@ -204,10 +206,15 @@ export async function startManagedAccount(db: Db, userId: string, input: StartIn
         tags: ["corratrade", input.environment],
         ...(input.brokerName ? { keywords: [input.brokerName] } : {}),
       }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(CREATE_WAIT_MS),
     });
-  } catch {
-    throw new ManagedAccountError("unavailable", "MetaApi could not be reached. Try again in a minute.", 503);
+  } catch (error) {
+    // MetaApi can take a while to sign in to a broker the first time, and a
+    // slow answer is not a failure. The same transaction id is safe to send
+    // again: MetaApi answers with the outcome of the first request instead of
+    // adding a second account. So the caller is told to retry shortly.
+    console.warn("MetaApi did not answer the account add in time", error instanceof Error ? error.name : error);
+    return { status: "pending", transactionId: details.transactionId, retryAfterSeconds: 10 };
   }
   const body = (await response.json().catch(() => ({}))) as { id?: string; details?: unknown; message?: string };
 

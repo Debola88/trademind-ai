@@ -127,7 +127,7 @@ export function ActivateDialog({
           <section className="mt-4 space-y-3 rounded-lg border border-zinc-800 p-3" aria-label="Broker settings">
             {connections && connections.length === 0 ? (
               <p className="text-[11px] text-zinc-400">
-                No broker is connected. <Link href="/settings#connections" className="text-brand-300 hover:underline">Connect one in Settings</Link>, starting with a practice account.
+                No broker is connected. <Link href="/settings#connections" className="text-brand-300 hover:underline">Connect one in Settings</Link>.
               </p>
             ) : (
               <>

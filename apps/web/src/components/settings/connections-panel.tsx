@@ -103,7 +103,7 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold">{named ? `Connect ${named.name}` : broker ? `Connect ${broker.name}` : "Connect a broker"}</DialogTitle>
           <DialogDescription className="text-[11px] leading-5 text-zinc-400">
-            Your details are encrypted and only used to place, manage and read the orders your strategies make. Start with a practice account.
+            Your details are encrypted and only used to place, manage and read the orders your strategies make. Connect a practice (demo) or a live account.
           </DialogDescription>
         </DialogHeader>
 
@@ -261,7 +261,7 @@ export function ConnectionsPanel() {
       {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
       {!overview && !error && <div className="mt-3 h-16 animate-pulse rounded-md bg-zinc-800/40" aria-label="Loading" />}
       {overview && overview.connections.length === 0 && (
-        <p className="mt-3 text-[11px] leading-5 text-zinc-400">No broker is connected. Connect a practice account to let a tested strategy place real orders in a safe environment first.</p>
+        <p className="mt-3 text-[11px] leading-5 text-zinc-400">No broker is connected. Connect a practice (demo) account, or a live account on Pro, to let a tested strategy place orders.</p>
       )}
       {overview && overview.connections.length > 0 && (
         <ul className="mt-3 divide-y divide-zinc-800">

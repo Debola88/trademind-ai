@@ -280,7 +280,11 @@ test("directory: every named broker connects through a real adapter, with steps 
     if (broker.routes.includes("metaapi")) assert.ok(broker.platforms.some((p) => p === "mt4" || p === "mt5"), broker.name);
     if (broker.routes.includes("ctrader")) assert.ok(broker.platforms.includes("ctrader"), broker.name);
   }
-  assert.ok(BROKER_DIRECTORY.some((broker) => broker.id === "exness" && broker.group === "nigeria"));
+  assert.ok(BROKER_DIRECTORY.some((broker) => broker.id === "exness"));
+  // One alphabetical list, no grouping.
+  const names = BROKER_DIRECTORY.map((broker) => broker.name);
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })));
+  assert.ok(BROKER_DIRECTORY.every((broker) => !("group" in broker)));
 });
 
 test("symbols: broker decorations map to the market; cent symbols do not", () => {

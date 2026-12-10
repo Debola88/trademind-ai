@@ -16,8 +16,6 @@ export type DirectoryBroker = {
   name: string;
   /** Other names traders search for (old brand names, short forms). */
   aliases: string[];
-  /** Where it shows in the list. */
-  group: "nigeria" | "worldwide";
   platforms: BrokerPlatform[];
   /** Adapters that can connect it, the recommended one first. */
   routes: BrokerId[];
@@ -26,38 +24,57 @@ export type DirectoryBroker = {
 };
 
 const MT = ["mt4", "mt5"] as BrokerPlatform[];
+const MT4 = ["mt4"] as BrokerPlatform[];
 const MT_CT = ["mt4", "mt5", "ctrader"] as BrokerPlatform[];
 const CENT_NOTE = "Cent accounts (balance shown in USC) can't be used, because orders are sized in your account's real currency. Use a standard, raw or zero-spread account.";
 
-export const BROKER_DIRECTORY: DirectoryBroker[] = [
-  // ------------------------------------------------ widely used in Nigeria
-  { id: "exness", name: "Exness", aliases: [], group: "nigeria", platforms: MT, routes: ["metaapi"], note: `Standard accounts show symbols with an "m" on the end (EURUSDm); they are matched automatically. ${CENT_NOTE}` },
-  { id: "hfm", name: "HFM", aliases: ["HotForex", "HF Markets"], group: "nigeria", platforms: MT, routes: ["metaapi"], note: CENT_NOTE },
-  { id: "fxtm", name: "FXTM", aliases: ["ForexTime"], group: "nigeria", platforms: MT, routes: ["metaapi"], note: CENT_NOTE },
-  { id: "xm", name: "XM", aliases: ["XM Global", "Trading Point"], group: "nigeria", platforms: MT, routes: ["metaapi"] },
-  { id: "octa", name: "Octa", aliases: ["OctaFX"], group: "nigeria", platforms: MT, routes: ["metaapi"] },
-  { id: "deriv", name: "Deriv", aliases: ["Binary.com"], group: "nigeria", platforms: ["mt5"], routes: ["metaapi"], note: "Use your Deriv MT5 Financial account. Synthetic (Derived) indices are not among the markets strategies trade." },
-  { id: "fbs", name: "FBS", aliases: [], group: "nigeria", platforms: MT, routes: ["metaapi"], note: CENT_NOTE },
-  { id: "justmarkets", name: "JustMarkets", aliases: ["JustForex"], group: "nigeria", platforms: MT, routes: ["metaapi"], note: CENT_NOTE },
-  { id: "alpari", name: "Alpari", aliases: [], group: "nigeria", platforms: MT, routes: ["metaapi"], note: CENT_NOTE },
-  { id: "instaforex", name: "InstaForex", aliases: ["InstaTrade"], group: "nigeria", platforms: MT, routes: ["metaapi"] },
-  { id: "litefinance", name: "LiteFinance", aliases: ["LiteForex"], group: "nigeria", platforms: MT, routes: ["metaapi"] },
-  { id: "avatrade", name: "AvaTrade", aliases: [], group: "nigeria", platforms: MT, routes: ["metaapi"] },
-  { id: "tickmill", name: "Tickmill", aliases: [], group: "nigeria", platforms: MT, routes: ["metaapi"] },
+const viaMt = (id: string, name: string, extra: Partial<DirectoryBroker> = {}): DirectoryBroker => ({ id, name, aliases: [], platforms: MT, routes: ["metaapi"], ...extra });
+const viaApi = (id: string, name: string, route: BrokerId, aliases: string[] = []): DirectoryBroker => ({ id, name, aliases, platforms: ["api"], routes: [route] });
+const viaMtOrCtrader = (id: string, name: string, extra: Partial<DirectoryBroker> = {}): DirectoryBroker => ({ id, name, aliases: [], platforms: MT_CT, routes: ["ctrader", "metaapi"], ...extra });
 
-  // ----------------------------------------------------------- worldwide
-  { id: "icmarkets", name: "IC Markets", aliases: ["ICMarkets"], group: "worldwide", platforms: MT_CT, routes: ["ctrader", "metaapi"] },
-  { id: "pepperstone", name: "Pepperstone", aliases: [], group: "worldwide", platforms: MT_CT, routes: ["ctrader", "metaapi"] },
-  { id: "fxpro", name: "FxPro", aliases: [], group: "worldwide", platforms: MT_CT, routes: ["ctrader", "metaapi"] },
-  { id: "fpmarkets", name: "FP Markets", aliases: ["FPMarkets"], group: "worldwide", platforms: MT_CT, routes: ["ctrader", "metaapi"] },
-  { id: "roboforex", name: "RoboForex", aliases: [], group: "worldwide", platforms: MT_CT, routes: ["ctrader", "metaapi"], note: CENT_NOTE },
-  { id: "vantage", name: "Vantage", aliases: ["Vantage Markets", "Vantage FX"], group: "worldwide", platforms: MT, routes: ["metaapi"], note: "Some accounts show symbols with a \"+\" on the end (EURUSD+); they are matched automatically." },
-  { id: "admirals", name: "Admirals", aliases: ["Admiral Markets"], group: "worldwide", platforms: MT, routes: ["metaapi"] },
-  { id: "eightcap", name: "Eightcap", aliases: [], group: "worldwide", platforms: MT, routes: ["metaapi"] },
-  { id: "oanda", name: "OANDA", aliases: [], group: "worldwide", platforms: ["api"], routes: ["oanda"] },
-  { id: "ig", name: "IG", aliases: ["IG Markets"], group: "worldwide", platforms: ["api"], routes: ["ig"] },
-  { id: "capital", name: "Capital.com", aliases: ["Capital"], group: "worldwide", platforms: ["api"], routes: ["capital"] },
-];
+/** Every named broker, listed alphabetically with no grouping. */
+export const BROKER_DIRECTORY: DirectoryBroker[] = [
+  viaMt("admirals", "Admirals", { aliases: ["Admiral Markets"] }),
+  viaMt("alpari", "Alpari", { note: CENT_NOTE }),
+  viaMt("atfx", "ATFX"),
+  viaMt("avatrade", "AvaTrade"),
+  viaMt("axi", "Axi", { aliases: ["AxiTrader"], platforms: MT4 }),
+  viaMt("blackbull", "BlackBull Markets", { aliases: ["BlackBull"] }),
+  viaApi("capital", "Capital.com", "capital", ["Capital"]),
+  viaMt("cityindex", "City Index", { platforms: MT4 }),
+  viaMt("cmc", "CMC Markets", { aliases: ["CMC"], platforms: MT4 }),
+  viaMt("darwinex", "Darwinex"),
+  viaMt("deriv", "Deriv", { aliases: ["Binary.com"], platforms: ["mt5"], note: "Use your Deriv MT5 Financial account. Synthetic (Derived) indices are not among the markets strategies trade." }),
+  viaMt("dooprime", "Doo Prime"),
+  viaMt("dukascopy", "Dukascopy", { platforms: MT4 }),
+  viaMt("eightcap", "Eightcap"),
+  viaMt("exness", "Exness", { note: `Standard accounts show symbols with an "m" on the end (EURUSDm); they are matched automatically. ${CENT_NOTE}` }),
+  viaMt("fbs", "FBS", { note: CENT_NOTE }),
+  viaMt("fxcm", "FXCM", { platforms: MT4 }),
+  viaMtOrCtrader("fpmarkets", "FP Markets", { aliases: ["FPMarkets"] }),
+  viaMtOrCtrader("fusion", "Fusion Markets"),
+  viaMtOrCtrader("fxpro", "FxPro"),
+  viaMt("fxtm", "FXTM", { aliases: ["ForexTime"], note: CENT_NOTE }),
+  viaMtOrCtrader("gomarkets", "GO Markets"),
+  viaMt("hfm", "HFM", { aliases: ["HotForex", "HF Markets"], note: CENT_NOTE }),
+  viaMtOrCtrader("icmarkets", "IC Markets", { aliases: ["ICMarkets"] }),
+  viaApi("ig", "IG", "ig", ["IG Markets"]),
+  viaMt("instaforex", "InstaForex", { aliases: ["InstaTrade"] }),
+  viaMt("justmarkets", "JustMarkets", { aliases: ["JustForex"], note: CENT_NOTE }),
+  viaMt("litefinance", "LiteFinance", { aliases: ["LiteForex"] }),
+  viaMt("moneta", "Moneta Markets"),
+  viaApi("oanda", "OANDA", "oanda"),
+  viaMt("octa", "Octa", { aliases: ["OctaFX"] }),
+  viaMtOrCtrader("pepperstone", "Pepperstone"),
+  viaMtOrCtrader("roboforex", "RoboForex", { note: CENT_NOTE }),
+  viaMt("swissquote", "Swissquote"),
+  viaMt("thinkmarkets", "ThinkMarkets", { aliases: ["ThinkForex"] }),
+  viaMt("tickmill", "Tickmill"),
+  viaMt("titanfx", "Titan FX"),
+  viaMt("ultima", "Ultima Markets"),
+  viaMt("vantage", "Vantage", { aliases: ["Vantage Markets", "Vantage FX"], note: "Some accounts show symbols with a \"+\" on the end (EURUSD+); they are matched automatically." }),
+  viaMt("xm", "XM", { aliases: ["XM Global", "Trading Point"] }),
+].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 
 /** Plain steps for connecting a named broker through one route. */
 export function connectSteps(broker: Pick<DirectoryBroker, "name" | "platforms">, route: BrokerId): string[] {

@@ -138,7 +138,7 @@ export function MetaTraderLoginForm({
       setPhase({ name: "adding" });
       // MetaApi may need a minute to detect a new broker's settings; it answers
       // "try again" and the same request is repeated with the same id.
-      for (let attempt = 0; attempt < 6; attempt += 1) {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
         const result = await brokersApi.startMetaTrader({ platform, server: server.trim(), login: login.trim(), password, environment, transactionId, directoryId: named?.id });
         if (!alive.current) {
           // The dialog closed while MetaApi was adding it: remove it rather than leave it on the bill.
@@ -172,7 +172,7 @@ export function MetaTraderLoginForm({
     const text =
       phase.name === "adding"
         ? phase.waitSeconds
-          ? `${named?.name ?? "Your broker"}'s settings are being detected. This can take about ${phase.waitSeconds} seconds the first time…`
+          ? `MetaApi is still signing in to ${named?.name ?? "your broker"}. The first connection can take a minute or two…`
           : "Checking your details with the broker…"
         : phase.name === "starting"
           ? phase.message

@@ -236,3 +236,9 @@ test("cancelling and the cleanup job delete accounts at MetaApi", async () => {
   assert.deepEqual(await cleanupManagedAccounts(db, api), { removed: 1, failed: 0 });
   assert.ok(db.state.accounts[1].removed_at);
 });
+
+test("a slow MetaApi is not an error: the browser is told to ask again with the same transaction id", async () => {
+  const slow = async () => { throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }); };
+  const result = await startManagedAccount(fakeDb(), USER, input({ transactionId: "b".repeat(32) }), slow);
+  assert.deepEqual(result, { status: "pending", transactionId: "b".repeat(32), retryAfterSeconds: 10 });
+});

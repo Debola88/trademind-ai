@@ -10,11 +10,6 @@ const PLATFORM_LABEL: Record<DirectoryBroker["platforms"][number], string> = { m
 /** How each connection type is named when a broker can be reached more than one way. */
 export const ROUTE_LABEL: Record<string, string> = { metaapi: "MetaTrader (through MetaApi)", ctrader: "cTrader" };
 
-const GROUPS: Array<{ id: DirectoryBroker["group"]; title: string }> = [
-  { id: "nigeria", title: "Popular in Nigeria" },
-  { id: "worldwide", title: "Worldwide" },
-];
-
 const normalise = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function Tile({ title, detail, badges, onClick }: { title: string; detail?: string; badges?: string[]; onClick: () => void }) {
@@ -75,22 +70,15 @@ export function BrokerPicker({
       </label>
 
       <div className="space-y-4 sm:max-h-[52vh] sm:overflow-y-auto sm:overscroll-contain sm:pr-1">
-        {GROUPS.map((group) => {
-          const brokers = matches.filter((broker) => broker.group === group.id);
-          if (brokers.length === 0) return null;
-          return (
-            <section key={group.id} aria-label={group.title}>
-              <h3 className="mb-2 font-mono text-[10px] font-medium tracking-[0.14em] text-zinc-500 uppercase">{group.title}</h3>
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {brokers.map((broker) => (
-                  <li key={broker.id}>
-                    <Tile title={broker.name} badges={broker.platforms.map((platform) => PLATFORM_LABEL[platform])} onClick={() => onPickBroker(broker)} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
+        {matches.length > 0 && (
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Brokers">
+            {matches.map((broker) => (
+              <li key={broker.id}>
+                <Tile title={broker.name} badges={broker.platforms.map((platform) => PLATFORM_LABEL[platform])} onClick={() => onPickBroker(broker)} />
+              </li>
+            ))}
+          </ul>
+        )}
 
         {matches.length === 0 && (
           <p className="rounded-md border border-dashed border-zinc-800 p-3 text-[11px] leading-5 text-zinc-400">
@@ -100,7 +88,7 @@ export function BrokerPicker({
 
         {others.length > 0 && (
           <section aria-label="Another broker">
-            <h3 className="mb-2 font-mono text-[10px] font-medium tracking-[0.14em] text-zinc-500 uppercase">Another broker</h3>
+            <h3 className="mb-2 font-mono text-[10px] font-medium tracking-[0.14em] text-zinc-500 uppercase">Not listed?</h3>
             <ul className="grid gap-2 sm:grid-cols-2">
               {others.map((item) => (
                 <li key={item.id}>

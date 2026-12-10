@@ -174,7 +174,7 @@ function BrokersCard() {
       </div>
       <h3 className="text-[16px] font-semibold tracking-tight">Trade through your broker</h3>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-        OANDA, MetaTrader through MetaApi, cTrader, IG and Capital.com. Practice accounts first; logins are encrypted.
+        OANDA, MetaTrader through MetaApi, cTrader, IG and Capital.com. Practice or live accounts; logins are encrypted.
       </p>
     </SpotlightCard>
   );
