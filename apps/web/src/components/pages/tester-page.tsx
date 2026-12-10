@@ -5,6 +5,8 @@ import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { STRATEGY_PRESETS, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { cannotTrade, lintStrategy } from "@trademind/shared/strategy-dsl/lint";
+import { RuleCheck } from "../tester/rule-check";
 import { isCfd } from "@trademind/shared/instruments/registry";
 import { cfdAccessReady, useMarkets } from "@/lib/client/use-markets";
 import { Button } from "@/components/ui/button";
@@ -165,13 +167,16 @@ export function TesterPage() {
   );
 
   const validation = useMemo(() => validateStrategy(definition), [definition]);
+  // Only a valid strategy is checked for rules that cannot work as written.
+  const ruleCheck = useMemo(() => (validation.valid ? lintStrategy(definition) : null), [definition, validation.valid]);
+  const neverTrades = ruleCheck !== null && cannotTrade(ruleCheck);
   const currentRules = useMemo(() => JSON.stringify(definition), [definition]);
   const days = Number(testDays);
   const daysValid = Number.isInteger(days) && days >= 7 && days <= 365;
   const markets = useMarkets();
   const wantsCfds = pairs.some((pair) => isCfd(pair));
   const cfdBlocked = wantsCfds && (markets.status.name !== "ready" || !cfdAccessReady(markets.status.data));
-  const canRun = !running && syntaxError === null && validation.valid && pairs.length > 0 && daysValid && !cfdBlocked;
+  const canRun = !running && syntaxError === null && validation.valid && !neverTrades && pairs.length > 0 && daysValid && !cfdBlocked;
   const canSave = syntaxError === null && validation.valid;
 
   function applyDefinition(next: unknown) {
@@ -427,7 +432,10 @@ export function TesterPage() {
           }
         />
         {validation.valid && syntaxError === null ? (
-          <p className="micro-disclaimer green">The strategy is valid.</p>
+          <>
+            {!neverTrades && <p className="micro-disclaimer green">The strategy is valid.</p>}
+            {ruleCheck && <RuleCheck result={ruleCheck} blocked={neverTrades} />}
+          </>
         ) : (
           <ul role="alert" className="list-disc space-y-1 pl-5 text-xs text-rose-300">
             {syntaxError && <li>That is not valid JSON: {syntaxError}</li>}
@@ -510,6 +518,7 @@ export function TesterPage() {
         </div>
         {usage && <p className="micro-disclaimer">{usageLine(usage)}</p>}
         {!daysValid && <p className="micro-disclaimer red">Use a whole number of days from 7 to 365.</p>}
+        {neverTrades && !running && <p className="micro-disclaimer red">These rules can never open a trade. Fix the problems listed under Your strategy first.</p>}
         {running && (
           <p role="status" className="micro-disclaimer">
             <LoaderCircle className="mr-1 inline h-3.5 w-3.5 animate-spin align-[-2px]" aria-hidden="true" />

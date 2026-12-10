@@ -17,7 +17,8 @@ import {
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { can } from "@trademind/shared/permissions";
 import { getPool } from "../market-data-store";
-import { markNotificationsReadForLink, notify } from "../mail/notifications";
+import { markNotificationsReadForLink, notify, telegramText } from "../mail/notifications";
+import { broadcastTelegram } from "../telegram/send";
 import { createStrategy, latestTestsByStrategy } from "../tester-store";
 
 type Db = Pick<PoolClient, "query">;
@@ -490,6 +491,20 @@ export async function postMessage(
       }, db);
     }
     return { id: messageId, createdAt: inserted.rows[0].created_at.toISOString() };
+  }
+
+  // An announcement (a new post in a team-only channel) goes to Telegram for everyone who has it linked.
+  // (channel.read_only also covers archived channels, so the channel itself is checked.)
+  const teamOnly = channel.kind === "public" && !input.replyTo && prepared.body
+    ? (await db.query<{ name: string }>("SELECT name FROM channels WHERE id = $1 AND read_only AND archived_at IS NULL", [channelId])).rows[0]
+    : undefined;
+  if (teamOnly) {
+    const title = `📣 CorraTrade announcement · #${teamOnly.name}`;
+    await broadcastTelegram(
+      "product_updates",
+      { text: telegramText({ title, body: prepared.body.slice(0, 3500), link }), dedupeKey: `announcement:${messageId}` },
+      { skipUserId: userId, db },
+    );
   }
 
   // Mentions notify people who can see the message and have not blocked the author.

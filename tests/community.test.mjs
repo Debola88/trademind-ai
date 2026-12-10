@@ -58,6 +58,7 @@ function fakeDb({ username = "ada_fx", role = "user", banned = null, readOnly = 
         return { rows: [{ id: ME, username, display_name: null, bio: null, role, community_banned_until: banned, created_at: new Date(), permissions: role === "moderator" ? ["community.view", "community.moderate"] : null }] };
       }
       if (text.startsWith("SELECT c.id, c.kind,")) return { rows: [{ id: CHANNEL, kind, read_only: readOnly, member: true }] };
+      if (text.startsWith("SELECT name FROM channels WHERE id = $1 AND read_only")) return { rows: readOnly ? [{ name: "announcements" }] : [] };
       if (text.startsWith("SELECT user_id FROM channel_members")) return { rows: [{ user_id: "other" }] };
       if (text.startsWith("SELECT 1 FROM user_blocks")) return { rows: blocked ? [{}] : [], rowCount: blocked ? 1 : 0 };
       if (text.startsWith("SELECT (SELECT COUNT(*) FROM messages")) {

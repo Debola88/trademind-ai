@@ -22,7 +22,7 @@ export const NOTIFICATION_CATEGORIES = [
   { id: "trade_alerts", label: "Signals and trades", description: "New signals, paper trades opened and closed, approvals.", emailConsent: "trade_alerts" },
   { id: "account", label: "Account and security", description: "Sign-ins, security changes, paused strategies. Always emailed.", emailConsent: null },
   { id: "community_digest", label: "Community", description: "Mentions, connection requests and a digest of your channels.", emailConsent: "community_digest" },
-  { id: "product_updates", label: "Product updates", description: "New features and your weekly summary.", emailConsent: "product_updates" },
+  { id: "product_updates", label: "Product updates", description: "Community announcements, new features and your weekly summary.", emailConsent: "product_updates" },
   { id: "marketing", label: "Offers", description: "Occasional promotions and discounts.", emailConsent: "marketing" },
 ] as const;
 
@@ -184,7 +184,7 @@ export type PreferenceView = {
   telegram: boolean | null;
 };
 
-const TELEGRAM_CATEGORY_IDS = new Set<string>(["trade_alerts", "account"]);
+const TELEGRAM_CATEGORY_IDS = new Set<string>(["trade_alerts", "account", "product_updates"]);
 
 export async function getPreferences(userId: string, db: Db = getPool()) {
   const [rows, consents] = await Promise.all([

@@ -122,3 +122,50 @@ test("commands picked from the menu (/status@BotName) work", async () => {
   await handleTelegramUpdate({ message: { message_id: 1, chat: { id: 777, type: "private" }, text: "/status@CorraBot" } }, { db, config, fetchImpl: telegram.fetchImpl });
   assert.match(telegram.calls[0].body.text, /Running strategies: 2/);
 });
+
+// ---------------------------------------------------------------- announcements
+
+test("an announcement is queued once per eligible user, the poster skipped, and the first ones sent at once", async () => {
+  const saved = { ...process.env };
+  Object.assign(process.env, { TELEGRAM_BOT_TOKEN: config.token, TELEGRAM_BOT_USERNAME: config.username, TELEGRAM_WEBHOOK_SECRET: config.webhookSecret });
+  try {
+    const { broadcastTelegram } = await import("../apps/api/src/lib/telegram/send.ts");
+    const telegram = fakeTelegram();
+    const outbox = new Map();
+    const db = {
+      queries: [],
+      async query(sql, params = []) {
+        const text = sql.replace(/\s+/g, " ").trim();
+        this.queries.push({ text, params });
+        if (text.startsWith("INSERT INTO telegram_outbox (user_id, text, buttons, dedupe_key) SELECT")) {
+          // Two linked, eligible users besides the poster.
+          const rows = ["o1", "o2"].map((id, index) => (outbox.set(id, { id, user_id: `u${index + 1}`, text: params[0], chat_id: String(100 + index) }), { id }));
+          return { rows };
+        }
+        if (text.startsWith("UPDATE telegram_outbox AS o SET attempts")) {
+          const row = outbox.get(params[0]);
+          return { rows: row ? [{ ...row, buttons: null, attempts: 1 }] : [] };
+        }
+        if (text.startsWith("SELECT 1 FROM telegram_links AS l")) return { rows: [{}], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+      },
+    };
+    const result = await broadcastTelegram("product_updates", { text: "📣 New: Edit limits", dedupeKey: "announcement:m1" }, { skipUserId: "poster", db, fetchImpl: telegram.fetchImpl });
+    assert.deepEqual(result, { queued: 2, sentNow: 2 });
+    const insert = db.queries.find((query) => query.text.startsWith("INSERT INTO telegram_outbox"));
+    assert.deepEqual(insert.params.slice(1), ["announcement:m1", "product_updates", "poster"]);
+    assert.match(insert.text, /COALESCE\(np\.telegram, true\)/, "users who switched the category off are left out");
+    assert.deepEqual(telegram.calls.map((call) => [call.method, call.body.chat_id, call.body.text]), [["sendMessage", 100, "📣 New: Edit limits"], ["sendMessage", 101, "📣 New: Edit limits"]]);
+  } finally {
+    for (const key of ["TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", "TELEGRAM_WEBHOOK_SECRET"]) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+});
+
+test("without Telegram set up, an announcement broadcast does nothing and never fails", async () => {
+  const { broadcastTelegram } = await import("../apps/api/src/lib/telegram/send.ts");
+  const db = { async query() { throw new Error("should not be called"); } };
+  assert.deepEqual(await broadcastTelegram("product_updates", { text: "x", dedupeKey: "k" }, { db }), { queued: 0, sentNow: 0 });
+});

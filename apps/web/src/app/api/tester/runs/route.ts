@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { listRuns, monthlyRunCount, startRun, versionsTried } from "@trademind/api/lib/tester-store";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { cannotTrade, describeLintPath, lintStrategy } from "@trademind/shared/strategy-dsl/lint";
 import { authorizeStrategy } from "@trademind/shared/tester/entitlements";
 import { readJson, requireUser } from "../../../../lib/server/http";
 import { isUuid, testerErrorResponse } from "../../../../lib/server/tester-http";
@@ -59,6 +60,12 @@ export async function POST(request: NextRequest) {
   if (!checked.valid) {
     const first = checked.errors.slice(0, 3).map((item) => `${item.path || "strategy"}: ${item.message}`);
     return NextResponse.json({ error: `Invalid strategy definition. ${first.join(" ")}` }, { status: 400 });
+  }
+  // Rules that can never fire would spend a test (and a month's allowance) on a certain "no trades".
+  const lint = lintStrategy(checked.definition);
+  if (cannotTrade(lint)) {
+    const first = lint.findings.filter((item) => item.level === "never").slice(0, 2).map((item) => `${describeLintPath(item.path)}: ${item.message}`);
+    return NextResponse.json({ error: `These rules can never open a trade. ${first.join(" ")}`, code: "RULES_NEVER_TRADE" }, { status: 400 });
   }
   const { limits } = getEntitlements(auth.user);
   const check = body.check === "costs" ? "costs" : null;
