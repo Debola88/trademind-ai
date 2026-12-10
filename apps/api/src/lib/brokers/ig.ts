@@ -2,7 +2,7 @@
 // username and password; deals confirmed by reference.
 // https://labs.ig.com/rest-trading-api-reference
 
-import { BrokerError, roundDownToStep, type BrokerAdapter, type Connection } from "./types";
+import { BrokerError, roundDownToStep, roundPrice, type BrokerAdapter, type Connection } from "./types";
 import { confirmDeal, connectionSession, openSession, searchEpic, sessionCall, type SessionConfig } from "./dealing-session";
 
 const config: SessionConfig = {
@@ -18,7 +18,7 @@ const config: SessionConfig = {
 type MarketDetails = {
   instrument: { epic: string; contractSize?: string; lotSize?: number; currencies?: Array<{ code: string; isDefault: boolean }> };
   dealingRules?: { minDealSize?: { value: number } };
-  snapshot: { bid: number; offer: number; marketStatus: string; updateTime?: string };
+  snapshot: { bid: number; offer: number; marketStatus: string; updateTime?: string; decimalPlacesFactor?: number };
 };
 
 async function details(connection: Connection, epic: string) {
@@ -84,6 +84,8 @@ export const ig: BrokerAdapter = {
     if (!(size >= minimum)) throw new BrokerError("invalid_size", `The position is below IG's minimum of ${minimum} contracts.`);
     const currency = market.instrument.currencies?.find((item) => item.isDefault)?.code ?? market.instrument.currencies?.[0]?.code;
     const session = await connectionSession(config, connection);
+    // Levels at the market's quoted precision (IG rejects extra decimals).
+    const decimals = market.snapshot.decimalPlacesFactor ?? order.instrument.priceDecimals;
     const placed = await sessionCall<{ dealReference: string }>(config, session, connection.fetch, "/positions/otc", {
       method: "POST",
       version: "2",
@@ -96,8 +98,8 @@ export const ig: BrokerAdapter = {
         currencyCode: currency,
         forceOpen: true,
         guaranteedStop: false,
-        stopLevel: order.stopLoss,
-        ...(order.takeProfit !== null ? { limitLevel: order.takeProfit } : {}),
+        stopLevel: roundPrice(order.stopLoss, decimals),
+        ...(order.takeProfit !== null ? { limitLevel: roundPrice(order.takeProfit, decimals) } : {}),
         dealReference: order.clientOrderId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 30),
       },
     });

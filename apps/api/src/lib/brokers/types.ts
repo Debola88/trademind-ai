@@ -117,6 +117,15 @@ export function httpError(broker: string, status: number, detail: string, secret
   return new BrokerError("rejected", text);
 }
 
+/**
+ * A price at a market's precision. Strategy levels are calculated values
+ * (1.0894587634); brokers accept only the decimals the market is quoted in.
+ */
+export function roundPrice(value: number, decimals: number) {
+  const places = Number.isInteger(decimals) && decimals >= 0 && decimals <= 10 ? decimals : 5;
+  return Number(value.toFixed(places));
+}
+
 /** Rounds a size down to a broker's step, never up, so risk is never exceeded. */
 export function roundDownToStep(value: number, step: number) {
   if (!(step > 0)) return value;

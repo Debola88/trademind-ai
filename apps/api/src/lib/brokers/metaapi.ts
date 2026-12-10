@@ -48,6 +48,9 @@ export async function call<T>(fetchImpl: typeof fetch, token: string, url: strin
 const base = (connection: Connection) =>
   `${clientHost(connection.credentials.region || "new-york")}/users/current/accounts/${encodeURIComponent(connection.accountId)}`;
 
+/** Reads of a just-opened position; injectable so tests do not wait. */
+export const positionTiming = { delayMs: 700, attempts: 4 };
+
 const specs = new WeakMap<object, Map<string, Promise<Specification>>>();
 function specification(connection: Connection, symbol: string) {
   if (!specs.has(connection)) specs.set(connection, new Map());
@@ -179,9 +182,28 @@ export const metaapi: BrokerAdapter = {
     checkTrade(result);
     const positionId = result.positionId ?? result.orderId;
     if (!positionId) throw new BrokerError("rejected", "The broker accepted the trade without a position id.");
-    const position = await call<{ openPrice: number; volume: number }>(
-      connection.fetch, tokenFor(connection.credentials), `${base(connection)}/positions/${encodeURIComponent(positionId)}`,
-    );
+    // The trade is done at this point. The position can take a moment to appear,
+    // so it is read a few times; failing here would report a live trade as failed.
+    let position: { openPrice: number; volume: number } | null = null;
+    for (let attempt = 1; attempt <= positionTiming.attempts && !position; attempt += 1) {
+      position = await call<{ openPrice: number; volume: number }>(
+        connection.fetch, tokenFor(connection.credentials), `${base(connection)}/positions/${encodeURIComponent(positionId)}`,
+      ).catch(() => null);
+      if (!position && attempt < positionTiming.attempts) await new Promise((resolve) => setTimeout(resolve, positionTiming.delayMs));
+    }
+    if (!position) {
+      // Still not visible: record the trade from what was sent, at the current price.
+      // The reconcile job reads the real figures when it closes.
+      const price = await call<{ bid: number; ask: number }>(
+        connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols/${encodeURIComponent(order.brokerSymbol)}/current-price`,
+      ).catch(() => null);
+      return {
+        orderId: result.orderId ?? positionId,
+        positionId,
+        fillPrice: price ? (order.direction === "BUY" ? price.ask : price.bid) : NaN,
+        filledUnits: volume * spec.contractSize,
+      };
+    }
     return { orderId: result.orderId ?? positionId, positionId, fillPrice: position.openPrice, filledUnits: position.volume * spec.contractSize };
   },
 

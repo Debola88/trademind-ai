@@ -2,7 +2,7 @@
 // password, a session per run, deals confirmed by reference.
 // https://open-api.capital.com/
 
-import { BrokerError, roundDownToStep, type BrokerAdapter, type Connection } from "./types";
+import { BrokerError, roundDownToStep, roundPrice, type BrokerAdapter, type Connection } from "./types";
 import { confirmDeal, connectionSession, openSession, searchEpic, sessionCall, type SessionConfig } from "./dealing-session";
 
 const config: SessionConfig = {
@@ -17,7 +17,7 @@ const config: SessionConfig = {
 type MarketDetails = {
   instrument: { epic: string; lotSize?: number; currency?: string };
   dealingRules?: { minDealSize?: { value: number }; minSizeIncrement?: { value: number } };
-  snapshot: { bid: number; offer: number; marketStatus: string; updateTime?: string };
+  snapshot: { bid: number; offer: number; marketStatus: string; updateTime?: string; decimalPlacesFactor?: number };
 };
 
 async function details(connection: Connection, epic: string) {
@@ -74,6 +74,8 @@ export const capital: BrokerAdapter = {
     const minimum = market.dealingRules?.minDealSize?.value ?? step;
     if (!(size >= minimum)) throw new BrokerError("invalid_size", `The position is below Capital.com's minimum deal size of ${minimum}.`);
     const session = await connectionSession(config, connection);
+    // Levels at the market's quoted precision (the broker rejects extra decimals).
+    const decimals = market.snapshot.decimalPlacesFactor ?? order.instrument.priceDecimals;
     const placed = await sessionCall<{ dealReference: string }>(config, session, connection.fetch, "/api/v1/positions", {
       method: "POST",
       body: {
@@ -81,8 +83,8 @@ export const capital: BrokerAdapter = {
         direction: order.direction,
         size,
         guaranteedStop: false,
-        stopLevel: order.stopLoss,
-        ...(order.takeProfit !== null ? { profitLevel: order.takeProfit } : {}),
+        stopLevel: roundPrice(order.stopLoss, decimals),
+        ...(order.takeProfit !== null ? { profitLevel: roundPrice(order.takeProfit, decimals) } : {}),
       },
     });
     const confirmation = await confirmDeal(config, session, connection.fetch, "/api/v1/confirms", placed.dealReference);

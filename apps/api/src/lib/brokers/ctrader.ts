@@ -104,7 +104,8 @@ async function withSession<T>(environment: Environment, credentials: Record<stri
     // Events (spots, executions) carry no clientMsgId; hand them to whoever waits for them.
     for (const [id, pending] of waiting) {
       const isReply = message.clientMsgId === id;
-      const isAwaitedEvent = !message.clientMsgId && pending.until?.(message);
+      // An order error event may arrive without the request's id; whoever waits for an execution gets it.
+      const isAwaitedEvent = !message.clientMsgId && Boolean(pending.until) && (message.payloadType === T.ORDER_ERROR_EVENT || pending.until!(message));
       if (!isReply && !isAwaitedEvent) continue;
       if (message.payloadType === T.ERROR_RES || message.payloadType === T.ORDER_ERROR_EVENT) {
         waiting.delete(id);
@@ -266,7 +267,7 @@ export const ctrader: BrokerAdapter = {
       const symbolId = Number(order.brokerSymbol);
       const detail = await symbolDetail(send, connection, symbolId);
       // Volumes are in hundredths of a unit.
-      const volume = roundDownToStep(order.units * 100, detail.stepVolume);
+      const volume = Math.min(roundDownToStep(order.units * 100, detail.stepVolume), detail.maxVolume ?? Number.POSITIVE_INFINITY);
       if (!(volume >= detail.minVolume)) throw new BrokerError("invalid_size", `The position is below cTrader's minimum of ${detail.minVolume / 100} units.`);
       // Market orders take stops relative to the fill, in 1/100,000 of the price,
       // so the distance is measured from the current executable price.
@@ -276,8 +277,12 @@ export const ctrader: BrokerAdapter = {
         (message) => message.payloadType === T.SPOT_EVENT && message.payload.symbolId === symbolId && message.payload.ask !== undefined && message.payload.bid !== undefined,
       );
       const entry = Number(order.direction === "BUY" ? quoted.payload.ask : quoted.payload.bid) / PRICE_SCALE;
-      const relativeStopLoss = Math.round(Math.abs(entry - order.stopLoss) * PRICE_SCALE);
-      const relativeTakeProfit = order.takeProfit === null ? undefined : Math.round(Math.abs(order.takeProfit - entry) * PRICE_SCALE);
+      // cTrader only accepts distances at the symbol's precision: a multiple of
+      // 10^(5 - digits) (1 for 5-digit FX, 100 for 3-digit JPY pairs, 1000 for 2-digit gold).
+      const tick = 10 ** Math.max(0, 5 - (Number.isInteger(detail.digits) ? detail.digits : 5));
+      const relative = (distance: number) => Math.max(tick, Math.round((distance * PRICE_SCALE) / tick) * tick);
+      const relativeStopLoss = relative(Math.abs(entry - order.stopLoss));
+      const relativeTakeProfit = order.takeProfit === null ? undefined : relative(Math.abs(order.takeProfit - entry));
       const filled = await send(
         T.NEW_ORDER_REQ,
         {
@@ -295,7 +300,10 @@ export const ctrader: BrokerAdapter = {
           message.payloadType === T.EXECUTION_EVENT &&
           [EXECUTION.ORDER_FILLED, EXECUTION.ORDER_REJECTED].includes(Number(message.payload.executionType) as 3 | 7),
       );
-      if (Number(filled.payload.executionType) === EXECUTION.ORDER_REJECTED) throw new BrokerError("rejected", "cTrader rejected the order.");
+      if (Number(filled.payload.executionType) === EXECUTION.ORDER_REJECTED) {
+        const reason = String(filled.payload.errorCode ?? "");
+        throw new BrokerError(reason === "NOT_ENOUGH_MONEY" ? "insufficient_margin" : "rejected", `cTrader rejected the order${reason ? `: ${reason}` : "."}`);
+      }
       const position = filled.payload.position as { positionId: number; price: number; tradeData: { volume: number } } | undefined;
       const deal = filled.payload.deal as { orderId?: number; executionPrice?: number } | undefined;
       if (!position) throw new BrokerError("rejected", "cTrader filled the order without a position.");

@@ -135,7 +135,10 @@ export const oanda: BrokerAdapter = {
           instrument: order.brokerSymbol,
           units: String(signed),
           timeInForce: "FOK",
-          positionFill: "DEFAULT",
+          // OPEN_ONLY: on accounts without hedging, DEFAULT would let an opposite
+          // order close or shrink an open trade (the strategy's or the trader's own)
+          // instead of opening one. OPEN_ONLY makes OANDA cancel such an order.
+          positionFill: "OPEN_ONLY",
           stopLossOnFill: { price: price(order.stopLoss), timeInForce: "GTC" },
           ...(order.takeProfit !== null ? { takeProfitOnFill: { price: price(order.takeProfit), timeInForce: "GTC" } } : {}),
           clientExtensions: { id: order.clientOrderId.slice(0, 64), tag: "corratrade" },

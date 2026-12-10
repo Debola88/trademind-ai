@@ -374,6 +374,9 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
       takeProfit: signal.takeProfit,
       clientOrderId: intent.id,
     });
+    // A broker that could not report the fill price yet: the planned entry stands in (reconcile records the close).
+    if (!Number.isFinite(fill.fillPrice)) fill.fillPrice = plan.entry;
+    if (!Number.isFinite(fill.filledUnits) || !(fill.filledUnits > 0)) fill.filledUnits = plan.units;
     await db.query(
       `UPDATE order_intents SET state = 'open', broker_order_id = $2, broker_position_id = $3, fill_price = $4, filled_units = $5,
               units = $6, risk_amount = $7, filled_at = $8, updated_at = now() WHERE id = $1`,

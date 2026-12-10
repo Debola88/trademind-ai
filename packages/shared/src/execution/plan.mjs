@@ -35,6 +35,13 @@ export function planBrokerOrder(input) {
   // A market order fills at the ask to buy and the bid to sell.
   const entry = isLong ? quote.ask : quote.bid;
   const { stopLoss, takeProfit } = signal;
+  // Some accounts quote a market in other units (points, cents). If the
+  // broker's price is nowhere near the strategy's stop, the two are on
+  // different scales, and no order may be sized from them.
+  const scale = entry / stopLoss;
+  if (!(scale > 0.5 && scale < 2)) {
+    return { ok: false, reason: `The broker's price (${entry}) is on a different scale from the strategy's stop (${stopLoss}). This market may be quoted in other units on this account, so no order was placed.` };
+  }
   const levelsValid = isLong
     ? stopLoss < entry && (takeProfit === null || takeProfit > entry)
     : stopLoss > entry && (takeProfit === null || takeProfit < entry);

@@ -92,9 +92,27 @@ export async function sessionCall<T>(
 
 export type DealConfirmation = { dealStatus?: string; reason?: string; dealId?: string; level?: number; size?: number; affectedDeals?: Array<{ dealId: string; status?: string }> };
 
-/** Reads a deal's outcome; a rejected deal becomes a BrokerError with the broker's reason. */
+/** Pause between confirmation reads; injectable so tests do not wait. */
+export const confirmTiming = { delayMs: 700, attempts: 4 };
+
+/**
+ * Reads a deal's outcome; a rejected deal becomes a BrokerError with the
+ * broker's reason. The confirmation can lag the deal by a moment, and the deal
+ * may already be live, so a "not found" is read again a few times before
+ * giving up rather than reporting a trade that exists as failed.
+ */
 export async function confirmDeal(config: SessionConfig, session: Session, fetchImpl: typeof fetch, confirmsPath: string, dealReference: string, version?: string) {
-  const confirmation = await sessionCall<DealConfirmation>(config, session, fetchImpl, `${confirmsPath}/${encodeURIComponent(dealReference)}`, { version });
+  let confirmation: DealConfirmation | undefined;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      confirmation = await sessionCall<DealConfirmation>(config, session, fetchImpl, `${confirmsPath}/${encodeURIComponent(dealReference)}`, { version });
+      break;
+    } catch (error) {
+      const notYet = error instanceof BrokerError && (/HTTP 404/.test(error.message) || error.retryable);
+      if (!notYet || attempt >= confirmTiming.attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, confirmTiming.delayMs));
+    }
+  }
   if (confirmation.dealStatus !== "ACCEPTED") {
     const reason = confirmation.reason ?? "UNKNOWN";
     const code = /MARGIN|FUNDS/.test(reason) ? "insufficient_margin" : /CLOSED|OFFLINE/.test(reason) ? "market_closed" : /STOP|LIMIT/.test(reason) ? "invalid_stops" : /SIZE/.test(reason) ? "invalid_size" : "rejected";

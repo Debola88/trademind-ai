@@ -112,7 +112,7 @@ test("Capital.com: opens a session, sizes in the market's lots, confirms the dea
   assert.equal(fetch.requests[0].url.origin, "https://demo-api-capital.backend-capital.com");
   const placed = fetch.requests.find((request) => request.key === "POST /api/v1/positions");
   assert.equal(placed.headers.CST, "c1");
-  assert.deepEqual({ size: placed.body.size, stop: placed.body.stopLevel, profit: placed.body.profitLevel, direction: placed.body.direction }, { size: 12345, stop: 1.1021234, profit: 1.0951234, direction: "SELL" });
+  assert.deepEqual({ size: placed.body.size, stop: placed.body.stopLevel, profit: placed.body.profitLevel, direction: placed.body.direction }, { size: 12345, stop: 1.10212, profit: 1.09512, direction: "SELL" });
   // One session per connection within a run.
   assert.equal(fetch.requests.filter((request) => request.key === "POST /api/v1/session").length, 1);
 });
@@ -306,4 +306,107 @@ test("MetaApi: cent accounts are left out, and an account list of only cent acco
     "GET /users/current/accounts/cent1/account-information": { body: { balance: 100000, currency: "USC", type: "ACCOUNT_TRADE_MODE_DEMO" } },
   });
   await assert.rejects(metaapi.listAccounts({ token: "t" }, "practice", centOnly), (error) => error instanceof BrokerError && /cent accounts/.test(error.message));
+});
+
+// ---------------------------------------------------------------- precision and safety
+
+test("OANDA: orders only open trades, never close or shrink one already open", async () => {
+  const fetch = fakeFetch({
+    "GET /v3/accounts/101/instruments": { body: { instruments: [{ name: "EUR_USD", displayPrecision: 5, tradeUnitsPrecision: 0, minimumTradeSize: "1" }] } },
+    "POST /v3/accounts/101/orders": { status: 201, body: { orderFillTransaction: { id: "9", price: "1.0999", units: "-12345", tradeOpened: { tradeID: "77", units: "-12345", price: "1.0999" } } } },
+  });
+  await oanda.placeMarketOrder({ environment: "practice", accountId: "101", credentials: { token: "t" }, fetch }, order());
+  const sent = fetch.requests.find((request) => request.key === "POST /v3/accounts/101/orders");
+  assert.equal(sent.body.order.positionFill, "OPEN_ONLY");
+});
+
+test("IG: stop and target are sent at the market's precision", async () => {
+  const fetch = fakeFetch({
+    "POST /gateway/deal/session": { status: 200, headers: { cst: "c1", "x-security-token": "s1" }, body: { currentAccountId: "A1" } },
+    "GET /gateway/deal/markets/CS.D.EURUSD.CFD.IP": { body: { instrument: { epic: "CS.D.EURUSD.CFD.IP", contractSize: "10000", currencies: [{ code: "USD", isDefault: true }] }, dealingRules: { minDealSize: { value: 0.5 } }, snapshot: { bid: 1.0999, offer: 1.1, marketStatus: "TRADEABLE", decimalPlacesFactor: 5 } } },
+    "POST /gateway/deal/positions/otc": { body: { dealReference: "ref1" } },
+    "GET /gateway/deal/confirms/ref1": { body: { dealStatus: "ACCEPTED", dealId: "DI1", level: 1.0999, size: 1.23 } },
+  });
+  await ig.placeMarketOrder({ environment: "practice", accountId: "A1", credentials: { apiKey: "k", username: "u", password: "p" }, fetch }, order({ brokerSymbol: "CS.D.EURUSD.CFD.IP" }));
+  const placed = fetch.requests.find((request) => request.key === "POST /gateway/deal/positions/otc");
+  assert.deepEqual({ stop: placed.body.stopLevel, limit: placed.body.limitLevel }, { stop: 1.10212, limit: 1.09512 });
+});
+
+test("cTrader: stop and target distances are whole ticks of the symbol (JPY pairs, gold)", async () => {
+  process.env.CTRADER_CLIENT_ID = "app";
+  process.env.CTRADER_CLIENT_SECRET = "secret";
+  const { FakeSocket, sent } = fakeCtrader({
+    // A 3-digit symbol (like USD/JPY): distances must be multiples of 100.
+    2116: () => [{ payloadType: 2117, payload: { symbol: [{ symbolId: 2, digits: 3, lotSize: 10_000_000, minVolume: 100_000, stepVolume: 100_000 }] } }],
+    2127: () => [{ payloadType: 2128, payload: {} }, { event: true, payloadType: 2131, payload: { symbolId: 2, bid: 15_012_300, ask: 15_013_000 } }],
+    2106: () => [{ event: true, payloadType: 2126, payload: { executionType: 3, position: { positionId: 43, price: 150.123, tradeData: { volume: 1_200_000 } }, deal: { orderId: 8, executionPrice: 150.123 } } }],
+  });
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = FakeSocket;
+  try {
+    await ctrader.placeMarketOrder(
+      { environment: "practice", accountId: "555", credentials: { accessToken: "user-token" }, fetch },
+      order({ brokerSymbol: "2", direction: "BUY", stopLoss: 149.87654, takeProfit: 150.63456 }),
+    );
+  } finally {
+    globalThis.WebSocket = original;
+  }
+  const newOrder = sent.find((message) => message.payloadType === 2106).payload;
+  assert.equal(newOrder.relativeStopLoss % 100, 0);
+  assert.equal(newOrder.relativeTakeProfit % 100, 0);
+  // Buy at the ask 150.130: stop 0.25346 away → 25,346 → 25,300; target 0.50456 → 50,456 → 50,500.
+  assert.deepEqual([newOrder.relativeStopLoss, newOrder.relativeTakeProfit], [25_300, 50_500]);
+});
+
+test("planner: a broker price on another scale (points instead of price) places nothing", () => {
+  const plan = planBrokerOrder({
+    instrument: eurusd,
+    signal: { direction: "SELL", stopLoss: 1.1021, takeProfit: null },
+    quote: { bid: 10_998, ask: 11_000 },
+    balance: 10_000, accountCurrency: "USD", strategyRiskPercent: 1, limits, openPositions: 0, lossToday: 0,
+  });
+  assert.equal(plan.ok, false);
+  assert.match(plan.reason, /different scale/);
+});
+
+test("after a fill, a position or confirmation that is slow to appear is read again, not reported as a failed trade", async () => {
+  const { positionTiming } = await import("../apps/api/src/lib/brokers/metaapi.ts");
+  const { confirmTiming } = await import("../apps/api/src/lib/brokers/dealing-session.ts");
+  Object.assign(positionTiming, { delayMs: 1 });
+  Object.assign(confirmTiming, { delayMs: 1 });
+
+  // MetaTrader: the position shows on the third read.
+  let reads = 0;
+  const base = fakeFetch({
+    "GET /users/current/accounts/demo1/symbols/EURUSD/specification": { body: { symbol: "EURUSD", contractSize: 100000, minVolume: 0.01, maxVolume: 100, volumeStep: 0.01, digits: 5 } },
+    "POST /users/current/accounts/demo1/trade": { body: { numericCode: 10009, stringCode: "TRADE_RETCODE_DONE", orderId: "5", positionId: "55" } },
+  });
+  const slow = async (url, init) => {
+    if (new URL(url).pathname.endsWith("/positions/55")) {
+      reads += 1;
+      return reads < 3 ? new Response(JSON.stringify({ message: "not found" }), { status: 404 }) : new Response(JSON.stringify({ openPrice: 1.0998, volume: 0.12 }), { status: 200 });
+    }
+    return base(url, init);
+  };
+  const filled = await metaapi.placeMarketOrder({ environment: "practice", accountId: "demo1", credentials: { token: "t" }, fetch: slow }, order({ brokerSymbol: "EURUSD" }));
+  assert.equal(reads, 3);
+  assert.deepEqual({ price: filled.fillPrice, units: filled.filledUnits }, { price: 1.0998, units: 12_000 });
+
+  // Capital.com: the confirmation 404s once, then arrives.
+  let confirms = 0;
+  const capitalBase = fakeFetch({
+    "POST /api/v1/session": capitalSession,
+    "GET /api/v1/markets/EURUSD": { body: { instrument: { epic: "EURUSD", lotSize: 1 }, dealingRules: { minDealSize: { value: 100 }, minSizeIncrement: { value: 1 } }, snapshot: { bid: 1.0999, offer: 1.1, marketStatus: "TRADEABLE" } } },
+    "POST /api/v1/positions": { body: { dealReference: "o_2" } },
+  });
+  const capitalSlow = async (url, init) => {
+    if (new URL(url).pathname === "/api/v1/confirms/o_2") {
+      confirms += 1;
+      return confirms < 2 ? new Response(JSON.stringify({ errorCode: "error.not-found.dealReference" }), { status: 404 }) : new Response(JSON.stringify({ dealStatus: "ACCEPTED", affectedDeals: [{ dealId: "P2" }], level: 1.0999, size: 12345 }), { status: 200 });
+    }
+    return capitalBase(url, init);
+  };
+  const deal = await capital.placeMarketOrder({ environment: "practice", accountId: "ACC", credentials: { apiKey: "key", identifier: "me@x", password: "pw" }, fetch: capitalSlow }, order({ brokerSymbol: "EURUSD" }));
+  assert.equal(confirms, 2);
+  assert.equal(deal.positionId, "P2");
 });
