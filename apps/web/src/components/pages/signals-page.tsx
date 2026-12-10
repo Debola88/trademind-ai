@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Activity, BrainCircuit, ChevronRight, Clock3, Database, Filter, LoaderCircle, Search, ShieldCheck, TrendingDown } from "lucide-react";
 import { ASSET_CLASS_LABELS } from "@trademind/shared/instruments/registry";
-import { ExperimentalNotice, MetricCard, PanelTitle, cx, priceDigits } from "./shared";
+import { ChoiceSwitch, ExperimentalNotice, MetricCard, PanelTitle, cx, priceDigits } from "./shared";
 import type { Signal } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -275,20 +275,12 @@ export function SignalsPage({
               placeholder="Search market or regime"
             />
           </div>
-          <div className="filter-pills">
-            {["ALL", "BUY", "SELL", "WAIT"].map((v) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                key={v}
-                className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === v ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
-                aria-pressed={filter === v}
-                onClick={() => setFilter(v)}
-              >
-                {v}
-              </Button>
-            ))}
-          </div>
+          <ChoiceSwitch
+            label="Signal direction"
+            value={filter}
+            onChange={setFilter}
+            options={[["ALL", "ALL"], ["BUY", "BUY"], ["SELL", "SELL"], ["WAIT", "WAIT"]]}
+          />
           <Button
             variant="secondary"
             className="button secondary-button h-auto px-3 py-2.25 text-[11px]"

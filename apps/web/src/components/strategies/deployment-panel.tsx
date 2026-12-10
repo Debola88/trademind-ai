@@ -5,7 +5,7 @@ import { ForwardTestReportCard } from "./forward-test-report";
 import { PropProgress } from "./prop-progress";
 import * as Tabs from "@radix-ui/react-tabs";
 import Link from "next/link";
-import { GitCompareArrows, Pause, Play, Square } from "lucide-react";
+import { GitCompareArrows, Pause, Play, SlidersHorizontal, Square } from "lucide-react";
 import { getInstrument } from "@trademind/shared/instruments/registry";
 import { strategiesApi, type DeploymentChange, type DeploymentDetail } from "@/lib/client/strategies-api";
 import { dateTime, price, relativeTime, signedMoney, signedR } from "@/lib/client/format";
@@ -15,7 +15,12 @@ import { StatusPill } from "../ui/status-pill";
 import { EVENT_LABEL } from "./status";
 import { RulesDiff, RulesList } from "./rules-diff";
 import { TradeChart } from "../charts/trade-chart";
+import { LimitsFields, type BrokerLimits } from "./limits-fields";
 import { storedTimeframe } from "@/lib/charts/trade-window";
+
+/** Limit edits are stored as a mode change carrying the new limits. */
+const isLimitsEvent = (event: { kind: string; detail: unknown }) =>
+  event.kind === "mode_changed" && typeof event.detail === "object" && event.detail !== null && "limits" in event.detail;
 
 const decimalsFor = (symbol: string) => getInstrument(symbol)?.priceDecimals ?? 5;
 
@@ -53,6 +58,8 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [chartFor, setChartFor] = useState<string | null>(null);
+  /** The limits being edited, or null when not editing. */
+  const [editLimits, setEditLimits] = useState<BrokerLimits | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -74,6 +81,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
       await strategiesApi.change(deploymentId, next);
       await load();
       onChanged();
+      if (next.action === "set_limits") setEditLimits(null);
       if (next.action === "stop") onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
@@ -95,7 +103,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
             <DialogTitle className="text-sm font-semibold">{deployment?.name ?? "Running strategy"}</DialogTitle>
             {deployment && (
               <StatusPill tone={deployment.status === "active" ? "positive" : "warning"}>
-                {deployment.status === "active" ? (deployment.mode === "paper" ? "Forward test (paper)" : "Signals") : "Paused"}
+                {deployment.status === "active" ? (deployment.mode === "paper" ? "Forward test (paper)" : deployment.mode === "broker" ? "Broker" : "Signals") : "Paused"}
               </StatusPill>
             )}
           </div>
@@ -123,13 +131,41 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
 
             {deployment.mode === "broker" && deployment.limits && (
               <section className="mt-3 rounded-lg border border-zinc-800 p-3 text-[11px]" aria-label="Broker limits">
-                <p className="text-zinc-300">
-                  Trading a broker account · {deployment.limits.approval === "auto" ? "orders placed automatically" : "each order needs your approval"}
-                </p>
-                <p className="mt-1 font-mono text-zinc-400 tabular-nums">
-                  max risk {deployment.limits.maxRiskPercent}% · max daily loss {deployment.limits.maxDailyLossPercent}% · max {deployment.limits.maxOpenPositions} open · leverage ≤ {deployment.limits.maxLeverage}:1
-                </p>
-                <Link href="/positions" className="mt-2 inline-block text-brand-300 hover:underline">Open positions</Link>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="text-zinc-300">
+                    Trading a broker account · {deployment.limits.approval === "auto" ? "orders placed automatically" : "each order needs your approval"}
+                  </p>
+                  {!editLimits && (
+                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => setEditLimits(deployment.limits)}>
+                      <SlidersHorizontal size={13} aria-hidden="true" /> Edit limits
+                    </Button>
+                  )}
+                </div>
+                {editLimits ? (
+                  <form
+                    className="mt-3 space-y-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void change({ action: "set_limits", limits: editLimits });
+                    }}
+                  >
+                    <LimitsFields value={editLimits} onChange={setEditLimits} disabled={busy} />
+                    <p className="text-[10px] leading-4 text-zinc-500">
+                      New limits apply to the next signal. Trades already open or waiting for approval keep the size they were given.
+                    </p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setEditLimits(null)}>Cancel</Button>
+                      <Button type="submit" size="sm" disabled={busy}>{busy ? "Saving…" : "Save limits"}</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <p className="mt-1 font-mono text-zinc-400 tabular-nums">
+                      max risk {deployment.limits.maxRiskPercent}% · max daily loss {deployment.limits.maxDailyLossPercent}% · max {deployment.limits.maxOpenPositions} open · {deployment.limits.maxPerMarket} per market · leverage ≤ {deployment.limits.maxLeverage}:1
+                    </p>
+                    <Link href="/positions" className="mt-2 inline-block text-brand-300 hover:underline">Open positions</Link>
+                  </>
+                )}
               </section>
             )}
 
@@ -338,7 +374,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                   {detail.events.map((event) => (
                     <li key={event.id} className="relative text-[11px]">
                       <span className="absolute -left-[1.3rem] top-1.5 h-1.5 w-1.5 rounded-full bg-zinc-600" aria-hidden="true" />
-                      <span className="text-zinc-200">{EVENT_LABEL[event.kind] ?? event.kind}</span>
+                      <span className="text-zinc-200">{isLimitsEvent(event) ? "Limits changed" : (EVENT_LABEL[event.kind] ?? event.kind)}</span>
                       <span className="ml-2 text-zinc-500">{dateTime(event.createdAt)}</span>
                     </li>
                   ))}

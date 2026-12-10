@@ -44,6 +44,8 @@
     "./lib/analytics/track": "./src/lib/analytics/track.ts",
     "./lib/execution/service": "./src/lib/execution/service.ts",
     "./lib/brokers/registry": "./src/lib/brokers/registry.ts",
+    "./lib/brokers/directory": "./src/lib/brokers/directory.ts",
+    "./lib/brokers/metaapi-managed": "./src/lib/brokers/metaapi-managed.ts",
     "./lib/brokers/types": "./src/lib/brokers/types.ts",
     "./lib/brokers/connections-store": "./src/lib/brokers/connections-store.ts",
     "./lib/brokers/ctrader-oauth": "./src/lib/brokers/ctrader-oauth.ts",

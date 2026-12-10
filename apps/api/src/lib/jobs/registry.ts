@@ -10,6 +10,7 @@ import { sendQueuedTelegram } from "../telegram/send";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
 import { expireApprovals, reconcileOpenOrders } from "../execution/service";
 import { runDailyAdmin } from "../admin/daily";
+import { cleanupManagedAccounts } from "../brokers/metaapi-managed";
 
 const jobs: JobDefinition[] = [
   {
@@ -43,6 +44,13 @@ const jobs: JobDefinition[] = [
     description: "Expires orders still waiting for approval after their entry window.",
     async run({ db, now }) {
       return expireApprovals(db, now);
+    },
+  },
+  {
+    name: "cleanup-metaapi-accounts",
+    description: "Deletes MetaTrader accounts CorraTrade added at MetaApi that are no longer used (never connected within the hour, disconnected, or their trader deleted), so they stop costing money.",
+    async run({ db }) {
+      return cleanupManagedAccounts(db);
     },
   },
   {

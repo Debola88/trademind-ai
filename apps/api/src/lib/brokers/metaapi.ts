@@ -7,12 +7,28 @@
 import { matchBrokerSymbol } from "@trademind/shared/instruments/registry";
 import { BrokerError, httpError, roundDownToStep, type BrokerAdapter, type Connection } from "./types";
 
-const PROVISIONING = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai";
-const clientHost = (region: string) => `https://mt-client-api-v1.${region}.agiliumtrade.ai`;
+export const PROVISIONING = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai";
+export const clientHost = (region: string) => `https://mt-client-api-v1.${region}.agiliumtrade.ai`;
+
+/** The site's own MetaApi token, for accounts CorraTrade adds for traders (see metaapi-managed.ts). */
+export function platformMetaApiToken() {
+  return process.env.METAAPI_TOKEN?.trim() || null;
+}
+
+/**
+ * The token for a connection: the trader's own, or for a platform-managed
+ * account the site's, read at call time so it is never stored per connection.
+ */
+export function tokenFor(credentials: Record<string, string>) {
+  if (credentials.managed !== "1") return credentials.token;
+  const token = platformMetaApiToken();
+  if (!token) throw new BrokerError("unavailable", "MetaTrader login connections are switched off on this site right now.", true);
+  return token;
+}
 
 type Specification = { symbol: string; contractSize: number; minVolume: number; maxVolume: number; volumeStep: number; digits: number };
 
-async function call<T>(fetchImpl: typeof fetch, token: string, url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function call<T>(fetchImpl: typeof fetch, token: string, url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -37,7 +53,7 @@ function specification(connection: Connection, symbol: string) {
   if (!specs.has(connection)) specs.set(connection, new Map());
   const cache = specs.get(connection)!;
   if (!cache.has(symbol)) {
-    cache.set(symbol, call<Specification>(connection.fetch, connection.credentials.token, `${base(connection)}/symbols/${encodeURIComponent(symbol)}/specification`));
+    cache.set(symbol, call<Specification>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols/${encodeURIComponent(symbol)}/specification`));
   }
   return cache.get(symbol)!;
 }
@@ -58,6 +74,13 @@ function checkTrade(result: TradeResult) {
   throw new BrokerError(known?.code ?? "rejected", known ? `${known.text} (${result.stringCode})` : `The broker rejected the trade: ${result.message ?? result.stringCode}.`);
 }
 
+/**
+ * Cent accounts (Exness, FBS, HFM, RoboForex …) keep the balance in cents of a
+ * currency. Orders are sized from the balance in a real currency, so these
+ * accounts are refused rather than traded at a hundred times the intended risk.
+ */
+export const isCentCurrency = (currency: string) => /^(USC|EUC|GBC)$/i.test(currency.trim());
+
 export const metaapi: BrokerAdapter = {
   id: "metaapi",
   name: "MetaTrader 4 / 5",
@@ -73,6 +96,7 @@ export const metaapi: BrokerAdapter = {
       fetchImpl, credentials.token, `${PROVISIONING}/users/current/accounts`,
     );
     const result = [];
+    let centAccounts = 0;
     for (const account of accounts) {
       const region = credentials.region || account.region || "new-york";
       try {
@@ -82,30 +106,40 @@ export const metaapi: BrokerAdapter = {
         // Never let a practice connection point at a real-money account (or the reverse).
         const isDemo = info.type === "ACCOUNT_TRADE_MODE_DEMO" || info.type === "ACCOUNT_TRADE_MODE_CONTEST";
         if ((environment === "practice") !== isDemo) continue;
+        if (isCentCurrency(info.currency)) {
+          centAccounts += 1;
+          continue;
+        }
         result.push({ id: account._id, label: `${account.name} (${account.login} · ${account.server})`, currency: info.currency, balance: info.balance, credentials: { region } });
       } catch {
         // Undeployed or disconnected accounts cannot be traded; skip them.
       }
+    }
+    if (result.length === 0 && centAccounts > 0) {
+      throw new BrokerError(
+        "rejected",
+        "Only cent accounts (balance in USC) were found. Orders are sized in a real currency, so cent accounts can't be used. Add a standard, raw or zero-spread account to MetaApi instead.",
+      );
     }
     return result;
   },
 
   async account(connection) {
     const info = await call<{ balance: number; equity: number; currency: string; freeMargin: number }>(
-      connection.fetch, connection.credentials.token, `${base(connection)}/account-information`,
+      connection.fetch, tokenFor(connection.credentials), `${base(connection)}/account-information`,
     );
     return { balance: info.balance, equity: info.equity, currency: info.currency, marginAvailable: info.freeMargin };
   },
 
   async resolveSymbol(connection, instrument) {
-    const symbols = await call<string[]>(connection.fetch, connection.credentials.token, `${base(connection)}/symbols`);
+    const symbols = await call<string[]>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols`);
     // Prefer an exact name, then the broker's suffixed variants (EURUSD.r, XAUUSDm).
     const matches = symbols.filter((symbol) => matchBrokerSymbol("metaapi", symbol)?.symbol === instrument.symbol);
     return matches.sort((a, b) => a.length - b.length)[0] ?? null;
   },
 
   async resolveSymbols(connection, instruments) {
-    const symbols = await call<string[]>(connection.fetch, connection.credentials.token, `${base(connection)}/symbols`);
+    const symbols = await call<string[]>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols`);
     const map: Record<string, string> = {};
     for (const instrument of instruments) {
       const matches = symbols.filter((symbol) => matchBrokerSymbol("metaapi", symbol)?.symbol === instrument.symbol);
@@ -117,7 +151,7 @@ export const metaapi: BrokerAdapter = {
 
   async quote(connection, symbol) {
     const price = await call<{ bid: number; ask: number; time: string }>(
-      connection.fetch, connection.credentials.token, `${base(connection)}/symbols/${encodeURIComponent(symbol)}/current-price`,
+      connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols/${encodeURIComponent(symbol)}/current-price`,
     );
     if (!(price.bid > 0) || !(price.ask >= price.bid)) throw new BrokerError("unavailable", `No usable price for ${symbol}.`, true);
     return { bid: price.bid, ask: price.ask, time: price.time };
@@ -130,7 +164,7 @@ export const metaapi: BrokerAdapter = {
       throw new BrokerError("invalid_size", `The position is below this broker's minimum of ${spec.minVolume} lots for ${order.brokerSymbol}.`);
     }
     const round = (value: number) => Number(value.toFixed(spec.digits));
-    const result = await call<TradeResult>(connection.fetch, connection.credentials.token, `${base(connection)}/trade`, {
+    const result = await call<TradeResult>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/trade`, {
       method: "POST",
       body: {
         actionType: order.direction === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
@@ -146,13 +180,13 @@ export const metaapi: BrokerAdapter = {
     const positionId = result.positionId ?? result.orderId;
     if (!positionId) throw new BrokerError("rejected", "The broker accepted the trade without a position id.");
     const position = await call<{ openPrice: number; volume: number }>(
-      connection.fetch, connection.credentials.token, `${base(connection)}/positions/${encodeURIComponent(positionId)}`,
+      connection.fetch, tokenFor(connection.credentials), `${base(connection)}/positions/${encodeURIComponent(positionId)}`,
     );
     return { orderId: result.orderId ?? positionId, positionId, fillPrice: position.openPrice, filledUnits: position.volume * spec.contractSize };
   },
 
   async closePosition(connection, positionId) {
-    const result = await call<TradeResult>(connection.fetch, connection.credentials.token, `${base(connection)}/trade`, {
+    const result = await call<TradeResult>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/trade`, {
       method: "POST",
       body: { actionType: "POSITION_CLOSE_ID", positionId },
     });
@@ -162,7 +196,7 @@ export const metaapi: BrokerAdapter = {
 
   async listOpenPositions(connection) {
     const positions = await call<Array<{ id: string; symbol: string; type: string; volume: number; openPrice: number; stopLoss?: number; takeProfit?: number; profit?: number }>>(
-      connection.fetch, connection.credentials.token, `${base(connection)}/positions`,
+      connection.fetch, tokenFor(connection.credentials), `${base(connection)}/positions`,
     );
     return Promise.all(
       positions.map(async (position) => {
@@ -183,7 +217,7 @@ export const metaapi: BrokerAdapter = {
 
   async closedPosition(connection, positionId) {
     const deals = await call<Array<{ entryType?: string; price?: number; profit?: number; swap?: number; commission?: number; time?: string }>>(
-      connection.fetch, connection.credentials.token, `${base(connection)}/history-deals/position/${encodeURIComponent(positionId)}`,
+      connection.fetch, tokenFor(connection.credentials), `${base(connection)}/history-deals/position/${encodeURIComponent(positionId)}`,
     );
     const exit = deals.filter((deal) => deal.entryType === "DEAL_ENTRY_OUT" || deal.entryType === "DEAL_ENTRY_OUT_BY").at(-1);
     if (!exit) return null;

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Plug } from "lucide-react";
-import { brokersApi, type BrokerAccountChoice, type BrokerCatalogItem, type BrokersOverview } from "@/lib/client/brokers-api";
+import { brokersApi, type BrokerAccountChoice, type BrokerCatalogItem, type BrokersOverview, type DirectoryBroker } from "@/lib/client/brokers-api";
+import { BrokerPicker, ROUTE_LABEL } from "./broker-picker";
+import { MetaTraderLoginForm } from "./metatrader-login-form";
 import { relativeTime } from "@/lib/client/format";
 import { Button, cn } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -20,19 +22,51 @@ const RETURN_MESSAGES: Record<string, string> = {
 };
 
 function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOverview; onClose: () => void; onConnected: (message: string) => void }) {
+  /** The connection type (adapter) being filled in. */
   const [broker, setBroker] = useState<BrokerCatalogItem | null>(null);
+  /** The named broker chosen from the list, if any (null for "another broker"). */
+  const [named, setNamed] = useState<DirectoryBroker | null>(null);
   const [environment, setEnvironment] = useState<"practice" | "live">("practice");
   const [values, setValues] = useState<Record<string, string>>({});
   // With the one-click sign-in available, the form for a trader's own app is
   // offered as an alternative; without it, the form is the only way in.
+  // For MetaTrader, the same switch means "use my own MetaApi token" instead of the login form.
   const [ownApp, setOwnApp] = useState(false);
-  const showForm = Boolean(broker) && (!broker?.oauth || ownApp);
+  /** MetaTrader with just the MT login, when the site has its own MetaApi. */
+  const loginMode = broker?.id === "metaapi" && Boolean(overview.metatraderLogin) && !ownApp;
+  const [loginBusy, setLoginBusy] = useState(false);
+  const showForm = Boolean(broker) && !loginMode && (!broker?.oauth || ownApp);
   const [accounts, setAccounts] = useState<BrokerAccountChoice[] | null>(null);
   const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const liveAllowed = overview.liveEnabled && overview.plan === "pro";
+  const adapterFor = (id: string) => overview.brokers.find((item) => item.id === id && item.available) ?? null;
+  // A named broker offers only the connection types that are available here.
+  const routes = named ? named.routes.filter((id) => adapterFor(id)) : [];
+  const steps = named && broker ? named.steps[broker.id] : undefined;
+
+  function pickNamed(item: DirectoryBroker) {
+    // With MetaTrader login on, that is the easiest way in, so it comes first.
+    const order = overview.metatraderLogin ? [...item.routes].sort((a, b) => Number(b === "metaapi") - Number(a === "metaapi")) : item.routes;
+    const first = order.map(adapterFor).find(Boolean) ?? null;
+    if (!first) return;
+    setNamed(item);
+    setBroker(first);
+    if (!first.environments.includes(environment)) setEnvironment(first.environments[0]);
+  }
+
+  /** Switching between MetaTrader and cTrader for the same broker starts the form afresh. */
+  function pickRoute(id: string) {
+    const next = adapterFor(id);
+    if (!next || next.id === broker?.id) return;
+    setBroker(next);
+    setValues({});
+    setAccounts(null);
+    setError("");
+    setOwnApp(false);
+  }
   const credentials = () => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
 
   async function check() {
@@ -55,7 +89,7 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
     setBusy(true);
     setError("");
     try {
-      const result = await brokersApi.connect({ broker: broker.id, environment, credentials: credentials(), accountId });
+      const result = await brokersApi.connect({ broker: broker.id, environment, credentials: credentials(), accountId, directoryId: named?.id });
       onConnected(`${result.connection.label} is connected. ${result.marketsFound} markets are available on it.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The account could not be connected.");
@@ -67,35 +101,32 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-160">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">{broker ? `Connect ${broker.name}` : "Connect a broker"}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{named ? `Connect ${named.name}` : broker ? `Connect ${broker.name}` : "Connect a broker"}</DialogTitle>
           <DialogDescription className="text-[11px] leading-5 text-zinc-400">
             Your details are encrypted and only used to place, manage and read the orders your strategies make. Start with a practice account.
           </DialogDescription>
         </DialogHeader>
 
         {!broker ? (
-          <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-            {overview.brokers.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  disabled={!item.available}
-                  onClick={() => setBroker(item)}
-                  className="h-full w-full rounded-lg border border-zinc-800 p-3 text-left transition-colors hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span className="block text-[12px] font-medium text-zinc-100">{item.name}</span>
-                  <span className="mt-1 block text-[11px] leading-4 text-zinc-400">{item.description}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <BrokerPicker metatraderLogin={Boolean(overview.metatraderLogin)} directory={overview.directory ?? []} catalog={overview.brokers} onPickBroker={pickNamed} onPickOther={(item) => { setNamed(null); setBroker(item); }} />
         ) : (
           <div className="mt-4 space-y-4">
-            <fieldset className="flex gap-2">
+            {routes.length > 1 && (
+              <fieldset className="flex flex-wrap gap-2">
+                <legend className="mb-1 text-[11px] text-zinc-400">Connect through</legend>
+                {routes.map((id) => (
+                  <label key={id} className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[11px]", broker.id === id ? "border-brand-300/50 text-zinc-100" : "border-zinc-800 text-zinc-400")}>
+                    <input type="radio" className="sr-only" checked={broker.id === id} disabled={loginBusy} onChange={() => pickRoute(id)} />
+                    {id === "metaapi" && overview.metatraderLogin ? "MetaTrader login" : (ROUTE_LABEL[id] ?? adapterFor(id)?.name ?? id)}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <fieldset className="flex flex-wrap gap-2">
               <legend className="mb-1 text-[11px] text-zinc-400">Account type</legend>
               {(["practice", "live"] as const).filter((item) => broker.environments.includes(item)).map((item) => (
                 <label key={item} className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[11px]", environment === item ? "border-brand-300/50 text-zinc-100" : "border-zinc-800 text-zinc-400", item === "live" && !liveAllowed && "cursor-not-allowed opacity-50")}>
-                  <input type="radio" className="sr-only" checked={environment === item} disabled={item === "live" && !liveAllowed} onChange={() => { setEnvironment(item); setAccounts(null); }} />
+                  <input type="radio" className="sr-only" checked={environment === item} disabled={loginBusy || (item === "live" && !liveAllowed)} onChange={() => { setEnvironment(item); setAccounts(null); }} />
                   {item === "practice" ? "Practice (demo money)" : "Live (real money)"}
                 </label>
               ))}
@@ -112,8 +143,27 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
                   Use my own cTrader app instead
                 </button>
               </div>
+            ) : loginMode ? (
+              <>
+                {named?.note && <p className="rounded-md border border-amber-400/20 bg-amber-950/10 p-2.5 text-[11px] leading-5 text-amber-200/90">{named.note}</p>}
+                <MetaTraderLoginForm environment={environment} named={named} onBusyChange={setLoginBusy} onConnected={onConnected} />
+                {!loginBusy && (
+                  <button type="button" onClick={() => setOwnApp(true)} className="block text-[11px] text-brand-300 hover:underline">
+                    I have my own MetaApi account: connect with its token instead
+                  </button>
+                )}
+              </>
             ) : (
               <>
+                {named && steps && (
+                  <div className="rounded-md border border-zinc-800 bg-zinc-950/40 p-3">
+                    <p className="text-[11px] font-medium text-zinc-200">How to connect {named.name}</p>
+                    <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[11px] leading-5 text-zinc-400 marker:text-zinc-500">
+                      {steps.map((step) => <li key={step}>{step}</li>)}
+                    </ol>
+                    {named.note && <p className="mt-2 text-[11px] leading-5 text-amber-200/90">{named.note}</p>}
+                  </div>
+                )}
                 {broker.fields.map((field) => (
                   <label key={field.name} className="block text-[11px] text-zinc-300">
                     {field.label}{field.optional ? <span className="text-zinc-500"> (optional)</span> : null}
@@ -148,7 +198,7 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
         )}
 
         <DialogFooter className="mt-5">
-          {broker ? <Button variant="ghost" size="sm" onClick={() => { setBroker(null); setAccounts(null); setError(""); setOwnApp(false); setValues({}); }} disabled={busy}>Back</Button> : <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>}
+          {broker ? <Button variant="ghost" size="sm" onClick={() => { setBroker(null); setNamed(null); setAccounts(null); setError(""); setOwnApp(false); setValues({}); }} disabled={busy || loginBusy}>Back</Button> : <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>}
           {showForm && (accounts ? (
             <Button size="sm" disabled={busy || !accountId} onClick={() => void connect()}>{busy ? "Connecting…" : "Connect this account"}</Button>
           ) : (

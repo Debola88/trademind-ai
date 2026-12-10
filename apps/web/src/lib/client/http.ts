@@ -1,6 +1,6 @@
 /** An API error the page can show as-is, with the server's machine-readable code when given. */
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly body?: unknown) {
     super(message);
     this.name = "ApiError";
   }
@@ -25,7 +25,7 @@ export async function apiCall<T>(path: string, init?: { method?: string; body?: 
   }
   const body = (await response.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;
   if (!response.ok) {
-    throw new ApiError(body?.error ?? `The request failed (HTTP ${response.status}).`, response.status, body?.code);
+    throw new ApiError(body?.error ?? `The request failed (HTTP ${response.status}).`, response.status, body?.code, body);
   }
   return body as T;
 }

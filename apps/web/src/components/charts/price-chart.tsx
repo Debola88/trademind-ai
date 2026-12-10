@@ -9,7 +9,8 @@ import { ema } from "@/lib/charts/ema";
 // EMAs and the latest closed price, with zoom, pan and a crosshair. The page
 // around it loads the candles and shows the hovered candle's details.
 
-const COLORS = {
+/** Line colours, shared with the legends drawn next to the chart so they always match. */
+export const PRICE_CHART_COLORS = {
   text: "#8a8f98",
   grid: "rgba(255, 255, 255, 0.05)",
   up: "#36d6b0",
@@ -52,10 +53,10 @@ export function PriceChart({
     if (!container.current) return;
     const api = createChart(container.current, {
       autoSize: true,
-      layout: { background: { color: "transparent" }, textColor: COLORS.text, fontFamily: "DM Mono, ui-monospace, monospace", fontSize: 10, attributionLogo: true },
-      grid: { vertLines: { color: COLORS.grid }, horzLines: { color: COLORS.grid } },
-      rightPriceScale: { borderColor: COLORS.grid, scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { borderColor: COLORS.grid, timeVisible: true, rightOffset: 4 },
+      layout: { background: { color: "transparent" }, textColor: PRICE_CHART_COLORS.text, fontFamily: "DM Mono, ui-monospace, monospace", fontSize: 10, attributionLogo: true },
+      grid: { vertLines: { color: PRICE_CHART_COLORS.grid }, horzLines: { color: PRICE_CHART_COLORS.grid } },
+      rightPriceScale: { borderColor: PRICE_CHART_COLORS.grid, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { borderColor: PRICE_CHART_COLORS.grid, timeVisible: true, rightOffset: 4 },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: "rgba(255,255,255,0.25)", labelBackgroundColor: "#1d2027" },
@@ -64,9 +65,9 @@ export function PriceChart({
     });
     const series = {
       api,
-      candles: api.addSeries(CandlestickSeries, { upColor: COLORS.up, downColor: COLORS.down, wickUpColor: COLORS.up, wickDownColor: COLORS.down, borderVisible: false, lastValueVisible: false, priceLineVisible: false }),
-      ema20: api.addSeries(LineSeries, { color: COLORS.ema20, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
-      ema50: api.addSeries(LineSeries, { color: COLORS.ema50, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
+      candles: api.addSeries(CandlestickSeries, { upColor: PRICE_CHART_COLORS.up, downColor: PRICE_CHART_COLORS.down, wickUpColor: PRICE_CHART_COLORS.up, wickDownColor: PRICE_CHART_COLORS.down, borderVisible: false, lastValueVisible: false, priceLineVisible: false }),
+      ema20: api.addSeries(LineSeries, { color: PRICE_CHART_COLORS.ema20, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
+      ema50: api.addSeries(LineSeries, { color: PRICE_CHART_COLORS.ema50, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
     };
     api.subscribeCrosshairMove((param) => {
       const time = typeof param.time === "number" ? param.time : null;
@@ -93,7 +94,7 @@ export function PriceChart({
     current.ema20.setData(line(ema(closes, 20)));
     current.ema50.setData(line(ema(closes, 50)));
     if (closeLine.current) current.candles.removePriceLine(closeLine.current);
-    closeLine.current = current.candles.createPriceLine({ price: lastClose, color: COLORS.close, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Last close" });
+    closeLine.current = current.candles.createPriceLine({ price: lastClose, color: PRICE_CHART_COLORS.close, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Last close" });
     current.api.timeScale().fitContent();
   }, [candles, lastClose, decimals]);
 

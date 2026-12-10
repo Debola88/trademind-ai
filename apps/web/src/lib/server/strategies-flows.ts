@@ -205,6 +205,8 @@ function parseLimits(value: unknown): ExecutionLimits | null {
     maxRiskPercent: number("maxRiskPercent"),
     maxDailyLossPercent: number("maxDailyLossPercent"),
     maxOpenPositions: number("maxOpenPositions"),
+    // Older clients do not send it: one trade per market, as in the backtest.
+    maxPerMarket: input.maxPerMarket === undefined ? 1 : number("maxPerMarket"),
     maxLeverage: number("maxLeverage"),
   };
 }

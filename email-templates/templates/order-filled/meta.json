@@ -40,6 +40,11 @@
       "sample": "2,425.85",
       "description": "Target or \"None\"."
     },
+    "strategyName": {
+      "required": true,
+      "sample": "Trend pullback",
+      "description": "The running strategy that placed the order."
+    },
     "broker": {
       "required": true,
       "sample": "OANDA (practice)",

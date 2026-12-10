@@ -8,22 +8,23 @@ const USER = "11111111-1111-1111-1111-111111111111";
 const NOW = new Date("2026-11-25T12:00:30Z"); // a Wednesday
 
 /** Just enough of the database for the execution service. */
-function fakeDb({ approval = "approve_each", halted = false } = {}) {
+function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1 } = {}) {
   const state = { intents: [], audit: [], failures: 0, paused: [], halted };
   const db = {
     state,
     async query(sql, params = []) {
       const text = sql.replace(/\s+/g, " ").trim();
       if (text.startsWith("SELECT trading_halted_at IS NOT NULL")) return { rows: [{ halted: state.halted }] };
-      if (text.startsWith("SELECT 1 FROM order_intents WHERE deployment_id = $1 AND symbol = $2")) {
-        const busy = state.intents.some((i) =>
+      if (text.startsWith("SELECT COUNT(*)::text AS count FROM order_intents WHERE deployment_id = $1 AND symbol = $2")) {
+        const count = state.intents.filter((i) =>
           i.deployment_id === params[0] && i.symbol === params[1] && i.id !== params[2] &&
-          ["pending_approval", "approved", "submitted", "open"].includes(i.state));
-        return { rows: busy ? [{}] : [], rowCount: busy ? 1 : 0 };
+          ["pending_approval", "approved", "submitted", "open"].includes(i.state)).length;
+        return { rows: [{ count: String(count) }] };
       }
+      if (text.startsWith("SELECT name FROM strategy_deployments WHERE id = $1")) return { rows: [{ name: params[0] === "dep-1" ? "Trend pullback" : "Other strategy" }] };
       if (text.startsWith("UPDATE auth_users SET trading_halted_at = COALESCE")) { state.halted = true; return { rows: [] }; }
       if (text.startsWith("SELECT approval")) {
-        return { rows: [{ approval, max_risk_percent: "1", max_daily_loss_percent: "3", max_open_positions: 2, max_leverage: "30" }] };
+        return { rows: [{ approval, max_risk_percent: "1", max_daily_loss_percent: "3", max_open_positions: 2, max_per_market: maxPerMarket, max_leverage: "30" }] };
       }
       if (text.startsWith("SELECT COUNT(*) FILTER (WHERE state IN ('approved', 'submitted', 'open'))")) {
         return { rows: [{ open: String(state.intents.filter((i) => ["approved", "submitted", "open"].includes(i.state)).length), loss: null }] };
@@ -161,6 +162,31 @@ test("one trade per market at a time: the rules still being true an hour later d
 
   // Another strategy on the same market is not blocked by this one.
   assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-4", deploymentId: "dep-2" }), deps(broker))).status, "FILLED");
+});
+
+test("trades per market is a setting: with 2 allowed, a second trade opens and a third is skipped", async () => {
+  const db = fakeDb({ approval: "auto", maxPerMarket: 2 });
+  const broker = fakeBroker();
+  assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-1" }), deps(broker))).status, "FILLED");
+  assert.equal((await handleBrokerSignal(db, signal({ signalId: "sig-2" }), deps(broker))).status, "FILLED");
+  const third = await handleBrokerSignal(db, signal({ signalId: "sig-3" }), deps(broker));
+  assert.equal(third.status, "SKIPPED");
+  assert.match(third.reason, /Already 2 trades on this market/);
+  assert.equal(broker.calls.length, 2);
+});
+
+test("filled and closed alerts name the strategy", async () => {
+  const db = fakeDb({ approval: "auto" });
+  const notifications = [];
+  const broker = fakeBroker();
+  await handleBrokerSignal(db, signal(), deps(broker, notifications));
+  const filled = notifications.find((item) => item.email?.template === "order-filled");
+  assert.match(filled.body, /^Trend pullback · /);
+  assert.equal(filled.email.variables.strategyName, "Trend pullback");
+  await reconcileOpenOrders(db, deps(broker, notifications));
+  const closed = notifications.find((item) => item.email?.template === "position-closed");
+  assert.match(closed.body, /^Trend pullback · Stop/);
+  assert.equal(closed.email.variables.strategyName, "Trend pullback");
 });
 
 test("an order waiting for approval also blocks a second one", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type TouchEvent } from "react";
 import Link from "next/link";
 import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, X } from "lucide-react";
 import { BRAND_NAME } from "@trademind/shared/brand";
@@ -61,6 +61,80 @@ type Props = {
   onSignOut: () => void;
 };
 
+/**
+ * Swipe-to-close for the phone drawer: the drawer and the scrim follow a
+ * leftward drag, and letting go past a third of its width (or with a quick
+ * flick) closes it; otherwise it springs back. Vertical drags scroll as usual.
+ */
+function useSwipeToClose(open: boolean, onClose: () => void) {
+  const drawer = useRef<HTMLElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ x: number; y: number; at: number; dx: number; horizontal: boolean | null } | null>(null);
+
+  const reset = () => {
+    drawer.current?.classList.remove("sidebar-dragging");
+    if (drawer.current) drawer.current.style.transform = "";
+    if (scrim.current) {
+      scrim.current.style.opacity = "";
+      scrim.current.style.transition = "";
+    }
+  };
+
+  // Clean up if the drawer closes some other way mid-drag.
+  useEffect(() => {
+    if (!open) {
+      gesture.current = null;
+      reset();
+    }
+  }, [open]);
+
+  return {
+    drawer,
+    scrim,
+    handlers: {
+      onTouchStart(event: TouchEvent) {
+        if (!open || event.touches.length !== 1) return;
+        const touch = event.touches[0];
+        gesture.current = { x: touch.clientX, y: touch.clientY, at: Date.now(), dx: 0, horizontal: null };
+      },
+      onTouchMove(event: TouchEvent) {
+        const current = gesture.current;
+        if (!current) return;
+        const touch = event.touches[0];
+        const dx = touch.clientX - current.x;
+        const dy = touch.clientY - current.y;
+        // Decide the direction once the finger has moved a little.
+        if (current.horizontal === null) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          current.horizontal = Math.abs(dx) > Math.abs(dy);
+          if (current.horizontal) drawer.current?.classList.add("sidebar-dragging");
+        }
+        if (!current.horizontal) return;
+        current.dx = Math.min(0, dx);
+        const width = drawer.current?.offsetWidth ?? 280;
+        if (drawer.current) drawer.current.style.transform = `translateX(${current.dx}px)`;
+        if (scrim.current) {
+          scrim.current.style.transition = "none";
+          scrim.current.style.opacity = String(Math.max(0, 1 + current.dx / width));
+        }
+      },
+      onTouchEnd() {
+        const current = gesture.current;
+        gesture.current = null;
+        if (!current?.horizontal) return;
+        const width = drawer.current?.offsetWidth ?? 280;
+        const speed = Math.abs(current.dx) / Math.max(1, Date.now() - current.at);
+        reset();
+        if (current.dx < -width / 3 || (current.dx < -24 && speed > 0.5)) onClose();
+      },
+      onTouchCancel() {
+        gesture.current = null;
+        reset();
+      },
+    },
+  };
+}
+
 export function Sidebar({ page, collapsed, onToggleCollapsed, mobileOpen, onCloseMobile, onNavigate, onOpenSettings, showCommunity, accountEmail, signingOut, onSignOut }: Props) {
   const expanded = !collapsed || mobileOpen;
   // Staff and the owner get a way into the admin console (which checks access itself).
@@ -78,10 +152,18 @@ export function Sidebar({ page, collapsed, onToggleCollapsed, mobileOpen, onClos
       if (opener?.isConnected && opener.offsetParent !== null) opener.focus();
     };
   }, [mobileOpen]);
+  const swipe = useSwipeToClose(mobileOpen, onCloseMobile);
   return (
     <>
-      {mobileOpen && <div aria-hidden="true" className="mobile-scrim" onClick={onCloseMobile} />}
-      <aside id="primary-sidebar" aria-label="Primary navigation" className={cx("sidebar", collapsed && "sidebar-collapsed", mobileOpen && "sidebar-mobile-open")}>
+      {/* Always mounted so it can fade in and out with the drawer; hidden beyond phone width. */}
+      <div ref={swipe.scrim} aria-hidden="true" className={cx("mobile-scrim", mobileOpen && "mobile-scrim-open")} onClick={onCloseMobile} />
+      <aside
+        ref={swipe.drawer}
+        id="primary-sidebar"
+        aria-label="Primary navigation"
+        className={cx("sidebar", collapsed && "sidebar-collapsed", mobileOpen && "sidebar-mobile-open")}
+        {...swipe.handlers}
+      >
         <div className="brand-row">
           <div className="brand-mark" aria-hidden="true">c</div>
           {expanded && (

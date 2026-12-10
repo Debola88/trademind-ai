@@ -2020,3 +2020,158 @@
     background: transparent;
   }
 }
+
+/*
+ * ChoiceSwitch: pills on wider screens, a dropdown on phones. Unlayered so it
+ * wins over the display set by .filter-pills and the Select trigger's classes.
+ */
+.choice-switch > .choice-select {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .choice-switch > .filter-pills {
+    display: none;
+  }
+
+  .choice-switch > .choice-select {
+    display: flex;
+  }
+
+  /* In a panel header it sits on its own line under the title, full width. */
+  .panel-title > .choice-switch {
+    width: 100%;
+  }
+
+  /* In a filters row it shares the line with the Reset button. */
+  .filters-row > .choice-switch {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+}
+
+/*
+ * Phone navigation drawer: a smooth slide with a fading scrim, roomy tap
+ * targets, safe-area padding for notched phones, and its own scrolling.
+ * Unlayered and after the rules above, so these win at phone width.
+ */
+@media (max-width: 760px) {
+  .sidebar {
+    --drawer-ease: cubic-bezier(0.32, 0.72, 0, 1);
+    width: min(288px, calc(100vw - 56px));
+    height: 100dvh;
+    box-shadow: none;
+    border-right-color: rgb(255 255 255 / 8%);
+    /* Closing: slide out, then hide once the slide has finished. */
+    transition:
+      transform 320ms var(--drawer-ease),
+      box-shadow 320ms var(--drawer-ease),
+      visibility 0s linear 320ms;
+    will-change: transform;
+    touch-action: pan-y;
+  }
+
+  .sidebar.sidebar-collapsed {
+    width: min(288px, calc(100vw - 56px));
+  }
+
+  .sidebar.sidebar-mobile-open {
+    box-shadow: 24px 0 60px rgb(0 0 0 / 55%);
+    transition:
+      transform 320ms var(--drawer-ease),
+      box-shadow 320ms var(--drawer-ease),
+      visibility 0s;
+  }
+
+  /* While a finger drags it, it follows the finger exactly. */
+  .sidebar.sidebar-dragging {
+    transition: none;
+  }
+
+  .sidebar .brand-row,
+  .sidebar.sidebar-collapsed .brand-row {
+    height: auto;
+    min-height: 64px;
+    padding-top: env(safe-area-inset-top);
+    padding-left: max(16px, env(safe-area-inset-left));
+  }
+
+  .sidebar .sidebar-scroll {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 12px 18px;
+  }
+
+  .sidebar .nav-group {
+    margin-bottom: 20px;
+  }
+
+  .sidebar .nav-item,
+  .sidebar.sidebar-collapsed .nav-item {
+    min-height: 44px;
+    gap: 12px;
+    padding: 0 12px;
+    font-size: 14px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .sidebar .nav-item:active {
+    background: rgb(255 255 255 / 6%);
+  }
+
+  .sidebar .nav-item.active::before {
+    left: -12px;
+  }
+
+  .sidebar .nav-label {
+    padding: 0 12px 8px;
+    font-size: 10px;
+  }
+
+  .sidebar .sidebar-bottom {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  /* The scrim fades with the drawer instead of popping in and out. */
+  .mobile-scrim {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s linear 320ms;
+  }
+
+  .mobile-scrim.mobile-scrim-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s;
+  }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sidebar.sidebar-mobile-open,
+  .mobile-scrim,
+  .mobile-scrim.mobile-scrim-open {
+    transition: none;
+  }
+}
+
+/*
+ * iPhone Safari zooms the page when a text field under 16px gets focus, and
+ * does not zoom back. On iOS phones, fields use 16px so tapping one never
+ * zooms. (-webkit-touch-callout is only supported by iOS Safari.)
+ */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 760px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}

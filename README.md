@@ -159,7 +159,8 @@ Users connect broker accounts in **Settings → Broker connections**: OANDA, Met
 - Live accounts need `LIVE_EXECUTION_ENABLED=true`, Pro, two-step sign-in and the signed live trading agreement. Get legal advice for your markets before turning this on.
 - **Nothing needs to be configured per broker.** Each trader enters their own details in the connect form and CorraTrade finds their accounts from them; account IDs are never typed or set in the environment.
 - cTrader: traders connect with their own free Open API app (Client ID, Client secret, access token and, optionally, a refresh token so CorraTrade renews the token itself). If you also set `CTRADER_CLIENT_ID` and `CTRADER_CLIENT_SECRET` (redirect URI `<site>/api/brokers/ctrader/callback`), a one-click "Continue to cTrader" sign-in is offered as well.
-- The market refresh also runs the `reconcile-orders` and `expire-approvals` jobs.
+- MetaTrader by login (optional): set `METAAPI_TOKEN` to the site's own MetaApi token and traders connect MT4/MT5 (Exness, HFM, FXTM …) with only their MT login, trading password and server. CorraTrade adds each account to that MetaApi account, so **each one is billed to you**; passwords go to MetaApi once and are never stored. Up to `METAAPI_MAX_ACCOUNTS_PER_USER` (default 3) per trader; failed logins are refused for a day instead of being retried (MetaApi may charge for each failure). The `cleanup-metaapi-accounts` job deletes accounts that were abandoned, disconnected or whose trader was deleted. Without the token, traders connect with their own MetaApi token as before. Migration `036` adds the tables.
+- The market refresh also runs the `reconcile-orders`, `expire-approvals` and `cleanup-metaapi-accounts` jobs.
 - Migrations `018` and `019` add connections, permissions, order intents, the execution audit log and the kill switch column.
 
 ## Community

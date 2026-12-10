@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, AlertTriangle, BookOpen, CheckCircle2, History, CircleDollarSign } from "lucide-react";
-import { MetricCard, PanelTitle, PositionsTable, money } from "./shared";
+import { ChoiceSwitch, MetricCard, PanelTitle, PositionsTable, money } from "./shared";
 import type { Position } from "@trademind/shared/trademind-types";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -61,24 +61,12 @@ export function TradeHistory({
           title="Paper trades"
           subtitle="Every paper trade with its note. Notes are saved to your account."
           action={
-            <div className="filter-pills" aria-label="Trade history filter">
-              {(["ALL", "OPEN", "CLOSED"] as const).map((value) => (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  key={value}
-                  className={`h-auto rounded-sm px-2.25 py-1.5 text-[9px] ${filter === value ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
-                >
-                  {value === "ALL"
-                    ? "All"
-                    : value === "OPEN"
-                      ? "Open"
-                      : "Closed"}
-                </Button>
-              ))}
-            </div>
+            <ChoiceSwitch
+              label="Trade history filter"
+              value={filter}
+              onChange={setFilter}
+              options={[["ALL", "All"], ["OPEN", "Open"], ["CLOSED", "Closed"]]}
+            />
           }
         />
         {visiblePositions.length ? (

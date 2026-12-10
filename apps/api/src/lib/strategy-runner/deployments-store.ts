@@ -24,10 +24,12 @@ export type ExecutionLimits = {
   maxRiskPercent: number;
   maxDailyLossPercent: number;
   maxOpenPositions: number;
+  /** Trades allowed on one market at once. 1 is how the strategy was backtested. */
+  maxPerMarket: number;
   maxLeverage: number;
 };
 
-export const DEFAULT_EXECUTION_LIMITS: ExecutionLimits = { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxLeverage: 10 };
+export const DEFAULT_EXECUTION_LIMITS: ExecutionLimits = { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxPerMarket: 1, maxLeverage: 10 };
 
 function checkLimits(limits: ExecutionLimits) {
   const ok =
@@ -35,8 +37,14 @@ function checkLimits(limits: ExecutionLimits) {
     limits.maxRiskPercent > 0 && limits.maxRiskPercent <= 5 &&
     limits.maxDailyLossPercent > 0 && limits.maxDailyLossPercent <= 20 &&
     Number.isInteger(limits.maxOpenPositions) && limits.maxOpenPositions >= 1 && limits.maxOpenPositions <= 20 &&
+    Number.isInteger(limits.maxPerMarket) && limits.maxPerMarket >= 1 && limits.maxPerMarket <= limits.maxOpenPositions &&
     limits.maxLeverage >= 1 && limits.maxLeverage <= 100;
-  if (!ok) throw new TesterError("Check the limits: risk 0-5%, daily loss 0-20%, 1-20 open positions, leverage 1-100.", 400);
+  if (!ok) {
+    throw new TesterError(
+      "Check the limits: risk 0-5%, daily loss 0-20%, 1-20 open positions, trades per market from 1 up to the open positions, leverage 1-100.",
+      400,
+    );
+  }
 }
 
 /** Real money only follows rules that have a completed test. */
@@ -60,12 +68,12 @@ async function requireConnection(db: Db, userId: string, connectionId: string | 
 
 async function savePermissions(db: Db, userId: string, deploymentId: string, limits: ExecutionLimits) {
   await db.query(
-    `INSERT INTO execution_permissions (deployment_id, user_id, approval, max_risk_percent, max_daily_loss_percent, max_open_positions, max_leverage)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO execution_permissions (deployment_id, user_id, approval, max_risk_percent, max_daily_loss_percent, max_open_positions, max_leverage, max_per_market)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (deployment_id) DO UPDATE SET approval = EXCLUDED.approval, max_risk_percent = EXCLUDED.max_risk_percent,
        max_daily_loss_percent = EXCLUDED.max_daily_loss_percent, max_open_positions = EXCLUDED.max_open_positions,
-       max_leverage = EXCLUDED.max_leverage, updated_at = now()`,
-    [deploymentId, userId, limits.approval, limits.maxRiskPercent, limits.maxDailyLossPercent, limits.maxOpenPositions, limits.maxLeverage],
+       max_leverage = EXCLUDED.max_leverage, max_per_market = EXCLUDED.max_per_market, updated_at = now()`,
+    [deploymentId, userId, limits.approval, limits.maxRiskPercent, limits.maxDailyLossPercent, limits.maxOpenPositions, limits.maxLeverage, limits.maxPerMarket],
   );
 }
 export type DeploymentStatus = "active" | "paused" | "stopped";
@@ -110,6 +118,7 @@ type DeploymentRow = {
   max_risk_percent: string | null;
   max_daily_loss_percent: string | null;
   max_open_positions: number | null;
+  max_per_market: number | null;
   max_leverage: string | null;
   version_hash: string;
   entry_timeframe: string;
@@ -122,7 +131,7 @@ const SELECT_DEPLOYMENT = `
   SELECT d.id, d.strategy_id, d.version_id, d.name, d.instruments, d.mode, d.status,
          d.paused_reason, d.paper_starting_balance::text, d.activated_at, d.updated_at,
          d.last_run_at, d.broker_connection_id, p.approval, p.max_risk_percent::text, p.max_daily_loss_percent::text,
-         p.max_open_positions, p.max_leverage::text, v.definition_hash AS version_hash,
+         p.max_open_positions, p.max_per_market, p.max_leverage::text, v.definition_hash AS version_hash,
          v.definition->>'entryTimeframe' AS entry_timeframe,
          s.definition AS strategy_definition, d.prop_challenge,
          v.definition->'risk'->>'riskPercent' AS version_risk_percent
@@ -160,6 +169,7 @@ function toDeployment(row: DeploymentRow): Deployment {
           maxRiskPercent: Number(row.max_risk_percent),
           maxDailyLossPercent: Number(row.max_daily_loss_percent),
           maxOpenPositions: Number(row.max_open_positions),
+          maxPerMarket: Number(row.max_per_market ?? 1),
           maxLeverage: Number(row.max_leverage),
         }
       : null,

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planBrokerOrder } from "../packages/shared/src/execution/plan.mjs";
-import { requireInstrument } from "../packages/shared/src/instruments/registry.mjs";
+import { matchBrokerSymbol, requireInstrument } from "../packages/shared/src/instruments/registry.mjs";
+import { BROKER_DIRECTORY, brokerDirectory } from "../apps/api/src/lib/brokers/directory.ts";
+import { BROKER_IDS } from "../apps/api/src/lib/brokers/registry.ts";
 import { oanda } from "../apps/api/src/lib/brokers/oanda.ts";
 import { capital } from "../apps/api/src/lib/brokers/capital.ts";
 import { ig } from "../apps/api/src/lib/brokers/ig.ts";
@@ -260,4 +262,44 @@ test("cTrader OAuth state is signed, bound to the user and short-lived", () => {
   assert.equal(verifyState(state, "user-2", 1_000_000 + 60_000), null);
   assert.equal(verifyState(state, "user-1", 1_000_000 + 11 * 60_000), null);
   assert.equal(verifyState(state.replace("practice", "live"), "user-1", 1_000_000), null);
+});
+
+// ---------------------------------------------------------------- broker directory
+
+test("directory: every named broker connects through a real adapter, with steps for each route", () => {
+  const ids = new Set();
+  for (const broker of brokerDirectory()) {
+    assert.ok(!ids.has(broker.id), `duplicate ${broker.id}`);
+    ids.add(broker.id);
+    assert.ok(broker.routes.length > 0, `${broker.name} has no way to connect`);
+    for (const route of broker.routes) {
+      assert.ok(BROKER_IDS.includes(route), `${broker.name} routes to unknown adapter ${route}`);
+      assert.ok(broker.steps[route]?.length > 0, `${broker.name} has no steps for ${route}`);
+    }
+    // A MetaTrader route needs MetaTrader on the platform list, and cTrader likewise.
+    if (broker.routes.includes("metaapi")) assert.ok(broker.platforms.some((p) => p === "mt4" || p === "mt5"), broker.name);
+    if (broker.routes.includes("ctrader")) assert.ok(broker.platforms.includes("ctrader"), broker.name);
+  }
+  assert.ok(BROKER_DIRECTORY.some((broker) => broker.id === "exness" && broker.group === "nigeria"));
+});
+
+test("symbols: broker decorations map to the market; cent symbols do not", () => {
+  for (const [name, expected] of [["EURUSDm", "EUR/USD"], ["XAUUSDm", "XAU/USD"], ["EURUSD+", "EUR/USD"], ["EURUSDmicro", "EUR/USD"], ["#EURUSD", "EUR/USD"], ["EURUSD.r", "EUR/USD"], ["GBPUSDpro", "GBP/USD"], ["EURUSDc", null]]) {
+    assert.equal(matchBrokerSymbol("metaapi", name)?.symbol ?? null, expected, name);
+  }
+});
+
+test("MetaApi: cent accounts are left out, and an account list of only cent accounts says why", async () => {
+  const mixed = fakeFetch({
+    "GET /users/current/accounts": { body: [{ _id: "cent1", name: "Cent", login: "1", server: "Exness-MT5Trial", region: "london" }, { _id: "std1", name: "Standard", login: "2", server: "Exness-MT5Trial", region: "london" }] },
+    "GET /users/current/accounts/cent1/account-information": { body: { balance: 100000, currency: "USC", type: "ACCOUNT_TRADE_MODE_DEMO" } },
+    "GET /users/current/accounts/std1/account-information": { body: { balance: 1000, currency: "USD", type: "ACCOUNT_TRADE_MODE_DEMO" } },
+  });
+  assert.deepEqual((await metaapi.listAccounts({ token: "t" }, "practice", mixed)).map((account) => account.id), ["std1"]);
+
+  const centOnly = fakeFetch({
+    "GET /users/current/accounts": { body: [{ _id: "cent1", name: "Cent", login: "1", server: "Exness-MT5Trial", region: "london" }] },
+    "GET /users/current/accounts/cent1/account-information": { body: { balance: 100000, currency: "USC", type: "ACCOUNT_TRADE_MODE_DEMO" } },
+  });
+  await assert.rejects(metaapi.listAccounts({ token: "t" }, "practice", centOnly), (error) => error instanceof BrokerError && /cent accounts/.test(error.message));
 });

@@ -67,18 +67,42 @@ export async function liveTradingBlock(db: Db, userId: string, environment: "pra
   return null;
 }
 
-type Permissions = { approval: "approve_each" | "auto"; maxRiskPercent: number; maxDailyLossPercent: number; maxOpenPositions: number; maxLeverage: number };
+type Permissions = {
+  approval: "approve_each" | "auto";
+  maxRiskPercent: number;
+  maxDailyLossPercent: number;
+  maxOpenPositions: number;
+  maxPerMarket: number;
+  maxLeverage: number;
+};
 
 async function permissionsFor(db: Db, deploymentId: string): Promise<Permissions> {
-  const result = await db.query<{ approval: Permissions["approval"]; max_risk_percent: string; max_daily_loss_percent: string; max_open_positions: number; max_leverage: string }>(
-    "SELECT approval, max_risk_percent::text, max_daily_loss_percent::text, max_open_positions, max_leverage::text FROM execution_permissions WHERE deployment_id = $1",
+  const result = await db.query<{
+    approval: Permissions["approval"]; max_risk_percent: string; max_daily_loss_percent: string; max_open_positions: number; max_per_market: number | null; max_leverage: string;
+  }>(
+    `SELECT approval, max_risk_percent::text, max_daily_loss_percent::text, max_open_positions, max_per_market, max_leverage::text
+       FROM execution_permissions WHERE deployment_id = $1`,
     [deploymentId],
   );
   const row = result.rows[0];
   // A deployment without a row gets the safest defaults.
   return row
-    ? { approval: row.approval, maxRiskPercent: Number(row.max_risk_percent), maxDailyLossPercent: Number(row.max_daily_loss_percent), maxOpenPositions: row.max_open_positions, maxLeverage: Number(row.max_leverage) }
-    : { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxLeverage: 10 };
+    ? {
+        approval: row.approval,
+        maxRiskPercent: Number(row.max_risk_percent),
+        maxDailyLossPercent: Number(row.max_daily_loss_percent),
+        maxOpenPositions: row.max_open_positions,
+        maxPerMarket: row.max_per_market ?? 1,
+        maxLeverage: Number(row.max_leverage),
+      }
+    : { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxPerMarket: 1, maxLeverage: 10 };
+}
+
+/** The strategy's name for alerts; a deleted strategy falls back to a generic label. */
+async function deploymentName(db: Db, deploymentId: string | null) {
+  if (!deploymentId) return "Your strategy";
+  const result = await db.query<{ name: string }>("SELECT name FROM strategy_deployments WHERE id = $1", [deploymentId]);
+  return result.rows[0]?.name ?? "Your strategy";
 }
 
 async function exposure(db: Db, deploymentId: string, now: Date) {
@@ -92,27 +116,33 @@ async function exposure(db: Db, deploymentId: string, now: Date) {
   return { open: Number(result.rows[0]?.open ?? 0), lossToday: Number(result.rows[0]?.loss ?? 0) };
 }
 
-/** What a strategy is told when it already has a trade on a market. */
+/** What a strategy is told when it already has a trade on a market (the default of one per market). */
 export const ONE_AT_A_TIME_REASON = "A trade on this market is already open or waiting for approval (one at a time, as in the backtest).";
 
+/** What a strategy is told when the market is full under the user's "trades per market" limit. */
+export function perMarketReason(maxPerMarket: number) {
+  return maxPerMarket <= 1
+    ? ONE_AT_A_TIME_REASON
+    : `Already ${maxPerMarket} trades on this market open or waiting for approval, the most you allowed for this strategy.`;
+}
+
 /**
- * Whether the strategy already has an order on this market that is waiting
- * for approval, approved, being placed or open (other than `exceptId`). A
- * strategy holds one trade per market at a time, exactly as it was tested:
- * entering again while the rules stay true would stack the same bet, which
- * the test never measured.
+ * Whether the strategy already has as many orders on this market as the user
+ * allows (`maxPerMarket`), counting those waiting for approval, approved,
+ * being placed or open (other than `exceptId`). The default of one is how the
+ * strategy was tested: entering again while the rules stay true stacks the
+ * same bet, which the test never measured.
  */
-async function busyOnMarket(db: Db, deploymentId: string, symbol: string, exceptId: string | null = null) {
-  const result = await db.query(
-    `SELECT 1 FROM order_intents
+async function marketFull(db: Db, deploymentId: string, symbol: string, maxPerMarket: number, exceptId: string | null = null) {
+  const result = await db.query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM order_intents
       WHERE deployment_id = $1 AND symbol = $2 AND state IN ('pending_approval', 'approved', 'submitted', 'open')
         -- An approval that has run out no longer holds the market, even before the expire job marks it.
         AND (state <> 'pending_approval' OR expires_at IS NULL OR expires_at >= now())
-        AND ($3::uuid IS NULL OR id <> $3::uuid)
-      LIMIT 1`,
+        AND ($3::uuid IS NULL OR id <> $3::uuid)`,
     [deploymentId, symbol, exceptId],
   );
-  return (result.rowCount ?? 0) > 0;
+  return Number(result.rows[0]?.count ?? 0) >= Math.max(1, maxPerMarket);
 }
 
 async function isHalted(db: Db, userId: string) {
@@ -144,7 +174,10 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
   if (await isHalted(db, signal.userId)) return { status: "SKIPPED", reason: "Trading is stopped by your kill switch." };
   const platform = await brokerTradingPause(db);
   if (platform.paused) return { status: "SKIPPED", reason: `CorraTrade has paused all broker trading${platform.reason ? `: ${platform.reason}` : "."}` };
-  if (await busyOnMarket(db, signal.deploymentId, signal.instrument.symbol)) return { status: "SKIPPED", reason: ONE_AT_A_TIME_REASON };
+  const permissions = await permissionsFor(db, signal.deploymentId);
+  if (await marketFull(db, signal.deploymentId, signal.instrument.symbol, permissions.maxPerMarket)) {
+    return { status: "SKIPPED", reason: perMarketReason(permissions.maxPerMarket) };
+  }
   const live = await deps.open(signal.connectionId, db);
   if (!live || live.view.status !== "active") return { status: "SKIPPED", reason: "The broker connection is not working. Reconnect it in Settings." };
   const blocked = await liveTradingBlock(db, signal.userId, live.view.environment);
@@ -152,7 +185,6 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
   const brokerSymbol = live.view.symbolMap[signal.instrument.symbol];
   if (!brokerSymbol) return { status: "SKIPPED", reason: `${signal.instrument.symbol} is not mapped to a symbol on this broker account.` };
 
-  const permissions = await permissionsFor(db, signal.deploymentId);
   let plan;
   try {
     const [account, quote, rates, held] = await Promise.all([
@@ -296,14 +328,14 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
   if ((await brokerTradingPause(db)).paused) return refuse("CorraTrade has paused all broker trading.");
   // Checked again here: another order on this market may have been placed
   // while this one waited for approval.
-  if (await busyOnMarket(db, intent.deployment_id, intent.symbol, intent.id)) return refuse(ONE_AT_A_TIME_REASON);
+  const permissions = await permissionsFor(db, intent.deployment_id);
+  if (await marketFull(db, intent.deployment_id, intent.symbol, permissions.maxPerMarket, intent.id)) return refuse(perMarketReason(permissions.maxPerMarket));
   const live = await deps.open(intent.connection_id, db);
   if (!live || live.view.status !== "active") return refuse("The broker connection is not working.");
   const blocked = await liveTradingBlock(db, intent.user_id, live.view.environment);
   if (blocked) return refuse(blocked);
 
   try {
-    const permissions = await permissionsFor(db, intent.deployment_id);
     const strategy = await db.query<{ definition: { risk?: { riskPercent?: number }; filters?: { minRewardRisk?: number } } }>(
       "SELECT v.definition FROM order_intents AS i JOIN tester_strategy_versions AS v ON v.id = i.version_id WHERE i.id = $1",
       [intent.id],
@@ -349,10 +381,11 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
     );
     await recordConnectionSuccess(intent.connection_id, db);
     await audit(db, { userId: intent.user_id, intentId: intent.id, connectionId: intent.connection_id, action: "filled", detail: fill });
+    const strategyName = await deploymentName(db, intent.deployment_id);
     await deps.notify(intent.user_id, {
       category: "trade_alerts",
       title: `${intent.direction === "BUY" ? "Bought" : "Sold"} ${intent.symbol} at ${priceText(instrument, fill.fillPrice)}`,
-      body: `${live.view.label} · stop ${priceText(instrument, signal.stopLoss)}`,
+      body: `${strategyName} · ${live.view.label} · stop ${priceText(instrument, signal.stopLoss)}`,
       link: "/positions",
       dedupeKey: `filled:${intent.id}`,
       email: {
@@ -365,6 +398,7 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
           fillPrice: priceText(instrument, fill.fillPrice),
           stopLoss: priceText(instrument, signal.stopLoss),
           takeProfit: priceText(instrument, signal.takeProfit),
+          strategyName,
           broker: `${live.view.label} (${live.view.environment})`,
           positionUrl: "/positions",
         },
@@ -420,10 +454,11 @@ async function markClosed(db: Db, intent: IntentRow, outcome: { closePrice: numb
   await audit(db, { userId: intent.user_id, intentId: intent.id, connectionId: intent.connection_id, action: "closed", detail: outcome });
   const risk = Number(intent.risk_amount);
   const pnl = outcome.realizedPnl;
+  const strategyName = await deploymentName(db, intent.deployment_id);
   await deps.notify(intent.user_id, {
     category: "trade_alerts",
     title: `${intent.symbol} closed${pnl === null ? "" : `: ${money(pnl, intent.account_currency)}`}`,
-    body: outcome.reason,
+    body: `${strategyName} · ${outcome.reason}`,
     link: "/positions",
     dedupeKey: `broker-closed:${intent.id}`,
     email: {
@@ -435,7 +470,7 @@ async function markClosed(db: Db, intent: IntentRow, outcome: { closePrice: numb
         isLoss: pnl !== null && pnl < 0,
         rMultiple: pnl === null || !(risk > 0) ? "–" : `${pnl / risk >= 0 ? "+" : "−"}${Math.abs(pnl / risk).toFixed(2)}R`,
         exitReason: outcome.reason.toLowerCase(),
-        strategyName: "Your strategy",
+        strategyName,
         account: "Broker",
         tradeUrl: "/positions",
       },

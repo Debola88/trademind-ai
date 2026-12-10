@@ -5,9 +5,11 @@
 | `types.ts` | The `BrokerAdapter` contract every broker implements, `BrokerError` codes, sizing helpers. |
 | `oanda.ts` | OANDA v20 REST, token auth. The reference adapter. |
 | `metaapi.ts` | MetaTrader 4/5 through MetaApi (most retail FX brokers). |
+| `metaapi-managed.ts` | MetaTrader by login: with `METAAPI_TOKEN` set, the site adds the trader's MT account to its own MetaApi (create → deploy → connected → connection), refuses repeated failing logins, and deletes accounts no longer used (`cleanup-metaapi-accounts`). Such connections store only `{ managed, region }`; the adapter reads the site token at call time. |
 | `ctrader.ts`, `ctrader-oauth.ts` | cTrader Open API over WebSocket JSON. Traders use their own Open API app; the optional platform app adds OAuth sign-in. Expired access tokens are renewed with the refresh token and saved. |
 | `ig.ts`, `capital.ts`, `dealing-session.ts` | IG and Capital.com, which share a session-and-confirm pattern. |
 | `registry.ts` | The list of adapters and what the connect screen shows. |
+| `directory.ts` | Brokers by name (Exness, HFM, IC Markets …), grouped for the connect screen, each mapped to the adapters that reach it, with the steps shown to the trader. Adding a MetaTrader or cTrader broker is one entry here, no new adapter. Cent accounts (USC) are refused by the MetaApi adapter, since orders are sized in a real currency. |
 | `connections-store.ts` | Encrypted credentials, symbol maps, failure counts. |
 | `resolve.ts` | Which registry markets an account offers, under which broker symbol. |
 | `../execution/service.ts` | The order life cycle: approval, submission, rule exits, reconcile, kill switch. |
@@ -59,4 +61,5 @@ resolved when connecting (`symbol_map`) and can be corrected.
 Each adapter is tested against recorded request/response shapes in
 `tests/broker-adapters.test.mjs`. Before enabling a broker for users, place, close and
 reconcile a trade on its **practice** account. No broker needs anything configured by the
-site owner: every credential, including a cTrader app, comes from the trader.
+site owner: every credential, including a cTrader app, comes from the trader. The one optional exception is
+`METAAPI_TOKEN`, which lets traders connect MetaTrader with just their login, on the site's MetaApi bill.

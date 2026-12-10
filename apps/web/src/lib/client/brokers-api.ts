@@ -14,8 +14,23 @@ export type BrokerCatalogItem = {
   available: boolean;
 };
 
+/** A broker traders know by name, and the connections (adapters) that reach it. */
+export type DirectoryBroker = {
+  id: string;
+  name: string;
+  aliases: string[];
+  group: "nigeria" | "worldwide";
+  platforms: Array<"mt4" | "mt5" | "ctrader" | "api">;
+  routes: string[];
+  note?: string;
+  steps: Record<string, string[]>;
+};
+
 export type BrokersOverview = {
   brokers: BrokerCatalogItem[];
+  directory: DirectoryBroker[];
+  /** True when traders can connect MetaTrader with just their login (the site's own MetaApi). */
+  metatraderLogin?: boolean;
   connections: ConnectionView[];
   liveEnabled: boolean;
   halted: boolean;
@@ -32,10 +47,20 @@ type ConnectInput = { broker: string; environment: "practice" | "live"; credenti
 export const brokersApi = {
   overview: () => apiCall<BrokersOverview>("/api/brokers"),
   accounts: (input: ConnectInput) => apiCall<{ accounts: BrokerAccountChoice[] }>("/api/brokers/accounts", { method: "POST", body: input }),
-  connect: (input: ConnectInput & { accountId: string }) =>
+  connect: (input: ConnectInput & { accountId: string; directoryId?: string }) =>
     apiCall<{ connection: ConnectionView; marketsFound: number }>("/api/brokers/connections", { method: "POST", body: input }),
   updateSymbols: (id: string, symbolMap: Record<string, string>) =>
     apiCall<{ connection: ConnectionView }>(`/api/brokers/connections/${id}`, { method: "PATCH", body: { symbolMap } }),
+  /** MetaTrader by login: add the account (202 = MetaApi is still working, retry with the same transactionId). */
+  startMetaTrader: (input: { platform: "mt4" | "mt5"; server: string; login: string; password: string; environment: "practice" | "live"; transactionId?: string; directoryId?: string }) =>
+    apiCall<{ status: "pending"; transactionId: string; retryAfterSeconds: number } | { status: "created"; accountId: string }>("/api/brokers/metatrader", { method: "POST", body: input }),
+  metaTraderStatus: (id: string) =>
+    apiCall<{ status: "deploying" | "connecting" } | { status: "ready"; account: { login: string; server: string; currency: string; balance: number; demo: boolean } }>(`/api/brokers/metatrader/${encodeURIComponent(id)}`),
+  finishMetaTrader: (id: string, input: { environment: "practice" | "live"; directoryId?: string }) =>
+    apiCall<{ connection: ConnectionView; marketsFound: number }>(`/api/brokers/metatrader/${encodeURIComponent(id)}`, { method: "POST", body: input }),
+  cancelMetaTrader: (id: string) => apiCall<{ success: true }>(`/api/brokers/metatrader/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  metaTraderServers: (platform: "mt4" | "mt5", query: string, signal?: AbortSignal) =>
+    apiCall<{ servers: string[] }>(`/api/brokers/metatrader/servers?platform=${platform}&query=${encodeURIComponent(query)}`, { signal }),
   disconnect: (id: string) => apiCall<{ success: true }>(`/api/brokers/connections/${id}`, { method: "DELETE" }),
   orders: (filter: "pending" | "open" | "recent") => apiCall<{ orders: OrderView[] }>(`/api/orders?filter=${filter}`),
   orderAction: (id: string, action: "approve" | "reject" | "close") => apiCall<{ success: true }>(`/api/orders/${id}`, { method: "POST", body: { action } }),

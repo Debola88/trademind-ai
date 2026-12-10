@@ -75,7 +75,7 @@ Consent is checked when an email is queued and again just before it is sent.
 | `security-2fa-enabled` | two-step sign-in on/off | `state`, `time`, `device`, `securityUrl` |
 | `new-login` | sign-in from a new device | `time`, `device`, `location`, `securityUrl` |
 | `trade-approval-request` | broker trade awaiting approval | `strategyName`, `side`, `instrument`, `entry`, `stopLoss`, `takeProfit`, `riskAmount`, `expiresAt`, `approveUrl` |
-| `order-filled` | broker fill | `side`, `instrument`, `qty`, `fillPrice`, `stopLoss`, `takeProfit`, `broker`, `positionUrl` |
+| `order-filled` | broker fill | `side`, `instrument`, `qty`, `fillPrice`, `stopLoss`, `takeProfit`, `strategyName`, `broker`, `positionUrl` |
 | `position-closed` | paper or broker trade closed | `instrument`, `pnl`, `rMultiple`, `exitReason`, `strategyName`, `account`, `tradeUrl` |
 | `strategy-paused` | auto-pause or kill switch | `strategyName`, `reason`, `manageUrl` |
 | `broker-connection-error` | broker login stopped working | `broker`, `fixUrl` |

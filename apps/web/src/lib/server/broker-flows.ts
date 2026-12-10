@@ -1,5 +1,6 @@
 import type { AuthUser } from "@trademind/api/lib/auth";
 import { brokerCatalog, getBroker } from "@trademind/api/lib/brokers/registry";
+import { BROKER_DIRECTORY, brokerDirectory } from "@trademind/api/lib/brokers/directory";
 import { disconnect, listConnections, openConnection, saveConnection, updateSymbolMap } from "@trademind/api/lib/brokers/connections-store";
 import { BrokerError, type BrokerAdapter, type Connection, type Environment } from "@trademind/api/lib/brokers/types";
 import { decideIntent, closeIntent, haltTrading, resumeTrading, tradingHalted } from "@trademind/api/lib/execution/service";
@@ -8,6 +9,17 @@ import { isEnabled } from "@trademind/shared/flags";
 import { isStaff } from "@trademind/shared/permissions";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
 import { resolveSymbolMap } from "@trademind/api/lib/brokers/resolve";
+import {
+  ManagedAccountError,
+  cancelManagedAccount,
+  linkManagedAccount,
+  managedAccountStatus,
+  managedAvailable,
+  readyManagedAccount,
+  removeForConnection,
+  searchServers,
+  startManagedAccount,
+} from "@trademind/api/lib/brokers/metaapi-managed";
 import type { FlowResult } from "./account-flows";
 
 // Broker connections, approvals, positions and the kill switch.
@@ -47,7 +59,7 @@ export async function brokersOverviewFlow(user: AuthUser): Promise<FlowResult> {
   const [connections, halted] = await Promise.all([listConnections(user.id), tradingHalted(user.id)]);
   return {
     status: 200,
-    body: { brokers: brokerCatalog(), connections, liveEnabled: isEnabled("liveExecution"), halted, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null, admin: isStaff(user) },
+    body: { brokers: brokerCatalog(), directory: brokerDirectory(), metatraderLogin: managedAvailable(), connections, liveEnabled: isEnabled("liveExecution"), halted, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null, admin: isStaff(user) },
   };
 }
 
@@ -65,6 +77,12 @@ export async function listBrokerAccountsFlow(user: AuthUser, body: unknown): Pro
   } catch (error) {
     return brokerProblem(error);
   }
+}
+
+/** The named broker chosen on the connect screen, when it is one that connects through this adapter. */
+function brokerName(body: unknown, adapterId: string) {
+  const id = asObject(body).directoryId;
+  return BROKER_DIRECTORY.find((broker) => broker.id === id && broker.routes.some((route) => route === adapterId))?.name ?? null;
 }
 
 /** Step 2: store the chosen account, encrypted, with its symbols resolved. */
@@ -86,7 +104,7 @@ export async function saveBrokerConnectionFlow(user: AuthUser, body: unknown): P
       broker: parsed.adapter.id,
       environment: parsed.environment,
       accountId: account.id,
-      label: `${parsed.adapter.name} · ${account.label}`,
+      label: `${brokerName(body, parsed.adapter.id) ?? parsed.adapter.name} · ${account.label}`,
       currency: account.currency,
       credentials,
       symbolMap,
@@ -112,7 +130,112 @@ export async function updateConnectionFlow(user: AuthUser, id: string, body: unk
 export async function disconnectFlow(user: AuthUser, id: string): Promise<FlowResult> {
   const open = await getPool().query("SELECT 1 FROM order_intents WHERE connection_id = $1 AND user_id = $2 AND state = 'open' LIMIT 1", [id, user.id]);
   if ((open.rowCount ?? 0) > 0) return { status: 409, body: { error: "Close the open positions on this account first, or use the kill switch." } };
-  return (await disconnect(user.id, id)) ? { status: 200, body: { success: true } } : { status: 404, body: { error: "That connection was not found." } };
+  if (!(await disconnect(user.id, id))) return { status: 404, body: { error: "That connection was not found." } };
+  // A MetaTrader account CorraTrade added for this trader is removed at MetaApi too.
+  // If that fails now, the cleanup job retries it.
+  await removeForConnection(getPool(), id).catch((error) => console.error("MetaApi account removal failed", error));
+  return { status: 200, body: { success: true } };
+}
+
+// ---------------------------------------------------------------- MetaTrader by login
+
+const managedProblem = (error: unknown): FlowResult => {
+  if (error instanceof ManagedAccountError) {
+    return { status: error.status, body: { error: error.message, code: error.code, ...(error.servers.length > 0 ? { servers: error.servers } : {}) } };
+  }
+  return brokerProblem(error);
+};
+
+/** Live accounts need the live switch and Pro, as for every other broker. */
+function environmentGate(user: AuthUser, value: unknown): Environment | FlowResult {
+  const environment = value === "live" ? "live" : value === "practice" ? "practice" : null;
+  if (!environment) return { status: 400, body: { error: "Choose practice or live." } };
+  if (environment === "live" && !isEnabled("liveExecution")) return { status: 403, body: { error: "Live accounts cannot be connected yet. Connect a practice account to start." } };
+  if (environment === "live" && user.plan !== "pro") return { status: 403, body: { error: "Connecting a live account is part of the Pro plan." } };
+  return environment;
+}
+
+const namedMetaTraderBroker = (id: unknown) => BROKER_DIRECTORY.find((broker) => broker.id === id && broker.routes.some((route) => route === "metaapi")) ?? null;
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** { platform, server, login, password, environment, transactionId?, directoryId? }: adds the account at MetaApi. 202 while MetaApi is still working. */
+export async function startMetaTraderFlow(user: AuthUser, body: unknown): Promise<FlowResult> {
+  const input = asObject(body);
+  const environment = environmentGate(user, input.environment);
+  if (typeof environment !== "string") return environment;
+  try {
+    const result = await startManagedAccount(getPool(), user.id, {
+      platform: text(input.platform),
+      server: text(input.server),
+      login: text(input.login),
+      password: text(input.password),
+      environment,
+      transactionId: text(input.transactionId) || undefined,
+      brokerName: namedMetaTraderBroker(input.directoryId)?.name,
+    });
+    return { status: result.status === "pending" ? 202 : 201, body: result };
+  } catch (error) {
+    return managedProblem(error);
+  }
+}
+
+/** Where an account being connected is: deploying, connecting, or ready with its balance. */
+export async function metaTraderStatusFlow(user: AuthUser, id: string): Promise<FlowResult> {
+  try {
+    return { status: 200, body: await managedAccountStatus(getPool(), user.id, id) };
+  } catch (error) {
+    return managedProblem(error);
+  }
+}
+
+/** { environment, directoryId? }: turns a ready account into a broker connection. */
+export async function finishMetaTraderFlow(user: AuthUser, id: string, body: unknown): Promise<FlowResult> {
+  const input = asObject(body);
+  const environment = environmentGate(user, input.environment);
+  if (typeof environment !== "string") return environment;
+  const adapter = getBroker("metaapi");
+  if (!adapter) return { status: 503, body: { error: "MetaTrader connections are unavailable." } };
+  const db = getPool();
+  try {
+    const ready = await readyManagedAccount(db, user.id, id, environment);
+    const connection: Connection = { environment, accountId: id, credentials: ready.credentials, fetch };
+    const symbolMap = await resolveSymbolMap(adapter, connection);
+    const name = namedMetaTraderBroker(input.directoryId)?.name ?? "MetaTrader";
+    const saved = await saveConnection({
+      userId: user.id,
+      broker: "metaapi",
+      environment,
+      accountId: id,
+      label: `${name} · ${ready.account.login} · ${ready.account.server}`,
+      currency: ready.account.currency,
+      credentials: ready.credentials,
+      symbolMap,
+    });
+    await linkManagedAccount(db, id, saved.id);
+    return { status: 201, body: { connection: saved, marketsFound: Object.keys(symbolMap).length } };
+  } catch (error) {
+    return managedProblem(error);
+  }
+}
+
+/** The trader closed the form before finishing: the account is removed at MetaApi. */
+export async function cancelMetaTraderFlow(user: AuthUser, id: string): Promise<FlowResult> {
+  try {
+    await cancelManagedAccount(getPool(), user.id, id);
+    return { status: 200, body: { success: true } };
+  } catch (error) {
+    return managedProblem(error);
+  }
+}
+
+/** ?platform=mt5&query=exness: server names for the form's suggestions. */
+export async function metaTraderServersFlow(_user: AuthUser, params: URLSearchParams): Promise<FlowResult> {
+  const platform = params.get("platform") === "mt4" ? "mt4" : "mt5";
+  try {
+    return { status: 200, body: { servers: await searchServers(platform, params.get("query") ?? "") } };
+  } catch (error) {
+    return managedProblem(error);
+  }
 }
 
 // ---------------------------------------------------------------- orders

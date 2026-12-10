@@ -116,10 +116,11 @@ export function TradeChart({ trade, timeframe }: { trade: ChartTrade; timeframe:
       <div ref={container} className="h-64 w-full" aria-label={`${trade.symbol} candles around this trade, with entry, stop, target and exit marked`} role="img" />
       <figcaption className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-zinc-500">
         <span>{range.timeframe === "1day" ? "Daily" : range.timeframe} candles</span>
-        <span><span className="text-brand-300">—</span> entry</span>
-        <span><span className="text-rose-300">- -</span> stop</span>
-        {trade.target !== null && <span><span className="text-emerald-300">- -</span> target</span>}
-        {trade.exit && <span><span className="text-amber-300">···</span> exit</span>}
+        {/* The key reads the same colours as the lines, so the two never drift apart. */}
+        <span><span style={{ color: COLORS.entry }}>—</span> entry</span>
+        <span><span style={{ color: COLORS.stop }}>- -</span> stop</span>
+        {trade.target !== null && <span><span style={{ color: COLORS.target }}>- -</span> target</span>}
+        {trade.exit && <span><span style={{ color: COLORS.exit }}>···</span> exit</span>}
       </figcaption>
     </figure>
   );

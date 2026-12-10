@@ -12,6 +12,52 @@ import { AlertTriangle, ChevronRight, Clock3, RotateCcw, TrendingDown, TrendingU
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+/**
+ * A small set of mutually exclusive filters: pills on wider screens, a
+ * dropdown on phones, where a row of pills squeezes into the panel header.
+ */
+export function ChoiceSwitch<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<readonly [T, string]>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="choice-switch">
+      <div className="filter-pills" role="group" aria-label={label}>
+        {options.map(([option, text]) => (
+          <Button
+            key={option}
+            variant="ghost"
+            size="sm"
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+            className={`h-auto rounded-sm px-2.25 py-1.5 text-[10px] ${value === option ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
+          >
+            {text}
+          </Button>
+        ))}
+      </div>
+      <Select value={value} onValueChange={(next) => onChange(next as T)}>
+        <SelectTrigger className="input-control choice-select" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(([option, text]) => (
+            <SelectItem key={option} value={option}>{text}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
 export const pairDetails: Record<string, { label: string; symbol: string }> = {
   "EUR/USD": { label: "Euro / US Dollar", symbol: "€" },

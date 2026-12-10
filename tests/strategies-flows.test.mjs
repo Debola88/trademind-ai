@@ -74,7 +74,7 @@ test("changes are validated before reaching the store", async () => {
 
 test("broker mode: practice accounts go straight through; live needs Pro, the agreement and the live gate", async () => {
   const CONNECTION = "22222222-2222-2222-2222-222222222222";
-  const limits = { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxLeverage: 10 };
+  const limits = { approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxPerMarket: 1, maxLeverage: 10 };
   const body = { strategyId: "s1", instruments: ["EUR/USD"], mode: "broker", brokerConnectionId: CONNECTION, limits };
 
   const practice = deps({ connectionEnvironment: async () => "practice" });
@@ -96,4 +96,19 @@ test("broker mode: practice accounts go straight through; live needs Pro, the ag
     liveBlock: async () => (agreed ? null : "Accept the live trading agreement before trading a live account."),
   }));
   assert.equal(accepted.status, 201);
+});
+
+test("editing limits passes trades-per-market through, and an older client without it gets one per market", async () => {
+  const d = deps();
+  const limits = { approval: "auto", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 3, maxPerMarket: 2, maxLeverage: 10 };
+  await changeFlow(pro, "d1", { action: "set_limits", limits }, d);
+  assert.deepEqual(d.calls.change[0][2], { action: "set_limits", limits });
+
+  const { maxPerMarket: _omitted, ...older } = limits;
+  await changeFlow(pro, "d1", { action: "set_limits", limits: older }, d);
+  assert.equal(d.calls.change[1][2].limits.maxPerMarket, 1);
+
+  // A value that is not a number is passed on as NaN, which the store's check refuses.
+  await changeFlow(pro, "d1", { action: "set_limits", limits: { ...limits, maxPerMarket: "2" } }, d);
+  assert.ok(Number.isNaN(d.calls.change[2][2].limits.maxPerMarket));
 });

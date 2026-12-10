@@ -6,6 +6,7 @@ import { ExperimentalNotice, MetricCard, PanelTitle, CandlestickChartView, Signa
 import type { PageId, Signal, Position } from "@trademind/shared/trademind-types";
 import type { BacktestResult } from "@/lib/backtest-engine";
 import { Button } from "@/components/ui/button";
+import { PRICE_CHART_COLORS } from "@/components/charts/price-chart";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function Dashboard({
@@ -134,10 +135,10 @@ export function Dashboard({
             </div>
             <div className="chart-indicators">
               <span>
-                <i className="legend-dot cyan" /> EMA 20
+                <i className="legend-dot" style={{ backgroundColor: PRICE_CHART_COLORS.ema20 }} /> EMA 20
               </span>
               <span>
-                <i className="legend-dot blue" /> EMA 50
+                <i className="legend-dot" style={{ backgroundColor: PRICE_CHART_COLORS.ema50 }} /> EMA 50
               </span>
               <span className="optional-indicator">ATR 14</span>
             </div>

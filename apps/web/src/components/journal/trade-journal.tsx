@@ -8,7 +8,7 @@ import type { JournalTrade } from "@trademind/api/lib/journal/store";
 import { apiCall } from "@/lib/client/http";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import { PanelTitle, cx } from "../pages/shared";
+import { ChoiceSwitch, PanelTitle, cx } from "../pages/shared";
 
 type JournalData = { trades: JournalTrade[]; reviewed: number; closed: number; insights: JournalInsight[]; lockedInsights: number };
 type Filter = "todo" | "reviewed" | "all";
@@ -167,20 +167,12 @@ export function TradeJournal() {
         title="Trade journal"
         subtitle={data ? `${data.reviewed} of ${data.closed} closed trades reviewed. Review each one to see what helps and what hurts your results.` : "Review your closed trades to learn what helps and what hurts."}
         action={
-          <div className="filter-pills" aria-label="Journal filter">
-            {([["todo", `To review${toReview ? ` (${toReview})` : ""}`], ["reviewed", "Reviewed"], ["all", "All"]] as const).map(([value, label]) => (
-              <Button
-                key={value}
-                variant="ghost"
-                size="sm"
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-                className={`h-auto rounded-sm px-2.25 py-1.5 text-[10px] ${filter === value ? "selected bg-zinc-800 text-brand-300" : "text-zinc-400"}`}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
+          <ChoiceSwitch
+            label="Journal filter"
+            value={filter}
+            onChange={setFilter}
+            options={[["todo", `To review${toReview ? ` (${toReview})` : ""}`], ["reviewed", "Reviewed"], ["all", "All"]]}
+          />
         }
       />
       {error && <p className="mt-2 text-[12px] text-rose-300" role="alert">{error}</p>}

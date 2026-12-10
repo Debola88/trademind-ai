@@ -12,6 +12,7 @@ import { Button, cn } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { CfdAccess } from "../markets/cfd-access";
 import { InstrumentPicker } from "../markets/instrument-picker";
+import { DEFAULT_BROKER_LIMITS, LimitsFields, type BrokerLimits } from "./limits-fields";
 
 type Mode = "signals" | "paper" | "broker";
 
@@ -20,28 +21,6 @@ const MODES: Array<{ id: Mode; title: string; body: string; icon: typeof Bell }>
   { id: "paper", title: "Forward test (paper)", body: "Each signal opens a paper trade at the live price, with costs, and closes it by your rules. Trades show in Positions and Paper Trading.", icon: Wallet },
   { id: "broker", title: "Broker account", body: "Each signal becomes a real order on your connected account, within the limits you set.", icon: Landmark },
 ];
-
-type Limits = { approval: "approve_each" | "auto"; maxRiskPercent: number; maxDailyLossPercent: number; maxOpenPositions: number; maxLeverage: number };
-
-function NumberSetting({ label, value, min, max, step, onChange, suffix }: { label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void; suffix?: string }) {
-  return (
-    <label className="block text-[11px] text-zinc-400">
-      {label}
-      <span className="mt-1 flex items-center gap-1.5">
-        <input
-          type="number"
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          onChange={(event) => onChange(Math.min(max, Math.max(min, Number(event.target.value) || min)))}
-          className="h-8 w-full rounded-md border border-zinc-700 bg-zinc-950/80 px-2 text-right font-mono text-xs text-zinc-100 tabular-nums"
-        />
-        {suffix && <span className="text-zinc-500">{suffix}</span>}
-      </span>
-    </label>
-  );
-}
 
 /** Start running a saved strategy: choose how, and on which markets. */
 export function ActivateDialog({
@@ -63,7 +42,7 @@ export function ActivateDialog({
   const [error, setError] = useState("");
   const [connections, setConnections] = useState<ConnectionView[] | null>(null);
   const [connectionId, setConnectionId] = useState("");
-  const [limits, setLimits] = useState<Limits>({ approval: "approve_each", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxLeverage: 10 });
+  const [limits, setLimits] = useState<BrokerLimits>(DEFAULT_BROKER_LIMITS);
   const [agreed, setAgreed] = useState(false);
 
   useEffect(() => {
@@ -160,24 +139,7 @@ export function ActivateDialog({
                     ))}
                   </select>
                 </label>
-                <fieldset className="grid gap-2 sm:grid-cols-2">
-                  <legend className="mb-1 text-[11px] text-zinc-400">Placing orders</legend>
-                  {([
-                    ["approve_each", "Ask me each time", "You get a notification and approve or reject before the order is sent."],
-                    ["auto", "Automatically", "Orders are sent as soon as a signal appears, within the limits below."],
-                  ] as const).map(([id, title, body]) => (
-                    <label key={id} className={cn("flex cursor-pointer gap-2 rounded-md border p-2.5 text-[11px]", limits.approval === id ? "border-brand-300/50" : "border-zinc-800")}>
-                      <input type="radio" checked={limits.approval === id} onChange={() => setLimits((current) => ({ ...current, approval: id }))} className="mt-0.5 accent-brand-300" />
-                      <span><span className="block text-zinc-100">{title}</span><span className="text-zinc-500">{body}</span></span>
-                    </label>
-                  ))}
-                </fieldset>
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <NumberSetting label="Max risk per trade" value={limits.maxRiskPercent} min={0.1} max={5} step={0.1} suffix="%" onChange={(value) => setLimits((current) => ({ ...current, maxRiskPercent: value }))} />
-                  <NumberSetting label="Max loss per day" value={limits.maxDailyLossPercent} min={0.5} max={20} step={0.5} suffix="%" onChange={(value) => setLimits((current) => ({ ...current, maxDailyLossPercent: value }))} />
-                  <NumberSetting label="Max open positions" value={limits.maxOpenPositions} min={1} max={20} step={1} onChange={(value) => setLimits((current) => ({ ...current, maxOpenPositions: Math.round(value) }))} />
-                  <NumberSetting label="Max leverage" value={limits.maxLeverage} min={1} max={100} step={1} suffix=":1" onChange={(value) => setLimits((current) => ({ ...current, maxLeverage: value }))} />
-                </div>
+                <LimitsFields value={limits} onChange={setLimits} disabled={busy} />
                 <p className="text-[10px] leading-4 text-zinc-500">
                   Every order carries the strategy&apos;s stop loss. The strategy&apos;s own risk applies, never more than your maximum. Requires a completed test of these exact rules.
                 </p>

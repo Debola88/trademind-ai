@@ -278,8 +278,10 @@ export function isCfd(instrumentOrSymbol) {
 export function matchBrokerSymbol(brokerId, brokerSymbol) {
   const exact = INSTRUMENTS.find((instrument) => instrument.brokerSymbols[brokerId] === brokerSymbol);
   if (exact) return exact;
-  const clean = String(brokerSymbol).toUpperCase().replace(/^[#]/, "").replace(/[._-].*$/, "").replace(/[/_ ]/g, "");
-  const trimmed = clean.replace(/(M|PRO|ECN|RAW)$/, "");
+  // Brokers decorate names by account type: EURUSD.r, EURUSDm (Exness), EURUSD+ (Vantage),
+  // EURUSDmicro (XM Micro), #EURUSD. Strip those to find the market.
+  const clean = String(brokerSymbol).toUpperCase().replace(/^[#]/, "").replace(/[._-].*$/, "").replace(/[+!#]+$/, "").replace(/[/_ ]/g, "");
+  const trimmed = clean.replace(/(MICRO|MINI|STD|ZERO|PRO|ECN|RAW|M)$/, "");
   return (
     INSTRUMENTS.find((instrument) => [instrument.symbol.replace("/", ""), ...instrument.aliases].some((alias) => {
       const candidate = alias.toUpperCase().replace(/[/_ ]/g, "");

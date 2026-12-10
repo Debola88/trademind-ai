@@ -6,6 +6,7 @@ Fill price:   {{fillPrice}}
 Size:         {{qty}}
 Stop loss:    {{stopLoss}}
 Take profit:  {{takeProfit}}
+Strategy:     {{strategyName}}
 Account:      {{broker}}
 
 View position: {{positionUrl}}

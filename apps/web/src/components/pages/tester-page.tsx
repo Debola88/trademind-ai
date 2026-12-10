@@ -403,7 +403,7 @@ export function TesterPage() {
           title="Your strategy"
           subtitle="Build it with the form, or edit the JSON directly. Both show the same strategy."
           action={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={startBlank}>
                 Start blank
               </Button>
