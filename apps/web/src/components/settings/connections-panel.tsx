@@ -236,6 +236,24 @@ export function ConnectionsPanel() {
     if (params.get("broker_connected")) setMessage(`cTrader is connected (${params.get("accounts") ?? 1} account${params.get("accounts") === "1" ? "" : "s"}).`);
   }, [load]);
 
+  async function recheck(id: string) {
+    setBusy(id);
+    setError("");
+    setMessage("");
+    try {
+      const result = await brokersApi.recheckMarkets(id);
+      const described = result.changes.map((change) =>
+        change.to === null ? `${change.market} no longer available` : change.from === null ? `${change.market} added (${change.to})` : `${change.market} now ${change.to} (was ${change.from})`,
+      );
+      setMessage(`${result.marketsFound} markets available.${described.length ? ` ${described.join("; ")}.` : " Nothing changed."}`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The markets could not be checked.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function remove(id: string) {
     if (!(await confirm({ title: "Disconnect this broker account?", body: "Strategies trading on it are paused. An account with open positions cannot be disconnected until they are closed.", confirmLabel: "Disconnect", tone: "danger" }))) return;
     setBusy(id);
@@ -278,7 +296,12 @@ export function ConnectionsPanel() {
                   {connection.lastError ? ` · ${connection.lastError}` : ""}
                 </span>
               </span>
-              <Button variant="ghost" size="sm" className="text-rose-200" disabled={busy === connection.id} onClick={() => void remove(connection.id)}>Disconnect</Button>
+              <span className="flex flex-wrap gap-1">
+                <Button variant="ghost" size="sm" disabled={busy === connection.id} onClick={() => void recheck(connection.id)}>
+                  {busy === connection.id ? "Checking…" : "Check markets again"}
+                </Button>
+                <Button variant="ghost" size="sm" className="text-rose-200" disabled={busy === connection.id} onClick={() => void remove(connection.id)}>Disconnect</Button>
+              </span>
             </li>
           ))}
         </ul>

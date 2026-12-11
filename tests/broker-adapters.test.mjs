@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planBrokerOrder } from "../packages/shared/src/execution/plan.mjs";
-import { matchBrokerSymbol, requireInstrument } from "../packages/shared/src/instruments/registry.mjs";
+import { brokerSymbolRank, matchBrokerSymbol, requireInstrument } from "../packages/shared/src/instruments/registry.mjs";
+import { resolveSymbolMap } from "../apps/api/src/lib/brokers/resolve.ts";
 import { BROKER_DIRECTORY, brokerDirectory } from "../apps/api/src/lib/brokers/directory.ts";
 import { BROKER_IDS } from "../apps/api/src/lib/brokers/registry.ts";
 import { oanda } from "../apps/api/src/lib/brokers/oanda.ts";
@@ -409,4 +410,67 @@ test("after a fill, a position or confirmation that is slow to appear is read ag
   const deal = await capital.placeMarketOrder({ environment: "practice", accountId: "ACC", credentials: { apiKey: "key", identifier: "me@x", password: "pw" }, fetch: capitalSlow }, order({ brokerSymbol: "EURUSD" }));
   assert.equal(confirms, 2);
   assert.equal(deal.positionId, "P2");
+});
+
+// ---------------------------------------------------------------- symbol matching on brokers that list shares
+
+test("a market's own name ranks before alternative names that can be stock tickers", () => {
+  const gold = requireInstrument("XAU/USD");
+  const dow = requireInstrument("US30");
+  const order = (instrument, names) => names.filter((name) => brokerSymbolRank(instrument, name) !== null).sort((a, b) => brokerSymbolRank(instrument, a) - brokerSymbolRank(instrument, b));
+  assert.deepEqual(order(gold, ["GOLD", "XAUUSDm", "XAUUSD", "EURUSD"]), ["XAUUSD", "XAUUSDm", "GOLD"]);
+  assert.deepEqual(order(dow, ["DOW", "US30", "DJ30"]), ["US30", "DJ30", "DOW"]);
+  assert.equal(brokerSymbolRank(gold, "EURUSD"), null);
+});
+
+test("connecting: a candidate priced like something else (a share ticker) is passed over", async () => {
+  // As seen on a MetaTrader demo: GOLD is a share at 39, XAUUSD the metal at 3,713; DOW a share, US30 the index; CL a share near 98 while oil is 78.
+  const prices = { XAUUSD: 3713.6, GOLD: 39.1, US30: 48947, DOW: 27.5, CL: 98.75, WTI: 2.1, NVDA: 123.9, EURUSD: 1.0814 };
+  const adapter = {
+    // Ranked as brokerSymbolRank would: own names 0, other aliases 4.
+    symbolCandidates: async () => ({
+      "XAU/USD": [{ symbol: "XAUUSD", rank: 0 }, { symbol: "GOLD", rank: 4 }],
+      US30: [{ symbol: "DOW", rank: 4 }, { symbol: "US30", rank: 0 }],
+      WTI: [{ symbol: "WTI", rank: 0 }, { symbol: "CL", rank: 4 }],
+      NVDA: [{ symbol: "NVDA", rank: 0 }],
+      "EUR/USD": [{ symbol: "EURUSD", rank: 0 }],
+      "USD/NOK": [{ symbol: "USDNOK", rank: 0 }],
+    }),
+    quote: async (_connection, symbol) => {
+      if (!(symbol in prices)) throw new Error("no price");
+      return { bid: prices[symbol] * 0.9999, ask: prices[symbol] * 1.0001, time: "" };
+    },
+  };
+  // NVDA's stored close is days old and 21% higher: its own name still matches.
+  const references = async () => ({ "XAU/USD": 3713.8, US30: 48936, WTI: 78.57, NVDA: 156.67, "EUR/USD": 1.0814 });
+  const map = await resolveSymbolMap(adapter, { environment: "practice", accountId: "a", credentials: {}, fetch }, { references });
+  assert.equal(map["XAU/USD"], "XAUUSD");
+  assert.equal(map.US30, "US30", "DOW (a share) was passed over for the next candidate");
+  assert.equal(map.WTI, undefined, "neither WTI (a share at 2.10) nor CL (a share at 98.75) is oil: left out, not mapped wrong");
+  assert.equal(map.NVDA, "NVDA", "its own name on the same scale is kept despite an older stored price");
+  assert.equal(map["EUR/USD"], "EURUSD");
+  assert.equal(map["USD/NOK"], "USDNOK", "no stored price to compare with: the best candidate is kept");
+});
+
+test("connecting: an alternative name is never used unchecked; the time for checks is respected", async () => {
+  const adapter = {
+    symbolCandidates: async () => ({
+      "XAU/USD": [{ symbol: "GOLD", rank: 4 }], // only an alternative name on this server
+      "EUR/USD": [{ symbol: "EURUSD", rank: 0 }],
+      "GBP/USD": [{ symbol: "GBPUSD", rank: 0 }],
+    }),
+    quote: async () => { throw new Error("rate limited"); },
+  };
+  const connection = { environment: "practice", accountId: "a", credentials: {}, fetch };
+  // No quotes at all: own names are kept, the alternative name is left out.
+  const noQuotes = await resolveSymbolMap(adapter, connection, { references: async () => ({ "XAU/USD": 3713, "EUR/USD": 1.08, "GBP/USD": 1.29 }) });
+  assert.deepEqual(noQuotes, { "EUR/USD": "EURUSD", "GBP/USD": "GBPUSD" });
+
+  // Out of time before any check: the same rule, and no broker request is made.
+  let quotes = 0;
+  const counting = { ...adapter, quote: async () => { quotes += 1; return { bid: 1, ask: 1, time: "" }; } };
+  let clock = 0;
+  const late = await resolveSymbolMap(counting, connection, { references: async () => ({ "XAU/USD": 3713, "EUR/USD": 1.08, "GBP/USD": 1.29 }), budgetMs: 10, now: () => (clock += 100) });
+  assert.deepEqual(late, { "EUR/USD": "EURUSD", "GBP/USD": "GBPUSD" });
+  assert.equal(quotes, 0);
 });

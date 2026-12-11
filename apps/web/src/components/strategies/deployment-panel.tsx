@@ -16,11 +16,14 @@ import { EVENT_LABEL } from "./status";
 import { RulesDiff, RulesList } from "./rules-diff";
 import { TradeChart } from "../charts/trade-chart";
 import { LimitsFields, type BrokerLimits } from "./limits-fields";
+import { ChangeAccount } from "./change-account";
 import { storedTimeframe } from "@/lib/charts/trade-window";
 
-/** Limit edits are stored as a mode change carrying the new limits. */
-const isLimitsEvent = (event: { kind: string; detail: unknown }) =>
-  event.kind === "mode_changed" && typeof event.detail === "object" && event.detail !== null && "limits" in event.detail;
+/** Limit edits and account moves are stored as a mode change carrying what changed. */
+const modeDetail = (event: { kind: string; detail: unknown }, key: "limits" | "connection") =>
+  event.kind === "mode_changed" && typeof event.detail === "object" && event.detail !== null && key in event.detail;
+const eventLabel = (event: { kind: string; detail: unknown }) =>
+  modeDetail(event, "limits") ? "Limits changed" : modeDetail(event, "connection") ? "Broker account changed" : (EVENT_LABEL[event.kind] ?? event.kind);
 
 const decimalsFor = (symbol: string) => getInstrument(symbol)?.priceDecimals ?? 5;
 
@@ -60,6 +63,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
   const [chartFor, setChartFor] = useState<string | null>(null);
   /** The limits being edited, or null when not editing. */
   const [editLimits, setEditLimits] = useState<BrokerLimits | null>(null);
+  const [movingAccount, setMovingAccount] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -74,6 +78,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
     void load();
   }, [load]);
 
+  /** Saves a change; true when it went through. */
   async function change(next: DeploymentChange) {
     setBusy(true);
     setError("");
@@ -83,8 +88,10 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
       onChanged();
       if (next.action === "set_limits") setEditLimits(null);
       if (next.action === "stop") onClose();
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The change could not be saved.");
+      return false;
     } finally {
       setBusy(false);
       setConfirmStop(false);
@@ -135,12 +142,22 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                   <p className="text-zinc-300">
                     Trading a broker account · {deployment.limits.approval === "auto" ? "orders placed automatically" : "each order needs your approval"}
                   </p>
-                  {!editLimits && (
+                  {!editLimits && !movingAccount && (
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => setEditLimits(deployment.limits)}>
                       <SlidersHorizontal size={13} aria-hidden="true" /> Edit limits
                     </Button>
                   )}
                 </div>
+                <ChangeAccount
+                  currentId={deployment.brokerConnectionId}
+                  paused={deployment.status === "paused"}
+                  instruments={deployment.instruments}
+                  limits={deployment.limits}
+                  busy={busy}
+                  hidden={Boolean(editLimits)}
+                  onEditingChange={setMovingAccount}
+                  onChange={change}
+                />
                 {editLimits ? (
                   <form
                     className="mt-3 space-y-3"
@@ -374,7 +391,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                   {detail.events.map((event) => (
                     <li key={event.id} className="relative text-[11px]">
                       <span className="absolute -left-[1.3rem] top-1.5 h-1.5 w-1.5 rounded-full bg-zinc-600" aria-hidden="true" />
-                      <span className="text-zinc-200">{isLimitsEvent(event) ? "Limits changed" : (EVENT_LABEL[event.kind] ?? event.kind)}</span>
+                      <span className="text-zinc-200">{eventLabel(event)}</span>
                       <span className="ml-2 text-zinc-500">{dateTime(event.createdAt)}</span>
                     </li>
                   ))}

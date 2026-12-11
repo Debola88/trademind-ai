@@ -112,3 +112,25 @@ test("editing limits passes trades-per-market through, and an older client witho
   await changeFlow(pro, "d1", { action: "set_limits", limits: { ...limits, maxPerMarket: "2" } }, d);
   assert.ok(Number.isNaN(d.calls.change[2][2].limits.maxPerMarket));
 });
+
+test("moving a running strategy to another account: same checks as starting on it", async () => {
+  const OTHER = "33333333-3333-3333-3333-333333333333";
+  const limits = { approval: "auto", maxRiskPercent: 1, maxDailyLossPercent: 3, maxOpenPositions: 2, maxPerMarket: 1, maxLeverage: 10 };
+  const move = { action: "set_mode", mode: "broker", brokerConnectionId: OTHER, limits };
+
+  const practice = deps({ connectionEnvironment: async () => "practice" });
+  assert.equal((await changeFlow(free, "d1", move, practice)).status, 200);
+  assert.deepEqual(practice.calls.change[0][2], { action: "set_mode", mode: "broker", brokerConnectionId: OTHER, limits });
+
+  // A broken or someone else's connection is refused before reaching the store.
+  const missing = deps({ connectionEnvironment: async () => null });
+  assert.equal((await changeFlow(free, "d1", move, missing)).status, 409);
+  assert.equal(missing.calls.change.length, 0);
+
+  // Moving onto a live account needs Pro and the live checks.
+  const live = deps({ connectionEnvironment: async () => "live", liveBlock: async () => "Turn on two-step sign-in before trading a live account.", acceptLiveAgreement: async () => {} });
+  assert.equal((await changeFlow(free, "d1", move, live)).status, 403);
+  const blocked = await changeFlow(pro, "d1", move, live);
+  assert.equal(blocked.body.code, "LIVE_BLOCKED");
+  assert.equal(live.calls.change.length, 0);
+});

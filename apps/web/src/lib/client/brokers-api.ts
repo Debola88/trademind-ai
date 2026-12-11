@@ -60,6 +60,8 @@ export const brokersApi = {
   cancelMetaTrader: (id: string) => apiCall<{ success: true }>(`/api/brokers/metatrader/${encodeURIComponent(id)}`, { method: "DELETE" }),
   metaTraderServers: (platform: "mt4" | "mt5", query: string, signal?: AbortSignal) =>
     apiCall<{ servers: string[] }>(`/api/brokers/metatrader/servers?platform=${platform}&query=${encodeURIComponent(query)}`, { signal }),
+  recheckMarkets: (id: string) =>
+    apiCall<{ connection: ConnectionView; marketsFound: number; changes: Array<{ market: string; from: string | null; to: string | null }> }>(`/api/brokers/connections/${id}`, { method: "POST" }),
   disconnect: (id: string) => apiCall<{ success: true }>(`/api/brokers/connections/${id}`, { method: "DELETE" }),
   orders: (filter: "pending" | "open" | "recent") => apiCall<{ orders: OrderView[] }>(`/api/orders?filter=${filter}`),
   orderAction: (id: string, action: "approve" | "reject" | "close") => apiCall<{ success: true }>(`/api/orders/${id}`, { method: "POST", body: { action } }),

@@ -13,7 +13,7 @@
 // metaapi_managed_accounts and deleted at MetaApi when the trader disconnects
 // it, abandons the connect form, or is deleted (cleanupManagedAccounts).
 
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { keyringFromEnv } from "../crypto";
 import { BrokerError, type Environment } from "./types";
@@ -33,6 +33,22 @@ const CREATE_WAIT_MS = 50_000;
 export const ABANDONED_AFTER_MINUTES = 60;
 
 export const managedAvailable = () => Boolean(platformMetaApiToken());
+
+/**
+ * A tag naming the database that added an account. Two sites (production and
+ * a staging copy) may share one MetaApi token; each only ever removes the
+ * untracked accounts it added itself, never the other's live ones.
+ */
+export function instanceTag(databaseUrl = process.env.DATABASE_URL ?? "") {
+  let place = databaseUrl;
+  try {
+    const url = new URL(databaseUrl);
+    place = `${url.hostname}:${url.port}${url.pathname}`;
+  } catch {
+    // Not a URL: hash it as it is.
+  }
+  return `db-${createHash("sha256").update(place).digest("hex").slice(0, 12)}`;
+}
 
 /** A problem the trader can act on, with a code the connect form can show. */
 export class ManagedAccountError extends Error {
@@ -203,7 +219,7 @@ export async function startManagedAccount(db: Db, userId: string, input: StartIn
         platform: details.platform,
         magic: 0,
         type: "cloud-g2",
-        tags: ["corratrade", input.environment],
+        tags: ["corratrade", input.environment, instanceTag()],
         ...(input.brokerName ? { keywords: [input.brokerName] } : {}),
       }),
       signal: AbortSignal.timeout(CREATE_WAIT_MS),
@@ -388,7 +404,7 @@ export async function removeForConnection(db: Db, connectionId: string, fetchImp
  * drops failed-attempt records older than a day.
  */
 export async function cleanupManagedAccounts(db: Db, fetchImpl: typeof fetch = fetch) {
-  if (!managedAvailable()) return { removed: 0, failed: 0, skipped: "METAAPI_TOKEN is not set" };
+  if (!managedAvailable()) return { removed: 0, failed: 0, untracked: 0, skipped: "METAAPI_TOKEN is not set" };
   const stale = await db.query<{ metaapi_account_id: string }>(
     `SELECT m.metaapi_account_id FROM metaapi_managed_accounts AS m
       WHERE m.removed_at IS NULL
@@ -407,8 +423,39 @@ export async function cleanupManagedAccounts(db: Db, fetchImpl: typeof fetch = f
       failed += 1;
     }
   }
+  // Accounts MetaApi created that this site never recorded: a slow add whose
+  // answer was lost (the trader closed the form while it was retrying). Only
+  // accounts carrying this database's tag are considered, so the owner's own
+  // accounts and another site's (sharing the token) are never touched.
+  const orphans = await untrackedAccounts(db, fetchImpl);
+  for (const id of orphans) {
+    try {
+      await call(fetchImpl, requireToken(), `${PROVISIONING}/users/current/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+      removed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
   await db.query("DELETE FROM metaapi_failed_attempts WHERE created_at < now() - interval '1 day'");
-  return { removed, failed };
+  return { removed, failed, untracked: orphans.length };
+}
+
+/** Accounts this database's site tagged at MetaApi, older than the abandon window, with no live record here. */
+async function untrackedAccounts(db: Db, fetchImpl: typeof fetch) {
+  const listed = await call<Array<{ _id?: string; tags?: string[]; createdAt?: string }>>(
+    fetchImpl, requireToken(), `${PROVISIONING}/users/current/accounts?limit=1000`,
+  ).catch(() => []);
+  const cutoff = Date.now() - ABANDONED_AFTER_MINUTES * 60_000;
+  const candidates = (Array.isArray(listed) ? listed : []).filter((account) =>
+    typeof account._id === "string" && account.tags?.includes("corratrade") && account.tags.includes(instanceTag()) && Date.parse(account.createdAt ?? "") < cutoff,
+  );
+  if (candidates.length === 0) return [];
+  const known = await db.query<{ metaapi_account_id: string }>(
+    "SELECT metaapi_account_id FROM metaapi_managed_accounts WHERE metaapi_account_id = ANY($1::text[]) AND removed_at IS NULL",
+    [candidates.map((account) => account._id!)],
+  );
+  const tracked = new Set(known.rows.map((row) => row.metaapi_account_id));
+  return candidates.map((account) => account._id!).filter((id) => !tracked.has(id)).slice(0, 50);
 }
 
 // ------------------------------------------------------------------ servers

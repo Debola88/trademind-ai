@@ -31,7 +31,8 @@ export async function GET(request: NextRequest) {
     if (accounts.length === 0) return back(request, "broker_error=ctrader_no_accounts");
     for (const account of accounts) {
       const connection = { environment: verified.environment, accountId: account.id, credentials, fetch };
-      const symbolMap = await resolveSymbolMap(adapter, connection);
+      // The price checks share the request's time across the accounts.
+      const symbolMap = await resolveSymbolMap(adapter, connection, { budgetMs: Math.floor(40_000 / accounts.length) });
       await saveConnection({
         userId: auth.user.id,
         broker: "ctrader",

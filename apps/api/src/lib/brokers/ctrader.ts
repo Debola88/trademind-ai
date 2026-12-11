@@ -7,8 +7,8 @@
 // Environment: CTRADER_CLIENT_ID, CTRADER_CLIENT_SECRET (from the Spotware app).
 // Prices travel as integers scaled by 100,000; volumes in hundredths of a unit.
 
-import { matchBrokerSymbol } from "@trademind/shared/instruments/registry";
-import { BrokerError, roundDownToStep, type BrokerAdapter, type Connection, type Environment } from "./types";
+import { brokerSymbolRank, type Instrument } from "@trademind/shared/instruments/registry";
+import { BrokerError, roundDownToStep, type BrokerAdapter, type Connection, type Environment, type SymbolCandidate } from "./types";
 
 const HOSTS: Record<Environment, string> = { practice: "wss://demo.ctraderapi.com:5036", live: "wss://live.ctraderapi.com:5036" };
 const PRICE_SCALE = 100_000;
@@ -177,6 +177,24 @@ async function symbolDetail(send: Send, connection: Connection, symbolId: number
   return detail;
 }
 
+/** For each market, the ids of the account's symbols that could be it, best first (own name before aliases). */
+async function ctraderCandidates(connection: Connection, instruments: Instrument[]) {
+  return authorised(connection, async (send) => {
+    const reply = await send(T.SYMBOLS_LIST_REQ, { ctidTraderAccountId: accountNumber(connection) });
+    const symbols = ((reply.payload.symbol as Array<{ symbolId: number; symbolName: string; enabled?: boolean }> | undefined) ?? []).filter((symbol) => symbol.enabled !== false);
+    const result: Record<string, SymbolCandidate[]> = {};
+    for (const instrument of instruments) {
+      const ranked = symbols
+        .map((symbol) => ({ id: String(symbol.symbolId), name: symbol.symbolName, rank: brokerSymbolRank(instrument, symbol.symbolName) }))
+        .filter((item): item is { id: string; name: string; rank: number } => item.rank !== null)
+        .sort((a, b) => a.rank - b.rank || a.name.length - b.name.length)
+        .map((item) => ({ symbol: item.id, rank: item.rank }));
+      if (ranked.length > 0) result[instrument.symbol] = ranked.slice(0, 5);
+    }
+    return result;
+  });
+}
+
 export const ctrader: BrokerAdapter = {
   id: "ctrader",
   name: "cTrader",
@@ -227,27 +245,16 @@ export const ctrader: BrokerAdapter = {
   account: (connection) => authorised(connection, (send) => traderSnapshot(send, connection)),
 
   async resolveSymbol(connection, instrument) {
-    return authorised(connection, async (send) => {
-      const reply = await send(T.SYMBOLS_LIST_REQ, { ctidTraderAccountId: accountNumber(connection) });
-      const symbols = (reply.payload.symbol as Array<{ symbolId: number; symbolName: string; enabled?: boolean }> | undefined) ?? [];
-      const match = symbols.find((symbol) => symbol.enabled !== false && matchBrokerSymbol("ctrader", symbol.symbolName)?.symbol === instrument.symbol);
-      // Stored as the numeric id, which every trading call needs.
-      return match ? String(match.symbolId) : null;
-    });
+    // Stored as the numeric id, which every trading call needs.
+    return (await ctraderCandidates(connection, [instrument]))[instrument.symbol]?.[0]?.symbol ?? null;
   },
 
   async resolveSymbols(connection, instruments) {
-    return authorised(connection, async (send) => {
-      const reply = await send(T.SYMBOLS_LIST_REQ, { ctidTraderAccountId: accountNumber(connection) });
-      const symbols = (reply.payload.symbol as Array<{ symbolId: number; symbolName: string; enabled?: boolean }> | undefined) ?? [];
-      const map: Record<string, string> = {};
-      for (const instrument of instruments) {
-        const match = symbols.find((symbol) => symbol.enabled !== false && matchBrokerSymbol("ctrader", symbol.symbolName)?.symbol === instrument.symbol);
-        if (match) map[instrument.symbol] = String(match.symbolId);
-      }
-      return map;
-    });
+    const ranked = await ctraderCandidates(connection, instruments);
+    return Object.fromEntries(Object.entries(ranked).map(([market, list]) => [market, list[0].symbol]));
   },
+
+  symbolCandidates: (connection, instruments) => ctraderCandidates(connection, instruments),
 
   async quote(connection, brokerSymbol) {
     return authorised(connection, async (send) => {

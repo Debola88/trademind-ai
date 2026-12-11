@@ -43,3 +43,5 @@ export declare function instrumentsByClass(assetClass: AssetClass): Instrument[]
 export declare function usdConversionSymbol(instrument: Instrument): string | null;
 export declare function isCfd(instrument: Instrument | string): boolean;
 export declare function matchBrokerSymbol(brokerId: BrokerId, brokerSymbol: string): Instrument | null;
+/** How well a broker symbol names a market (0 best), or null when it is another market. */
+export declare function brokerSymbolRank(instrument: Instrument, brokerSymbol: string): number | null;

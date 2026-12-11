@@ -289,3 +289,29 @@ export function matchBrokerSymbol(brokerId, brokerSymbol) {
     })) ?? null
   );
 }
+
+/**
+ * How well a broker symbol names a market, lower is better, or null when it
+ * is not this market at all. The market's own name (XAUUSD, US30) beats its
+ * alternative names (GOLD, DOW), which on brokers that also list shares can
+ * be stock tickers (Barrick Gold, Dow Inc). Undecorated beats decorated
+ * (XAUUSD before XAUUSDm).
+ *   0 own name · 1 main alias · 2 own name decorated · 3 main alias decorated
+ *   4 other alias · 5 other alias decorated
+ */
+export function brokerSymbolRank(instrument, brokerSymbol) {
+  if (matchBrokerSymbol("metaapi", brokerSymbol)?.symbol !== instrument.symbol) return null;
+  const norm = (value) => String(value).toUpperCase().replace(/[/_ ]/g, "");
+  const raw = norm(String(brokerSymbol).replace(/^[#]/, ""));
+  const own = norm(instrument.symbol);
+  const main = instrument.aliases[0] ? norm(instrument.aliases[0]) : null;
+  if (raw === own) return 0;
+  if (raw === main) return 1;
+  const clean = raw.replace(/[._-].*$/, "").replace(/[+!#]+$/, "");
+  const trimmed = clean.replace(/(MICRO|MINI|STD|ZERO|PRO|ECN|RAW|M)$/, "");
+  if (clean === own || trimmed === own) return 2;
+  if (main && (clean === main || trimmed === main)) return 3;
+  const others = instrument.aliases.slice(1).map(norm);
+  if (others.includes(raw)) return 4;
+  return 5;
+}

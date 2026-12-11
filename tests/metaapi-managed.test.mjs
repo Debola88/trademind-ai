@@ -12,6 +12,7 @@ const {
   readyManagedAccount,
   retryAfterSeconds,
   startManagedAccount,
+  instanceTag,
 } = await import("../apps/api/src/lib/brokers/metaapi-managed.ts");
 const { tokenFor } = await import("../apps/api/src/lib/brokers/metaapi.ts");
 
@@ -95,6 +96,7 @@ test("adding an account sends the login to MetaApi on the site's token and recor
   assert.deepEqual(result, { status: "created", accountId: "acc123456" });
   const sent = api.requests[0];
   assert.equal(sent.headers["auth-token"], "platform-token");
+  assert.ok(sent.body.tags.includes(instanceTag()), "tagged with this database, for safe cleanup");
   assert.match(sent.headers["transaction-id"], /^[a-f0-9]{32}$/);
   assert.deepEqual({ login: sent.body.login, server: sent.body.server, platform: sent.body.platform, type: sent.body.type, keywords: sent.body.keywords }, { login: "81234567", server: "Exness-MT5Trial8", platform: "mt5", type: "cloud-g2", keywords: ["Exness"] });
   assert.equal(db.state.accounts.length, 1);
@@ -233,7 +235,7 @@ test("cancelling and the cleanup job delete accounts at MetaApi", async () => {
   db.state.accounts.push({ metaapi_account_id: "inuse0001", user_id: USER, environment: "practice", platform: "mt5", login: "3", server: "s", region: null, connection_id: null, removed_at: null, connected: true });
   await cancelManagedAccount(db, USER, "inuse0001", fakeMetaApi({}));
   assert.equal(db.state.accounts.at(-1).removed_at, null);
-  assert.deepEqual(await cleanupManagedAccounts(db, api), { removed: 1, failed: 0 });
+  assert.deepEqual(await cleanupManagedAccounts(db, api), { removed: 1, failed: 0, untracked: 0 });
   assert.ok(db.state.accounts[1].removed_at);
 });
 
@@ -241,4 +243,36 @@ test("a slow MetaApi is not an error: the browser is told to ask again with the 
   const slow = async () => { throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }); };
   const result = await startManagedAccount(fakeDb(), USER, input({ transactionId: "b".repeat(32) }), slow);
   assert.deepEqual(result, { status: "pending", transactionId: "b".repeat(32), retryAfterSeconds: 10 });
+});
+
+test("cleanup deletes accounts this site created but never recorded, and leaves the owner's, another site's and recent ones alone", async () => {
+  const db = fakeDb();
+  db.state.accounts.push({ metaapi_account_id: "tracked01", user_id: USER, environment: "practice", platform: "mt5", login: "1", server: "s", region: null, connection_id: null, removed_at: null, connected: true });
+  const old = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const recent = new Date().toISOString();
+  const api = fakeMetaApi({
+    "GET /users/current/accounts": {
+      body: [
+        { _id: "lost00001", tags: ["corratrade", "practice", instanceTag()], createdAt: old }, // created during a lost slow add: delete
+        { _id: "tracked01", tags: ["corratrade", "practice", instanceTag()], createdAt: old }, // recorded here: keep
+        { _id: "owners001", tags: [], createdAt: old }, // the owner's own account: never touched
+        { _id: "staging01", tags: ["corratrade", "practice", instanceTag("postgres://u:p@staging-db:5432/app")], createdAt: old }, // another site's: never touched
+        { _id: "adding001", tags: ["corratrade", "practice", instanceTag()], createdAt: recent }, // still being connected: keep
+      ],
+    },
+    "DELETE /users/current/accounts/lost00001": { status: 204 },
+  });
+  const original = db.query.bind(db);
+  db.query = async (sql, params = []) => {
+    if (sql.includes("metaapi_account_id = ANY($1::text[])")) {
+      return { rows: params[0].filter((id) => db.state.accounts.some((a) => a.metaapi_account_id === id && !a.removed_at)).map((id) => ({ metaapi_account_id: id })) };
+    }
+    return original(sql, params);
+  };
+  const result = await cleanupManagedAccounts(db, api);
+  assert.deepEqual(result, { removed: 1, failed: 0, untracked: 1 });
+  assert.notEqual(instanceTag("postgres://u:p@prod-db:5432/app"), instanceTag("postgres://u:p@staging-db:5432/app"));
+  assert.equal(instanceTag("postgres://a:secret@prod-db:5432/app"), instanceTag("postgres://b:other@prod-db:5432/app"), "the password is not part of it");
+  const deletes = api.requests.filter((request) => request.key.startsWith("DELETE")).map((request) => request.key);
+  assert.deepEqual(deletes, ["DELETE /users/current/accounts/lost00001"]);
 });

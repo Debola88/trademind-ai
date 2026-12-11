@@ -43,6 +43,8 @@ export type DeploymentChange =
   | { action: "publish" }
   | { action: "set_instruments"; instruments: string[] }
   | { action: "set_mode"; mode: "signals" | "paper" }
+  /** Moves a broker strategy to another connected account (or starts broker mode), keeping the given limits. */
+  | { action: "set_mode"; mode: "broker"; brokerConnectionId: string; limits: { approval: "approve_each" | "auto"; maxRiskPercent: number; maxDailyLossPercent: number; maxOpenPositions: number; maxPerMarket: number; maxLeverage: number }; acceptLiveAgreement?: boolean }
   | { action: "set_limits"; limits: { approval: "approve_each" | "auto"; maxRiskPercent: number; maxDailyLossPercent: number; maxOpenPositions: number; maxPerMarket: number; maxLeverage: number } }
   | { action: "set_prop_challenge"; rulesetId: string | null; ruleset?: PropRuleset }
   | { action: "next_phase" };

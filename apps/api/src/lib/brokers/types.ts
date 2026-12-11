@@ -68,6 +68,9 @@ export type OrderRequest = {
   clientOrderId: string;
 };
 
+/** A broker symbol that could be a market; rank from brokerSymbolRank (0 = the market's own name). */
+export type SymbolCandidate = { symbol: string; rank: number };
+
 export type OrderResult = { orderId: string; positionId: string; fillPrice: number; filledUnits: number };
 
 export type OpenPosition = {
@@ -95,6 +98,12 @@ export interface BrokerAdapter {
   account(connection: Connection): Promise<AccountSnapshot>;
   /** The broker's symbol for a registry instrument, or null when it is not offered. */
   resolveSymbol(connection: Connection, instrument: Instrument): Promise<string | null>;
+  /**
+   * Optional: every broker symbol that could be each market, best first. Used
+   * when connecting, so a candidate whose price is far from the market's (a
+   * share ticker such as GOLD for gold) is passed over for the next one.
+   */
+  symbolCandidates?(connection: Connection, instruments: Instrument[]): Promise<Record<string, SymbolCandidate[]>>;
   /** Optional faster path: resolve many markets in one call (registry symbol → broker symbol). */
   resolveSymbols?(connection: Connection, instruments: Instrument[]): Promise<Record<string, string>>;
   quote(connection: Connection, brokerSymbol: string): Promise<Quote>;

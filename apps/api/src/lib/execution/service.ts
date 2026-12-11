@@ -15,6 +15,7 @@ import type { PoolClient } from "pg";
 import { brokerTradingPause } from "../admin/platform";
 import { isEnabled } from "@trademind/shared/flags";
 import { planBrokerOrder } from "@trademind/shared/execution/plan";
+import { convert } from "@trademind/shared/instruments/sizing";
 import { getInstrument, type Instrument } from "@trademind/shared/instruments/registry";
 import { consentCovers, currentConsents } from "../consent/store";
 import { getPool } from "../market-data-store";
@@ -105,15 +106,64 @@ async function deploymentName(db: Db, deploymentId: string | null) {
   return result.rows[0]?.name ?? "Your strategy";
 }
 
+/**
+ * The strategy's open orders, and today's realized losses (UTC day) per
+ * account currency. A strategy that moved between accounts can have losses
+ * in more than one currency; they are converted before they are added up.
+ */
 async function exposure(db: Db, deploymentId: string, now: Date) {
-  const result = await db.query<{ open: string; loss: string | null }>(
-    `SELECT COUNT(*) FILTER (WHERE state IN ('approved', 'submitted', 'open'))::text AS open,
-            (-SUM(LEAST(realized_pnl, 0)) FILTER (
-              WHERE state = 'closed' AND closed_at >= date_trunc('day', $2::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))::text AS loss
-       FROM order_intents WHERE deployment_id = $1`,
-    [deploymentId, now],
-  );
-  return { open: Number(result.rows[0]?.open ?? 0), lossToday: Number(result.rows[0]?.loss ?? 0) };
+  const [open, losses] = await Promise.all([
+    db.query<{ open: string }>(
+      `SELECT COUNT(*) FILTER (WHERE state IN ('approved', 'submitted', 'open'))::text AS open
+         FROM order_intents WHERE deployment_id = $1`,
+      [deploymentId],
+    ),
+    db.query<{ account_currency: string; loss: string | null }>(
+      `SELECT account_currency, (-SUM(LEAST(realized_pnl, 0)))::text AS loss
+         FROM order_intents
+        WHERE deployment_id = $1 AND state = 'closed'
+          AND closed_at >= date_trunc('day', $2::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+        GROUP BY account_currency`,
+      [deploymentId, now],
+    ),
+  ]);
+  return {
+    open: Number(open.rows[0]?.open ?? 0),
+    losses: losses.rows.map((row) => ({ currency: row.account_currency, amount: Number(row.loss ?? 0) })).filter((row) => row.amount > 0),
+  };
+}
+
+/** Pairs that can turn one currency into another, directly or through USD. */
+function pairsBetween(from: string, to: string) {
+  return [`${from}/${to}`, `${to}/${from}`, `${from}/USD`, `USD/${from}`, `${to}/USD`, `USD/${to}`];
+}
+
+/**
+ * Today's losses in the account's currency. Losses made in another currency
+ * (on an account the strategy has since left) are converted at the latest
+ * stored rates. If one cannot be converted the result says why, and no
+ * order is placed, rather than guessing against a risk limit.
+ */
+async function lossTodayIn(
+  db: Db,
+  accountCurrency: string,
+  losses: Array<{ currency: string; amount: number }>,
+  rates: Record<string, number>,
+  deps: ExecutionDeps,
+): Promise<{ ok: true; amount: number } | { ok: false; reason: string }> {
+  const foreign = losses.filter((loss) => loss.currency !== accountCurrency);
+  const allRates = foreign.length > 0
+    ? { ...rates, ...(await deps.rates(foreign.flatMap((loss) => pairsBetween(loss.currency, accountCurrency)), db)) }
+    : rates;
+  let total = 0;
+  for (const loss of losses) {
+    try {
+      total += convert(loss.amount, loss.currency, accountCurrency, allRates);
+    } catch {
+      return { ok: false, reason: `Today's losses in ${loss.currency} cannot be converted to ${accountCurrency}, so the daily loss limit cannot be checked. No order was placed.` };
+    }
+  }
+  return { ok: true, amount: total };
 }
 
 /** What a strategy is told when it already has a trade on a market (the default of one per market). */
@@ -193,6 +243,8 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
       deps.rates(pairsForAccount(signal.instrument.symbol, live.view.accountCurrency), db),
       exposure(db, signal.deploymentId, deps.now()),
     ]);
+    const lossToday = await lossTodayIn(db, account.currency, held.losses, rates, deps);
+    if (!lossToday.ok) return { status: "SKIPPED", reason: lossToday.reason };
     plan = planBrokerOrder({
       instrument: signal.instrument,
       signal,
@@ -204,7 +256,7 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
       minRewardRisk: signal.minRewardRisk,
       limits: permissions,
       openPositions: held.open,
-      lossToday: held.lossToday,
+      lossToday: lossToday.amount,
     });
   } catch (error) {
     return { status: "SKIPPED", reason: error instanceof Error ? error.message : "The broker could not be reached." };
@@ -326,6 +378,15 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
   if (intent.expires_at && intent.expires_at.getTime() < now.getTime()) return refuse("The entry window had passed.", "expired");
   if (await isHalted(db, intent.user_id)) return refuse("Trading is stopped by your kill switch.");
   if ((await brokerTradingPause(db)).paused) return refuse("CorraTrade has paused all broker trading.");
+  // The strategy may have changed while this order waited: paused, stopped,
+  // switched to signals or paper, or moved to another account. Then it is not sent.
+  const owner = await db.query<{ status: string; mode: string; broker_connection_id: string | null }>(
+    "SELECT status, mode, broker_connection_id FROM strategy_deployments WHERE id = $1",
+    [intent.deployment_id],
+  );
+  const deployment = owner.rows[0];
+  if (!deployment || deployment.status !== "active" || deployment.mode !== "broker") return refuse("The strategy is no longer running in broker mode.");
+  if (deployment.broker_connection_id !== intent.connection_id) return refuse("The strategy moved to another broker account.");
   // Checked again here: another order on this market may have been placed
   // while this one waited for approval.
   const permissions = await permissionsFor(db, intent.deployment_id);
@@ -347,6 +408,8 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
       deps.rates(pairsForAccount(intent.symbol, live.view.accountCurrency), db),
       exposure(db, intent.deployment_id, now),
     ]);
+    const lossToday = await lossTodayIn(db, account.currency, held.losses, rates, deps);
+    if (!lossToday.ok) return refuse(lossToday.reason);
     const signal = { direction: intent.direction, stopLoss: Number(intent.stop_loss), takeProfit: intent.take_profit === null ? null : Number(intent.take_profit) };
     const plan = planBrokerOrder({
       instrument,
@@ -360,7 +423,7 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
       limits: permissions,
       // This intent is itself counted as open; do not count it against itself.
       openPositions: Math.max(0, held.open - 1),
-      lossToday: held.lossToday,
+      lossToday: lossToday.amount,
     });
     if (!plan.ok) return refuse(plan.reason);
 

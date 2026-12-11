@@ -127,6 +127,30 @@ export async function updateConnectionFlow(user: AuthUser, id: string, body: unk
   return updated ? { status: 200, body: { connection: updated } } : { status: 404, body: { error: "That connection was not found." } };
 }
 
+/**
+ * Matches a connected account's markets again (after the broker added
+ * markets, or to correct a symbol mapped to the wrong instrument) and saves
+ * the result. Answers with what changed.
+ */
+export async function recheckMarketsFlow(user: AuthUser, id: string): Promise<FlowResult> {
+  const live = await openConnection(id);
+  if (!live || live.userId !== user.id) return { status: 404, body: { error: "That connection was not found." } };
+  try {
+    const before = live.view.symbolMap;
+    const after = await resolveSymbolMap(live.adapter, live.connection);
+    const updated = await updateSymbolMap(user.id, id, after);
+    if (!updated) return { status: 404, body: { error: "That connection was not found." } };
+    const markets = new Set([...Object.keys(before), ...Object.keys(after)]);
+    const changes = [...markets]
+      .filter((market) => before[market] !== after[market])
+      .sort()
+      .map((market) => ({ market, from: before[market] ?? null, to: after[market] ?? null }));
+    return { status: 200, body: { connection: updated, marketsFound: Object.keys(after).length, changes } };
+  } catch (error) {
+    return brokerProblem(error);
+  }
+}
+
 export async function disconnectFlow(user: AuthUser, id: string): Promise<FlowResult> {
   const open = await getPool().query("SELECT 1 FROM order_intents WHERE connection_id = $1 AND user_id = $2 AND state = 'open' LIMIT 1", [id, user.id]);
   if ((open.rowCount ?? 0) > 0) return { status: 409, body: { error: "Close the open positions on this account first, or use the kill switch." } };

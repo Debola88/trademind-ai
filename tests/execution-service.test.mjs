@@ -9,12 +9,18 @@ const NOW = new Date("2026-11-25T12:00:30Z"); // a Wednesday
 
 /** Just enough of the database for the execution service. */
 function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1 } = {}) {
-  const state = { intents: [], audit: [], failures: 0, paused: [], halted };
+  // The strategy each order belongs to, as it is now (tests change it to simulate a pause or an account move).
+  const deployments = { "dep-1": { status: "active", mode: "broker", broker_connection_id: "conn-1" }, "dep-2": { status: "active", mode: "broker", broker_connection_id: "conn-1" } };
+  const state = { intents: [], audit: [], failures: 0, paused: [], halted, deployments };
   const db = {
     state,
     async query(sql, params = []) {
       const text = sql.replace(/\s+/g, " ").trim();
       if (text.startsWith("SELECT trading_halted_at IS NOT NULL")) return { rows: [{ halted: state.halted }] };
+      if (text.startsWith("SELECT status, mode, broker_connection_id FROM strategy_deployments")) {
+        const deployment = state.deployments[params[0]];
+        return { rows: deployment ? [deployment] : [] };
+      }
       if (text.startsWith("SELECT COUNT(*)::text AS count FROM order_intents WHERE deployment_id = $1 AND symbol = $2")) {
         const count = state.intents.filter((i) =>
           i.deployment_id === params[0] && i.symbol === params[1] && i.id !== params[2] &&
@@ -25,6 +31,13 @@ function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1 } 
       if (text.startsWith("UPDATE auth_users SET trading_halted_at = COALESCE")) { state.halted = true; return { rows: [] }; }
       if (text.startsWith("SELECT approval")) {
         return { rows: [{ approval, max_risk_percent: "1", max_daily_loss_percent: "3", max_open_positions: 2, max_per_market: maxPerMarket, max_leverage: "30" }] };
+      }
+      if (text.startsWith("SELECT account_currency, (-SUM(LEAST(realized_pnl, 0)))::text AS loss")) {
+        const byCurrency = new Map();
+        for (const intent of state.intents.filter((i) => i.deployment_id === params[0] && i.state === "closed" && i.realized_pnl < 0 && i.closed_today !== false)) {
+          byCurrency.set(intent.account_currency, (byCurrency.get(intent.account_currency) ?? 0) - intent.realized_pnl);
+        }
+        return { rows: [...byCurrency].map(([account_currency, loss]) => ({ account_currency, loss: String(loss) })) };
       }
       if (text.startsWith("SELECT COUNT(*) FILTER (WHERE state IN ('approved', 'submitted', 'open'))")) {
         return { rows: [{ open: String(state.intents.filter((i) => ["approved", "submitted", "open"].includes(i.state)).length), loss: null }] };
@@ -263,4 +276,48 @@ test("halting closes open positions when asked", async () => {
   assert.equal(db.state.halted, true);
   assert.equal(result.closed, 1);
   assert.equal(db.state.intents[0].exit_reason, "Kill switch");
+});
+
+test("a waiting order is not sent once its strategy was paused, switched off broker mode or moved to another account", async () => {
+  for (const [change, reason] of [
+    [{ status: "paused" }, /no longer running in broker mode/],
+    [{ mode: "signals" }, /no longer running in broker mode/],
+    [{ broker_connection_id: "conn-2" }, /moved to another broker account/],
+  ]) {
+    const db = fakeDb();
+    const broker = fakeBroker();
+    const created = await handleBrokerSignal(db, signal(), deps(broker));
+    assert.equal(created.status, "NEW");
+    Object.assign(db.state.deployments["dep-1"], change);
+    const approved = await decideIntent(db, USER, created.intentId, "approve", deps(broker));
+    assert.equal(approved.ok, false);
+    assert.match(approved.reason, reason);
+    assert.equal(broker.calls.length, 0, "nothing reached the broker");
+    assert.equal(db.state.intents[0].state, "cancelled");
+  }
+});
+
+test("the daily loss limit converts losses made on another account's currency before adding them up", async () => {
+  // Limit: 3% of the USD 10,000 account = USD 300. Today the strategy lost GBP 250 on the account it left.
+  const lostInGbp = (db) => db.state.intents.push({ id: "old", deployment_id: "dep-1", symbol: "GBP/USD", state: "closed", realized_pnl: -250, account_currency: "GBP" });
+  const withRates = (broker, rates) => ({ ...deps(broker), rates: async (pairs) => Object.fromEntries(Object.entries(rates).filter(([pair]) => pairs.includes(pair))) });
+
+  // GBP 250 at 1.25 is USD 312.50: over the limit. Counted as 250 "dollars" it would have slipped under.
+  const db = fakeDb({ approval: "auto" });
+  lostInGbp(db);
+  const blocked = await handleBrokerSignal(db, signal(), withRates(fakeBroker(), { "GBP/USD": 1.25 }));
+  assert.equal(blocked.status, "SKIPPED");
+  assert.match(blocked.reason, /daily limit/);
+
+  // At 1.10 it is USD 275: under the limit, so the order goes ahead.
+  const under = fakeDb({ approval: "auto" });
+  lostInGbp(under);
+  assert.equal((await handleBrokerSignal(under, signal(), withRates(fakeBroker(), { "GBP/USD": 1.1 }))).status, "FILLED");
+
+  // No rate for the old currency: no guessing, no order.
+  const unknown = fakeDb({ approval: "auto" });
+  unknown.state.intents.push({ id: "old", deployment_id: "dep-1", symbol: "X", state: "closed", realized_pnl: -10, account_currency: "NGN" });
+  const refused = await handleBrokerSignal(unknown, signal(), withRates(fakeBroker(), {}));
+  assert.equal(refused.status, "SKIPPED");
+  assert.match(refused.reason, /cannot be converted to USD/);
 });

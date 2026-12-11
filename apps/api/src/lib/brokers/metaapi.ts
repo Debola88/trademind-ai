@@ -4,8 +4,8 @@
 // Lot sizes differ between MT brokers, so every size uses the symbol's own
 // contract specification. https://metaapi.cloud/docs/client/
 
-import { matchBrokerSymbol } from "@trademind/shared/instruments/registry";
-import { BrokerError, httpError, roundDownToStep, type BrokerAdapter, type Connection } from "./types";
+import { brokerSymbolRank, type Instrument } from "@trademind/shared/instruments/registry";
+import { BrokerError, httpError, roundDownToStep, type BrokerAdapter, type Connection, type SymbolCandidate } from "./types";
 
 export const PROVISIONING = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai";
 export const clientHost = (region: string) => `https://mt-client-api-v1.${region}.agiliumtrade.ai`;
@@ -84,6 +84,19 @@ function checkTrade(result: TradeResult) {
  */
 export const isCentCurrency = (currency: string) => /^(USC|EUC|GBC)$/i.test(currency.trim());
 
+/** For each market, the broker symbols that could be it, best first (own name, then aliases; shorter first). */
+function rankedCandidates(symbols: string[], instruments: Instrument[]) {
+  const result: Record<string, SymbolCandidate[]> = {};
+  for (const instrument of instruments) {
+    const ranked = symbols
+      .map((symbol) => ({ symbol, rank: brokerSymbolRank(instrument, symbol) }))
+      .filter((item): item is SymbolCandidate => item.rank !== null)
+      .sort((a, b) => a.rank - b.rank || a.symbol.length - b.symbol.length);
+    if (ranked.length > 0) result[instrument.symbol] = ranked.slice(0, 5);
+  }
+  return result;
+}
+
 export const metaapi: BrokerAdapter = {
   id: "metaapi",
   name: "MetaTrader 4 / 5",
@@ -136,20 +149,18 @@ export const metaapi: BrokerAdapter = {
 
   async resolveSymbol(connection, instrument) {
     const symbols = await call<string[]>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols`);
-    // Prefer an exact name, then the broker's suffixed variants (EURUSD.r, XAUUSDm).
-    const matches = symbols.filter((symbol) => matchBrokerSymbol("metaapi", symbol)?.symbol === instrument.symbol);
-    return matches.sort((a, b) => a.length - b.length)[0] ?? null;
+    return rankedCandidates(symbols, [instrument])[instrument.symbol]?.[0]?.symbol ?? null;
   },
 
   async resolveSymbols(connection, instruments) {
     const symbols = await call<string[]>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols`);
-    const map: Record<string, string> = {};
-    for (const instrument of instruments) {
-      const matches = symbols.filter((symbol) => matchBrokerSymbol("metaapi", symbol)?.symbol === instrument.symbol);
-      const best = matches.sort((a, b) => a.length - b.length)[0];
-      if (best) map[instrument.symbol] = best;
-    }
-    return map;
+    const ranked = rankedCandidates(symbols, instruments);
+    return Object.fromEntries(Object.entries(ranked).map(([market, list]) => [market, list[0].symbol]));
+  },
+
+  async symbolCandidates(connection, instruments) {
+    const symbols = await call<string[]>(connection.fetch, tokenFor(connection.credentials), `${base(connection)}/symbols`);
+    return rankedCandidates(symbols, instruments);
   },
 
   async quote(connection, symbol) {

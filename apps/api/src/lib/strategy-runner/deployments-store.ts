@@ -216,6 +216,19 @@ async function conflictingMarkets(db: Db, userId: string, instruments: string[],
   return result.rows;
 }
 
+/**
+ * Orders still waiting for approval (or approved, not yet sent) belong to the
+ * strategy as it was: on that account, running in broker mode. When that
+ * changes they are cancelled, so approving one later cannot place it.
+ */
+async function cancelWaitingOrders(db: Db, deploymentId: string, reason: string) {
+  await db.query(
+    `UPDATE order_intents SET state = 'cancelled', error = $2, updated_at = now()
+      WHERE deployment_id = $1 AND state IN ('pending_approval', 'approved')`,
+    [deploymentId, reason.slice(0, 200)],
+  );
+}
+
 async function recordEvent(
   db: Db,
   event: { deploymentId: string; userId: string; kind: string; fromVersionId?: string | null; toVersionId?: string | null; detail?: unknown },
@@ -335,6 +348,7 @@ export async function changeDeployment(
       case "pause": {
         if (row.status === "paused") break;
         await db.query("UPDATE strategy_deployments SET status = 'paused', paused_reason = $2, updated_at = now() WHERE id = $1", [id, change.reason ?? "Paused by you"]);
+        await cancelWaitingOrders(db, id, "The strategy was paused.");
         await recordEvent(db, { deploymentId: id, userId, kind: "paused", detail: { reason: change.reason ?? null } });
         break;
       }
@@ -353,6 +367,7 @@ export async function changeDeployment(
       }
       case "stop": {
         await db.query("UPDATE strategy_deployments SET status = 'stopped', stopped_at = now(), updated_at = now() WHERE id = $1", [id]);
+        await cancelWaitingOrders(db, id, "The strategy was stopped.");
         await recordEvent(db, { deploymentId: id, userId, kind: "stopped" });
         break;
       }
@@ -395,7 +410,16 @@ export async function changeDeployment(
           change.mode,
           change.mode === "broker" ? change.brokerConnectionId : null,
         ]);
-        await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { from: row.mode, to: change.mode } });
+        // Broker to broker is a change of account; trades already open stay on the old one and are managed there.
+        const accountChanged = row.mode === "broker" && change.mode === "broker" && row.broker_connection_id !== change.brokerConnectionId;
+        if (accountChanged) await cancelWaitingOrders(db, id, "The strategy moved to another broker account.");
+        else if (row.mode === "broker" && change.mode !== "broker") await cancelWaitingOrders(db, id, "The strategy stopped placing orders.");
+        await recordEvent(db, {
+          deploymentId: id,
+          userId,
+          kind: "mode_changed",
+          detail: accountChanged ? { connection: { from: row.broker_connection_id, to: change.brokerConnectionId } } : { from: row.mode, to: change.mode },
+        });
         break;
       }
       case "set_limits": {
