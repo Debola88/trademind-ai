@@ -54,6 +54,14 @@
       "types": "./src/strategy-dsl/interpreter.d.mts",
       "import": "./src/strategy-dsl/interpreter.mjs"
     },
+    "./execution/quality": {
+      "types": "./src/execution/quality.d.mts",
+      "import": "./src/execution/quality.mjs"
+    },
+    "./portfolio/lab": {
+      "types": "./src/portfolio/lab.d.mts",
+      "import": "./src/portfolio/lab.mjs"
+    },
     "./strategy-dsl/lint": {
       "types": "./src/strategy-dsl/lint.d.mts",
       "import": "./src/strategy-dsl/lint.mjs"
@@ -77,6 +85,10 @@
     "./strategy-dsl/presets": {
       "types": "./src/strategy-dsl/presets.d.mts",
       "import": "./src/strategy-dsl/presets.mjs"
+    },
+    "./backtest/stability": {
+      "types": "./src/backtest/stability.d.mts",
+      "import": "./src/backtest/stability.mjs"
     },
     "./backtest/robustness": {
       "types": "./src/backtest/robustness.d.mts",

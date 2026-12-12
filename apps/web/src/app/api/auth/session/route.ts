@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
       {
         user: { email: user.email, role: user.role, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null },
         // Read on the server, so the browser sees the deployment's real switches.
-        features: { cfd: isEnabled("cfd"), community: isEnabled("community"), nlStrategy: isEnabled("nlStrategy"), telegram: telegramEnabled() },
+        features: { cfd: isEnabled("cfd"), community: isEnabled("community"), nlStrategy: isEnabled("nlStrategy"), aiReviews: isEnabled("aiReviews"), telegram: telegramEnabled() },
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

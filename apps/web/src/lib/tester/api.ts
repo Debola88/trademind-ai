@@ -77,6 +77,12 @@ export const testerApi = {
       method: "POST",
       body: json({ ...input, check: "costs" }),
     }),
+  /** Registers the hidden run the parameter stability map downloads prices under (Pro). */
+  startGridRun: (input: { definition: unknown; pairs: string[]; testDays: number; strategyId?: string | null }) =>
+    call<{ runId: string; versionsTried: number }>("/api/tester/runs", {
+      method: "POST",
+      body: json({ ...input, check: "grid" }),
+    }),
   completeRun: (id: string, outcome: { report: StoredReport } | { error: string }) =>
     call<{ success: true }>(`/api/tester/runs/${id}/complete`, { method: "POST", body: json(withinUploadLimit(outcome)) }),
 };

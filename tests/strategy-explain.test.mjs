@@ -4,7 +4,7 @@ import { compileStrategy } from "../packages/shared/src/strategy-dsl/interpreter
 import { describeCondition, describeSeries } from "../packages/shared/src/strategy-dsl/describe.mjs";
 import { STRATEGY_PRESETS } from "../packages/shared/src/strategy-dsl/presets.mjs";
 
-const MS = { M15: 15 * 60_000, H1: 3_600_000, H4: 4 * 3_600_000 };
+const MS = { M15: 15 * 60_000, H1: 3_600_000, H4: 4 * 3_600_000, D1: 86_400_000 };
 
 /** A deterministic random walk, so every rule type gets a chance to fire. */
 function walk(count, stepMs, seed = 7) {

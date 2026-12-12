@@ -7,6 +7,7 @@ import { ChoiceSwitch, ExperimentalNotice, MetricCard, PanelTitle, cx, priceDigi
 import type { Signal } from "@trademind/shared/trademind-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useFeatures } from "@/lib/client/use-features";
 
 type SignalEvidence = {
   type: "RULE" | "AI" | "AI_BASELINE";
@@ -54,6 +55,8 @@ export function SignalsPage({
   loading: boolean;
   error: string | null;
 }) {
+  // Paid AI reviews are off unless NEXT_PUBLIC_AI_REVIEWS_ENABLED is true.
+  const aiReviews = useFeatures()?.aiReviews ?? false;
   const [assetClass, setAssetClass] = useState("all");
   // Market types present, in the registry's order (Forex, Commodities, ...).
   const assetClasses = Object.keys(ASSET_CLASS_LABELS).filter((value) => signals.some((signal) => signal.assetClass === value));
@@ -418,17 +421,19 @@ export function SignalsPage({
                 >
                   Review signal <ChevronRight size={14} />
                 </Button>
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="h-auto px-3 py-2"
-                  disabled={Boolean(analyzingPairs[s.pair])}
-                  onClick={() => onAnalyze(s)}
-                >
-                  {analyzingPairs[s.pair]
-                    ? <><LoaderCircle size={14} className="animate-spin" /> Checking candles...</>
-                    : <><BrainCircuit size={14} /> {s.aiAnalysis ? "Analyze again" : "AI Analysis"}</>}
-                </Button>
+                {aiReviews && (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="h-auto px-3 py-2"
+                    disabled={Boolean(analyzingPairs[s.pair])}
+                    onClick={() => onAnalyze(s)}
+                  >
+                    {analyzingPairs[s.pair]
+                      ? <><LoaderCircle size={14} className="animate-spin" /> Checking candles...</>
+                      : <><BrainCircuit size={14} /> {s.aiAnalysis ? "Analyze again" : "AI Analysis"}</>}
+                  </Button>
+                )}
               </div>
             </article>
           ))}

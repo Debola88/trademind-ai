@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteStrategy, getStrategy, updateStrategy } from "@trademind/api/lib/tester-store";
+import { getEntitlements } from "@trademind/api/lib/entitlements";
+import { presetPlanBlock } from "@trademind/shared/strategy-dsl/presets";
 import { readJson, requireUser } from "../../../../../lib/server/http";
 import { badId, isUuid, testerErrorResponse } from "../../../../../lib/server/tester-http";
 
@@ -33,6 +35,8 @@ export async function PUT(request: NextRequest, context: Context) {
   if (!body || typeof body !== "object" || !("definition" in body)) {
     return NextResponse.json({ error: "A strategy definition is required." }, { status: 400 });
   }
+  const proOnly = presetPlanBlock(getEntitlements(auth.user).planId, body.definition);
+  if (proOnly) return NextResponse.json({ error: proOnly, code: "PRO_PRESET" }, { status: 403 });
   try {
     const strategy = await updateStrategy(auth.user.id, id, body.definition);
     return strategy ? NextResponse.json({ strategy }) : notFound();

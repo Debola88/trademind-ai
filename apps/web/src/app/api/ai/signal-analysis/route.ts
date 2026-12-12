@@ -21,6 +21,7 @@ import {
   filterClosedCandles,
 } from "@trademind/shared/trade-plan-window";
 import { requireUser, readJson } from "../../../../lib/server/http";
+import { isEnabled } from "@trademind/shared/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -253,6 +254,8 @@ function parseModelResponse(
 export async function POST(request: NextRequest) {
   const auth = await requireUser(request);
   if (auth.response) return auth.response;
+  // Switched off (the default): no AI model is called, so no tokens are spent.
+  if (!isEnabled("aiReviews")) return NextResponse.json({ error: "AI reviews are switched off." }, { status: 404 });
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(

@@ -111,3 +111,9 @@ test("logout clears the session cookie even when no session is present", async (
   assert.match(response.headers.get("set-cookie") ?? "", /trademind-auth-session=/);
   assert.match(response.headers.get("set-cookie") ?? "", /Max-Age=0/);
 });
+
+test("paid AI reviews are off unless switched on", async () => {
+  const { isEnabled } = await import("../packages/shared/src/flags.mjs");
+  assert.equal(isEnabled("aiReviews", {}), false, "off by default: no AI calls, no tokens spent");
+  assert.equal(isEnabled("aiReviews", { NEXT_PUBLIC_AI_REVIEWS_ENABLED: "true" }), true);
+});

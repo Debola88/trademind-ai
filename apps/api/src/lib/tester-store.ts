@@ -137,11 +137,11 @@ export async function deleteStrategy(userId: string, id: string, db: Db = getPoo
 // ---- Test runs ----
 
 /**
- * check: a hidden re-run used by the "Is it overfit?" check (costs raised).
- * It is closed as failed, so it never counts as a test result, and it is left
- * out of the user's test history.
+ * check: a hidden run that never counts as a test result. "costs" is the
+ * "Is it overfit?" re-run (costs raised); "grid" is the parameter stability
+ * map. Both are closed as failed and left out of the user's test history.
  */
-export type RunSettings = { testDays: number; check?: "costs" };
+export type RunSettings = { testDays: number; check?: "costs" | "grid" };
 
 export type StartedRun = { runId: string; used: number; limit: number | null };
 
@@ -363,6 +363,101 @@ export async function failRun(userId: string, runId: string, message: string, db
      WHERE id = $1 AND user_id = $2 AND status = 'started'`,
     [runId, userId, message],
   );
+}
+
+/** One finished test of a strategy, with its trades. */
+export type TestedRun = {
+  runId: string;
+  pairs: string[];
+  testedAt: string;
+  tradeCount: number;
+  avgR: number | null;
+  gatePassed: boolean | null;
+  /** The packed closed trades (see prop/simulate.mjs), or null when the test was too large to keep them. */
+  tradeLog: unknown;
+};
+
+export type TestedStrategy = TestedRun & {
+  strategyId: string;
+  name: string;
+  entryTimeframe: string | null;
+  /** The tests are of the strategy's current rules (not an older version). */
+  current: boolean;
+  /**
+   * The latest test, plus earlier tests of the same rules on other markets: a
+   * test covers at most four markets, so a strategy on six is tested twice.
+   * Together they are the strategy as it would trade live.
+   */
+  runs: TestedRun[];
+};
+
+/**
+ * Each of the user's saved strategies with its most recent finished test
+ * (not a hidden check run) and, for the same rules, the latest test of each
+ * other set of markets that does not overlap it, with their trade logs, for
+ * Portfolio Lab. Strategies never tested are left out.
+ */
+export async function latestTestedStrategies(userId: string, db: Db = getPool()): Promise<TestedStrategy[]> {
+  const result = await db.query<{
+    strategy_id: string; name: string; definition: unknown; run_id: string; pairs: string[]; completed_at: Date;
+    trade_count: string | null; avg_r: string | null; gate_passed: boolean | null; trade_log: unknown; version_hash: string;
+  }>(
+    // The latest test of each version and set of markets; the newest version per strategy is chosen below.
+    `SELECT DISTINCT ON (s.id, v.id, r.pairs)
+            s.id AS strategy_id, s.name, s.definition, r.id AS run_id, r.pairs, r.completed_at,
+            r.report->>'tradeCount' AS trade_count, r.report->'pooled'->>'avgR' AS avg_r,
+            (r.report->'gate'->>'passed')::boolean AS gate_passed, r.report->'tradeLog' AS trade_log,
+            v.definition_hash AS version_hash
+       FROM tester_strategies AS s
+       JOIN tester_strategy_versions AS v ON v.strategy_id = s.id
+       JOIN tester_runs AS r ON r.version_id = v.id
+      WHERE s.user_id = $1 AND r.status = 'completed' AND COALESCE(r.settings->>'check', '') = ''
+      ORDER BY s.id, v.id, r.pairs, r.completed_at DESC`,
+    [userId],
+  );
+  const byStrategy = new Map<string, typeof result.rows>();
+  for (const row of result.rows) {
+    if (!byStrategy.has(row.strategy_id)) byStrategy.set(row.strategy_id, []);
+    byStrategy.get(row.strategy_id)!.push(row);
+  }
+  const toRun = (row: (typeof result.rows)[number]): TestedRun => ({
+    runId: row.run_id,
+    pairs: row.pairs,
+    testedAt: row.completed_at.toISOString(),
+    tradeCount: Number(row.trade_count ?? 0),
+    avgR: row.avg_r === null ? null : Number(row.avg_r),
+    gatePassed: row.gate_passed,
+    tradeLog: row.trade_log && typeof row.trade_log === "object" ? row.trade_log : null,
+  });
+  return [...byStrategy.values()]
+    .map((rows) => {
+      rows.sort((a, b) => b.completed_at.getTime() - a.completed_at.getTime());
+      const latest = rows[0];
+      // Same rules as the latest test, markets not already covered, newest first.
+      const covered = new Set(latest.pairs);
+      const runs = [latest];
+      for (const row of rows.slice(1)) {
+        if (row.version_hash !== latest.version_hash || row.pairs.some((pair) => covered.has(pair))) continue;
+        row.pairs.forEach((pair) => covered.add(pair));
+        runs.push(row);
+      }
+      let current = false;
+      try {
+        current = hashDefinition(assertValidStrategy(latest.definition)) === latest.version_hash;
+      } catch {
+        current = false;
+      }
+      const definition = latest.definition as { entryTimeframe?: string } | null;
+      return {
+        ...toRun(latest),
+        strategyId: latest.strategy_id,
+        name: latest.name,
+        entryTimeframe: typeof definition?.entryTimeframe === "string" ? definition.entryTimeframe : null,
+        current,
+        runs: runs.map(toRun),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export type RunSummary = {

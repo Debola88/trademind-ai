@@ -84,6 +84,8 @@ export const SERIES_TYPES = Object.freeze({
   swing: { params: { kind: ["high", "low"], strength: [1, 10], basis: ["body", "wick"] } },
   structureTrend: { params: { strength: [1, 10] } },
   pattern: { params: { pattern: PATTERNS, direction: ["bullish", "bearish"] } },
+  // Internal bar strength: where the close sits in the candle's range, 0 (low) to 1 (high).
+  ibs: { params: {} },
 });
 
 const REQUIRED_PARAMS = Object.freeze({
@@ -101,6 +103,7 @@ const REQUIRED_PARAMS = Object.freeze({
   swing: ["kind"],
   structureTrend: [],
   pattern: ["pattern", "direction"],
+  ibs: [],
 });
 
 const ROOT_KEYS = ["meta", "entryTimeframe", "series", "entry", "stop", "target", "exits", "timeStopCandles", "filters", "risk"];
@@ -562,6 +565,7 @@ export function seriesWarmupCandles(series) {
     swing: (s) => (s.strength ?? 2) * 2 + 1,
     structureTrend: (s) => ((s.strength ?? 2) * 2 + 1) * 8,
     pattern: () => 2,
+    ibs: () => 1,
   };
   return Object.fromEntries(
     Object.entries(series).map(([name, item]) => [name, periods[item.type](item)]),

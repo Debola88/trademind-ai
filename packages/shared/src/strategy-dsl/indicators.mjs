@@ -195,6 +195,19 @@ export function swingSeries(candles, { kind, strength = 2, basis = "body" }) {
   return output;
 }
 
+/**
+ * Internal bar strength: where the close sits in the candle's range, from 0
+ * (closed on the low) to 1 (closed on the high). A candle with no range
+ * (high = low) counts as 0.5, the middle.
+ */
+export function ibsSeries(candles) {
+  return candles.map((candle) => {
+    const range = candle.high - candle.low;
+    if (!(range > 0)) return 0.5;
+    return Math.min(1, Math.max(0, (candle.close - candle.low) / range));
+  });
+}
+
 /** +1 bullish, -1 bearish, 0 not yet established (body-based structure). */
 export function structureTrendSeries(candles, strength = 2) {
   return analyzeStructureSeries(candles, strength).map((entry) =>
@@ -269,6 +282,8 @@ export function computeSeries(definition, candles) {
       return structureTrendSeries(candles, definition.strength ?? 2);
     case "pattern":
       return patternSeries(candles, definition);
+    case "ibs":
+      return ibsSeries(candles);
     default:
       throw new Error(`Unknown series type: ${definition.type}`);
   }

@@ -11,3 +11,5 @@ export declare function computeSeries(
   definition: SeriesDefinition,
   candles: DslCandle[],
 ): Array<number | null>;
+/** Internal bar strength per candle: (close - low) / (high - low), 0 to 1; 0.5 when the candle has no range. */
+export declare function ibsSeries(candles: DslCandle[]): number[];

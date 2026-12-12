@@ -37,6 +37,12 @@ export const PLAN_LIMITS = Object.freeze({
     robustnessCheck: false,
     // Trade journal insights: Free sees the first one, Pro all of them.
     journalInsights: 1,
+    // Portfolio Lab: several strategies replayed as one account, with sizing advice.
+    portfolioLab: false,
+    // Execution quality: slippage and refused orders per broker account.
+    executionReport: false,
+    // Parameter stability map in the tester.
+    stabilityMap: false,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -53,6 +59,9 @@ export const PLAN_LIMITS = Object.freeze({
     telegramAlerts: true,
     robustnessCheck: true,
     journalInsights: null,
+    portfolioLab: true,
+    executionReport: true,
+    stabilityMap: true,
   }),
 });
 

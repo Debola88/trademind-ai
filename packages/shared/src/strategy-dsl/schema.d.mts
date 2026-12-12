@@ -22,7 +22,7 @@ export type SeriesDefinition = {
   type:
     | "price" | "ema" | "sma" | "rsi" | "atr" | "macd" | "stochastic"
     | "bollinger" | "donchian" | "highest" | "lowest" | "swing"
-    | "structureTrend" | "pattern";
+    | "structureTrend" | "pattern" | "ibs";
   timeframe?: Timeframe;
   [param: string]: string | number | undefined;
 };

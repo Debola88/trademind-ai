@@ -106,6 +106,9 @@ export function comparisonRows(
     { label: "Plain-English findings on each test", free: "Top 2", pro: "All" },
     { label: "Trade journal insights", free: insightsText(plans.free.journalInsights), pro: insightsText(plans.pro.journalInsights) },
     { label: "\"Is it overfit?\" check", free: plans.free.robustnessCheck ? "Included" : "Not included", pro: plans.pro.robustnessCheck ? "Included" : "Not included" },
+    { label: "Portfolio Lab: strategies as one account, sizing advice", free: plans.free.portfolioLab ? "Included" : "Not included", pro: plans.pro.portfolioLab ? "Included" : "Not included" },
+    { label: "Execution quality: slippage per broker account", free: plans.free.executionReport ? "Included" : "Not included", pro: plans.pro.executionReport ? "Included" : "Not included" },
+    { label: "Parameter stability map", free: plans.free.stabilityMap ? "Included" : "Not included", pro: plans.pro.stabilityMap ? "Included" : "Not included" },
     ...(telegramEnabled
       ? [{ label: "Telegram alerts and one-tap approvals", free: plans.free.telegramAlerts ? "Included" : "Not included", pro: plans.pro.telegramAlerts ? "Included" : "Not included" }]
       : []),

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isCurrentTiingoQuote, type CurrentTiingoQuote } from "@/lib/client/response-guards";
 import { noteServerTime, serverNow } from "@/lib/server-clock";
+import { useFeatures } from "@/lib/client/use-features";
 
 // The detail view of one official-strategy signal: its setup, levels and data
 // freshness, the optional AI review, and loading it into a paper order at the
@@ -35,6 +36,8 @@ export function SignalModal({
   onAccept: (actualEntry: number, quoteTimestamp: string) => void;
   onReject: () => void;
 }) {
+  // Paid AI reviews are off unless NEXT_PUBLIC_AI_REVIEWS_ENABLED is true.
+  const aiReviews = useFeatures()?.aiReviews ?? false;
   const [actualEntryInput, setActualEntryInput] = useState("");
   const [quote, setQuote] = useState<CurrentTiingoQuote | null>(null);
   const [quoteError, setQuoteError] = useState("");
@@ -354,7 +357,7 @@ export function SignalModal({
           ? "Daily or entry-timeframe strategy data is stale. Refresh it before validating the setup."
           : `A BUY or SELL shows a directional setup from Daily and ${signal.timeframe} data, not an automatic entry. The plan is valid for the next ${signal.timeframe === "H4" ? "four hours" : "hour"} (WAT). Fresh 15-minute data can monitor the entry zone; if that feed is stale, monitoring is unavailable, but the plan remains visible. Loading a paper order still requires a current quote, an entry price inside the planned zone, and at least 1.5R at that price. Check the price in your trading platform. If the plan expires or has been invalidated, do not use it.`}
       </p>
-      <div className="ai-explanation">
+      {(aiReviews || signal.aiAnalysis) && <div className="ai-explanation">
         <div className="ai-explanation-title">
           <BrainCircuit size={14} /> {signal.aiAnalysis ? "OPENAI INDEPENDENT REVIEW" : "AI REVIEW NOT REQUESTED"}
         </div>
@@ -369,7 +372,7 @@ export function SignalModal({
             </div>
           </>
         )}
-      </div>
+      </div>}
       <div className="rationale-list">
         {signal.rationale.map((reason) => (
           <div key={reason} className="rationale-item">

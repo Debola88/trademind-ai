@@ -17,6 +17,12 @@ export type PlanLimits = {
   telegramAlerts: boolean;
   /** The "Is it overfit?" check on a test result. */
   robustnessCheck: boolean;
+  /** Several strategies replayed as one account, with sizing advice. */
+  portfolioLab: boolean;
+  /** Slippage and refused orders per broker account. */
+  executionReport: boolean;
+  /** The tester's parameter stability map. */
+  stabilityMap: boolean;
   /** Trade journal insights shown; null for all. */
   journalInsights: number | null;
 };

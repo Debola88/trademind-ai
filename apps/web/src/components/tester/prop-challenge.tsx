@@ -58,7 +58,7 @@ const CUSTOM_START = {
  * "Would this strategy pass a prop-firm challenge?" estimated from the test's
  * own trades (see packages/shared/src/prop/simulate.mjs). Runs in the browser.
  */
-export function PropChallenge({ tradeLog, access }: { tradeLog: TradeLog | null | undefined; access: Access }) {
+export function PropChallenge({ tradeLog, access, subtitle }: { tradeLog: TradeLog | null | undefined; access: Access; subtitle?: string }) {
   const full = access === "full";
   const [rulesetId, setRulesetId] = useState(FREE_PROP_RULESET_ID);
   const [riskPct, setRiskPct] = useState(1);
@@ -140,7 +140,7 @@ export function PropChallenge({ tradeLog, access }: { tradeLog: TradeLog | null 
     <section className="panel">
       <PanelTitle
         title="Prop challenge"
-        subtitle="Your chance of passing a funded-account challenge, from this test's own trades."
+        subtitle={subtitle ?? "Your chance of passing a funded-account challenge, from this test's own trades."}
       />
 
       <div className="grid gap-3 sm:grid-cols-4">

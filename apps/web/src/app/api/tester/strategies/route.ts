@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { createStrategy, listStrategies } from "@trademind/api/lib/tester-store";
+import { presetPlanBlock } from "@trademind/shared/strategy-dsl/presets";
 import { readJson, requireUser } from "../../../../lib/server/http";
 import { testerErrorResponse } from "../../../../lib/server/tester-http";
 
@@ -32,7 +33,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "A strategy definition is required." }, { status: 400 });
   }
   try {
-    const { limits } = getEntitlements(auth.user);
+    const { limits, planId } = getEntitlements(auth.user);
+    const proOnly = presetPlanBlock(planId, body.definition);
+    if (proOnly) return NextResponse.json({ error: proOnly, code: "PRO_PRESET" }, { status: 403 });
     const strategy = await createStrategy(auth.user.id, body.definition, limits.savedStrategies);
     return NextResponse.json({ strategy }, { status: 201 });
   } catch (error) {

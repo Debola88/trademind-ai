@@ -26,6 +26,7 @@ export const SERIES_TYPE_LABELS: Record<SeriesType, string> = {
   swing: "Swing high / low",
   structureTrend: "Market structure trend (+1 up, -1 down)",
   pattern: "Candle pattern",
+  ibs: "IBS (where the close sits in the candle, 0 to 1)",
 };
 
 export const TIMEFRAME_LABELS: Record<string, string> = {
@@ -51,6 +52,7 @@ const DEFAULT_SERIES: Record<SeriesType, Omit<SeriesDefinition, "type" | "timefr
   swing: { kind: "low", strength: 2, basis: "body" },
   structureTrend: { strength: 2 },
   pattern: { pattern: "engulfing", direction: "bullish" },
+  ibs: {},
 };
 
 const SERIES_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
@@ -275,6 +277,8 @@ export function describeSeries(name: string, series: SeriesDefinition): string {
       return `${name}: latest confirmed swing ${s.kind} (${s.basis ?? "body"}, ${s.strength ?? 2} candles each side)${frame}`;
     case "structureTrend":
       return `${name}: market structure trend, +1 up / -1 down${frame}`;
+    case "ibs":
+      return `${name}: IBS, where the close sits in the candle's range (0 = low, 1 = high)${frame}`;
     default:
       return `${name}: ${s.direction} ${String(s.pattern).replace("_", " ")} candle${frame}`;
   }
@@ -402,4 +406,5 @@ export const SERIES_TYPE_HELP: Record<SeriesType, string> = {
   swing: "A confirmed turning point: a high (or low) with lower highs (higher lows) on both sides.",
   structureTrend: "+1 while making higher highs and higher lows, −1 for lower highs and lower lows.",
   pattern: "1 when the candle pattern (engulfing, doji, pin bar) appears, otherwise 0.",
+  ibs: "Internal bar strength: 0 when the candle closed on its low, 1 on its high. Below 0.2 marks a weak close, often followed by a bounce in indices.",
 };

@@ -11,8 +11,11 @@ const DEFINITIONS = {
   cfd: { env: "NEXT_PUBLIC_CFD_ENABLED", default: false },
   // Channels, direct messages, profiles.
   community: { env: "NEXT_PUBLIC_COMMUNITY_ENABLED", default: false },
-  // Describing a strategy in plain English.
+  // Describing a strategy in plain English (calls a paid AI model).
   nlStrategy: { env: "NEXT_PUBLIC_NL_STRATEGY_ENABLED", default: false },
+  // AI reviews of signals: "AI Analysis" on official signals and "Explain" on
+  // a strategy's signals. Each request calls a paid AI model, so off by default.
+  aiReviews: { env: "NEXT_PUBLIC_AI_REVIEWS_ENABLED", default: false },
 };
 
 export const FLAG_NAMES = Object.freeze(Object.keys(DEFINITIONS));

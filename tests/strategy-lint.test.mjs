@@ -75,3 +75,41 @@ test("places are described in words", () => {
   assert.equal(describeLintPath("exits.long[0]"), "Buy exit, condition 1");
   assert.equal(describeLintPath("series.ema20"), "Indicators");
 });
+
+test("Pro-only preset: Free accounts are refused its rules, even renamed; Pro and other rules are fine", async () => {
+  const { getPreset, presetPlanBlock, PRO_PRESET_IDS } = await import("../packages/shared/src/strategy-dsl/presets.mjs");
+  assert.deepEqual([...PRO_PRESET_IDS], ["rsi2-index-pullback"]);
+  const rsi2 = getPreset("rsi2-index-pullback").definition;
+  assert.match(presetPlanBlock("free", rsi2), /part of the Pro plan/);
+  assert.match(presetPlanBlock("free", { ...rsi2, meta: { name: "My own idea" } }), /part of the Pro plan/, "renaming does not get around it");
+  assert.equal(presetPlanBlock("pro", rsi2), null);
+  // Changed rules are a different strategy.
+  assert.equal(presetPlanBlock("free", { ...rsi2, timeStopCandles: 12 }), null);
+  assert.equal(presetPlanBlock("free", getPreset("official-trend-pullback").definition), null);
+  assert.equal(presetPlanBlock("free", { nonsense: true }), null);
+});
+
+test("IBS: where the close sits in the candle's range, 0 to 1; valid in rules and described in words", async () => {
+  const { ibsSeries } = await import("../packages/shared/src/strategy-dsl/indicators.mjs");
+  const { validateStrategy } = await import("../packages/shared/src/strategy-dsl/schema.mjs");
+  const { describeSeries } = await import("../packages/shared/src/strategy-dsl/describe.mjs");
+  const candles = [
+    { time: "t1", open: 10, high: 12, low: 10, close: 10.4 }, // near the low
+    { time: "t2", open: 10, high: 12, low: 10, close: 12 }, // on the high
+    { time: "t3", open: 11, high: 11, low: 11, close: 11 }, // no range
+  ];
+  const values = ibsSeries(candles);
+  assert.ok(Math.abs(values[0] - 0.2) < 1e-9);
+  assert.deepEqual(values.slice(1), [1, 0.5]);
+
+  const definition = {
+    meta: { name: "IBS" }, entryTimeframe: "D1",
+    series: { ibs: { type: "ibs" } },
+    entry: { long: { op: "<", left: "ibs", right: 0.2 } },
+    exits: { long: [{ op: ">", left: "ibs", right: 0.8 }] },
+    stop: { type: "atr", multiple: 3 }, target: { type: "none" },
+  };
+  assert.equal(validateStrategy(definition).valid, true);
+  assert.equal(validateStrategy({ ...definition, series: { ibs: { type: "ibs", period: 3 } } }).valid, false, "IBS takes no settings");
+  assert.match(describeSeries({ type: "ibs" }), /IBS/);
+});

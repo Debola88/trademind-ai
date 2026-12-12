@@ -4,6 +4,8 @@
 // (2026-11-02, see docs/validation). A preset with no result has not been
 // tested; starting from one is a starting point, not a recommendation.
 
+import { canonicalizeStrategy, validateStrategy } from "./schema.mjs";
+
 const EMA_BREAKOUT_BASE = {
   stop: { type: "signalCandle", bufferAtr: 0.1, maxStopAtr: 1.5 },
   target: { type: "rr", r: 2 },
@@ -168,6 +170,51 @@ const LIBRARY_PRESETS = [
       filters: { minRewardRisk: 1.5 },
     },
   },
+  {
+    id: "rsi2-index-pullback",
+    name: "RSI(2) index pullback",
+    // Only Pro accounts can load it (and Free accounts cannot trade indices anyway).
+    plan: "pro",
+    summary:
+      "Daily, long only, for stock indices (US500, NAS100, US30, GER40, UK100, JP225). Buy at the close when price is above its 200-day average and the 2-period RSI is below 10; sell at the close once price closes above its 5-day average. Stop 3 ATR away, 10-day limit. From Connors and Alvarez's short-term mean reversion research; small wins often, full stops rarely. Run it with Max open positions 2.",
+    historicalResult: {
+      tested: true,
+      period: "Daily Jan 2024 to Nov 2026, 6 indices",
+      outOfSampleTrades: 195,
+      avgR: 0.114,
+      ciLowR: 0.059,
+      ciHighR: 0.168,
+      winRatePct: 72.8,
+      profitFactor: 2.17,
+      passedGate: true,
+    },
+    definition: {
+      meta: {
+        name: "RSI(2) index pullback",
+        description: "Daily, long only: above the 200-day average, buy when RSI(2) is below 10; exit above the 5-day average. 3 ATR stop, 10-day limit.",
+      },
+      entryTimeframe: "D1",
+      series: {
+        close: { type: "price", field: "close" },
+        sma200: { type: "sma", period: 200 },
+        sma5: { type: "sma", period: 5 },
+        rsi2: { type: "rsi", period: 2 },
+      },
+      entry: {
+        long: {
+          all: [
+            { op: ">", left: "close", right: "sma200" },
+            { op: "<", left: "rsi2", right: 10 },
+          ],
+        },
+      },
+      exits: { long: [{ op: ">", left: "close", right: "sma5" }] },
+      stop: { type: "atr", multiple: 3 },
+      target: { type: "none" },
+      timeStopCandles: 10,
+      risk: { riskPercent: 1 },
+    },
+  },
 ];
 
 // The platform's two official strategies, written in the same rule format as
@@ -283,6 +330,32 @@ const OFFICIAL_PRESETS = [
 export const STRATEGY_PRESETS = Object.freeze([...OFFICIAL_PRESETS, ...LIBRARY_PRESETS]);
 
 export const OFFICIAL_PRESET_IDS = Object.freeze(OFFICIAL_PRESETS.map((preset) => preset.id));
+
+/** Presets only Pro accounts may load. */
+export const PRO_PRESET_IDS = Object.freeze(STRATEGY_PRESETS.filter((preset) => preset.plan === "pro").map((preset) => preset.id));
+
+/** The rules of a definition, without its name and description, in a stable text form. */
+function rulesKey(definition) {
+  const { meta: _meta, ...rules } = definition;
+  return canonicalizeStrategy(rules);
+}
+
+// Keyed on the validated form (defaults filled in), the same form incoming rules are compared in.
+const PRO_PRESETS_BY_RULES = new Map(
+  STRATEGY_PRESETS.filter((preset) => preset.plan === "pro").map((preset) => [rulesKey(validateStrategy(preset.definition).definition), preset]),
+);
+
+/**
+ * Why an account on `planId` may not use these rules, or null when it may.
+ * Rules identical to a Pro-only preset (whatever their name) need Pro.
+ */
+export function presetPlanBlock(planId, definition) {
+  if (planId === "pro") return null;
+  const checked = validateStrategy(definition);
+  if (!checked.valid) return null;
+  const preset = PRO_PRESETS_BY_RULES.get(rulesKey(checked.definition));
+  return preset ? `"${preset.name}" is part of the Pro plan. Upgrade to Pro to test, save or run it.` : null;
+}
 
 export function getPreset(id) {
   return STRATEGY_PRESETS.find((preset) => preset.id === id) ?? null;

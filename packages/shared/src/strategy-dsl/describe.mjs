@@ -45,6 +45,9 @@ export function describeSeries(item) {
     case "pattern":
       label = `${capital(item.direction ?? "")} ${item.pattern ?? "pattern"}`.trim();
       break;
+    case "ibs":
+      label = "IBS (close within the candle's range)";
+      break;
     default:
       label = String(item.type ?? "?");
   }

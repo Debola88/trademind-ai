@@ -441,9 +441,11 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
     if (!Number.isFinite(fill.fillPrice)) fill.fillPrice = plan.entry;
     if (!Number.isFinite(fill.filledUnits) || !(fill.filledUnits > 0)) fill.filledUnits = plan.units;
     await db.query(
+      // planned_entry becomes the price the order was sized on as it was sent, so slippage
+      // (fill against plan) measures the broker's execution, not time spent waiting for approval.
       `UPDATE order_intents SET state = 'open', broker_order_id = $2, broker_position_id = $3, fill_price = $4, filled_units = $5,
-              units = $6, risk_amount = $7, filled_at = $8, updated_at = now() WHERE id = $1`,
-      [intent.id, fill.orderId, fill.positionId, fill.fillPrice, fill.filledUnits, plan.units, plan.riskAmount, now],
+              units = $6, risk_amount = $7, filled_at = $8, planned_entry = $9, updated_at = now() WHERE id = $1`,
+      [intent.id, fill.orderId, fill.positionId, fill.fillPrice, fill.filledUnits, plan.units, plan.riskAmount, now, plan.entry],
     );
     await recordConnectionSuccess(intent.connection_id, db);
     await audit(db, { userId: intent.user_id, intentId: intent.id, connectionId: intent.connection_id, action: "filled", detail: fill });

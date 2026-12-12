@@ -3,7 +3,7 @@
 
 import {
   BrainCircuit, CandlestickChart, ClipboardCheck, CreditCard, FileChartColumn, FlaskConical, History,
-  Landmark, LayoutDashboard, Layers, MessagesSquare, Settings, SlidersHorizontal, Wallet,
+  Gauge, Landmark, LayoutDashboard, Layers, MessagesSquare, PieChart, Settings, SlidersHorizontal, Wallet,
 } from "lucide-react";
 import type { PageId } from "@trademind/shared/trademind-types";
 
@@ -15,10 +15,12 @@ export const pageRouteMap: Record<PageId, string> = {
   "strategy-new": "/strategies/new",
   approvals: "/approvals",
   positions: "/positions",
+  execution: "/execution",
   community: "/community",
   "strategy-builder": "/strategy-builder",
   backtesting: "/backtesting",
   tester: "/tester",
+  "portfolio-lab": "/portfolio-lab",
   "paper-trading": "/paper-trading",
   "trade-history": "/trade-history",
   billing: "/billing",
@@ -44,6 +46,7 @@ export const navGroups = [
       { id: "market-analysis" as const, label: "Market Analysis", icon: CandlestickChart },
       { id: "approvals" as const, label: "Approvals", icon: ClipboardCheck },
       { id: "positions" as const, label: "Positions", icon: Landmark },
+      { id: "execution" as const, label: "Execution Quality", icon: Gauge },
       { id: "paper-trading" as const, label: "Paper Trading", icon: Wallet },
       { id: "trade-history" as const, label: "Trade History", icon: History },
     ],
@@ -54,6 +57,7 @@ export const navGroups = [
     items: [
       { id: "strategies" as const, label: "My Strategies", icon: Layers },
       { id: "tester" as const, label: "Strategy Tester", icon: FlaskConical },
+      { id: "portfolio-lab" as const, label: "Portfolio Lab", icon: PieChart },
     ],
   },
   {
@@ -91,10 +95,12 @@ export const pageTitle: Record<PageId, string> = {
   "strategy-new": "New Strategy",
   approvals: "Approvals",
   positions: "Positions",
+  execution: "Execution Quality",
   community: "Community",
   "strategy-builder": "Official Signal Settings",
   backtesting: "Classic Backtest",
   tester: "Strategy Tester",
+  "portfolio-lab": "Portfolio Lab",
   "paper-trading": "Paper Trading",
   "trade-history": "Trade History",
   billing: "Plan & Billing",
@@ -109,10 +115,12 @@ export const pageDescriptions: Record<PageId, string> = {
   "strategy-new": "Describe a strategy in words, answer six questions, or build it rule by rule.",
   approvals: "Orders your strategies want to place, waiting for your decision.",
   positions: "Every trade your strategies have open: forward tests in paper money, and real broker positions.",
+  execution: "What your brokers really give you: slippage on every fill, by account, market and hour.",
   community: "Talk markets and strategies with other traders. Nothing here is financial advice.",
   "strategy-builder": "Choose and tune the official strategy that the classic tools use.",
   backtesting: "Test the official strategies on past prices, with trading costs included.",
   tester: "Test any strategy on history it was not shaped around, with costs included.",
+  "portfolio-lab": "Your tested strategies as one account: yearly return, deepest fall, losses that come together, and how much to risk.",
   "paper-trading": "Practise placing trades with no real money at risk.",
   "trade-history": "Every paper trade you took, with your notes on each.",
   billing: "Your plan, what it includes, and how you pay for it.",
@@ -124,7 +132,7 @@ export const pageDescriptions: Record<PageId, string> = {
  * loop (16 candle requests) is skipped on them so their own requests go first.
  */
 export const PAGES_WITHOUT_MARKET_FEED = new Set<PageId>([
-  "strategies", "strategy-new", "tester", "approvals", "positions", "community", "billing", "settings",
+  "strategies", "strategy-new", "tester", "portfolio-lab", "execution", "approvals", "positions", "community", "billing", "settings",
 ]);
 
 /** The nav entry to highlight: a page's own entry, or its parent's. */

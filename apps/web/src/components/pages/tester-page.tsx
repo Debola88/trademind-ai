@@ -7,6 +7,7 @@ import { STRATEGY_PRESETS, type StrategyPreset } from "@trademind/shared/strateg
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { cannotTrade, lintStrategy } from "@trademind/shared/strategy-dsl/lint";
 import { RuleCheck } from "../tester/rule-check";
+import { StabilityMap } from "../tester/stability-map";
 import { isCfd } from "@trademind/shared/instruments/registry";
 import { cfdAccessReady, useMarkets } from "@/lib/client/use-markets";
 import { Button } from "@/components/ui/button";
@@ -107,6 +108,11 @@ export function TesterPage() {
     /** The saved strategy that was tested, if any (the selection can change afterwards). */
     strategyId: string | null;
   } | null>(null);
+  // A stable object for the stability map, which starts over whenever its source changes.
+  const stabilitySource = useMemo(
+    () => (outcomeDetails ? { definition: outcomeDetails.definition, pairs: outcomeDetails.pairs, testDays: outcomeDetails.testDays, strategyId: outcomeDetails.strategyId } : null),
+    [outcomeDetails],
+  );
   const handle = useRef<{ cancel: () => void } | null>(null);
   // The registered test that is currently running, so it can be closed out.
   const activeRun = useRef<string | null>(null);
@@ -119,6 +125,8 @@ export function TesterPage() {
 
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
+  /** A Pro-only preset a Free account tried to load. */
+  const [lockedPreset, setLockedPreset] = useState<string | null>(null);
   // Pro (and the trial) gets every prop firm, custom rules and the risk finder.
   const propAccess = usage?.planId === "pro" ? "full" : "basic";
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -197,6 +205,11 @@ export function TesterPage() {
   }
 
   function choosePreset(preset: StrategyPreset) {
+    if (preset.plan === "pro" && usage?.planId !== "pro") {
+      setLockedPreset(preset.name);
+      return;
+    }
+    setLockedPreset(null);
     setPresetId(preset.id);
     setCurrentStrategyId(null);
     applyDefinition(structuredClone(preset.definition));
@@ -378,16 +391,27 @@ export function TesterPage() {
                 preset.id === presetId ? "border-brand-400 bg-brand-400/10" : "border-zinc-700 hover:border-zinc-500",
               )}
             >
-              <strong className="block text-sm text-zinc-100">{preset.name}</strong>
+              <strong className="flex flex-wrap items-center gap-2 text-sm text-zinc-100">
+                {preset.name}
+                {preset.plan === "pro" && (
+                  <span className="rounded border border-brand-300/40 px-1 py-px font-mono text-[9px] font-semibold tracking-wider text-brand-300">PRO</span>
+                )}
+              </strong>
               <span className="mt-1 block text-zinc-400">{preset.summary}</span>
               <span
-                className={cx("mt-2 block font-medium", preset.historicalResult.tested ? "red" : "text-zinc-500")}
+                className={cx("mt-2 block font-medium", !preset.historicalResult.tested ? "text-zinc-500" : preset.historicalResult.passedGate ? "green" : "red")}
               >
                 {presetResultLine(preset)}
               </span>
             </button>
           ))}
         </div>
+        {lockedPreset && (
+          <p className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-brand-300/30 bg-brand-300/5 p-2.5 text-[12px] text-zinc-200" role="status">
+            “{lockedPreset}” is part of the Pro plan.
+            <Link href="/billing" className="font-semibold text-brand-300 hover:underline">Upgrade to Pro</Link>
+          </p>
+        )}
       </section>
 
       <SavedStrategies
@@ -577,6 +601,7 @@ export function TesterPage() {
               source: outcomeDetails ? { definition: outcomeDetails.definition, pairs: outcomeDetails.pairs, testDays: outcomeDetails.testDays, strategyId: outcomeDetails.strategyId } : null,
             }}
           />
+          <StabilityMap allowed={propAccess === "full"} source={stabilitySource} />
         </>
       )}
       {viewing?.report && (

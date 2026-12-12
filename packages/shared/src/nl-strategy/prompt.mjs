@@ -89,7 +89,7 @@ export function formatReference() {
   timeframe is one of ${TIMEFRAMES.join(", ")} and may not be shorter than entryTimeframe. Omit it for the entry timeframe.
   Types and params:
 ${seriesReference()}
-  Notes: price needs field (open|high|low|close). highest/lowest default source high/low. structureTrend is +1 in an uptrend, -1 in a downtrend.
+  Notes: price needs field (open|high|low|close). highest/lowest default source high/low. structureTrend is +1 in an uptrend, -1 in a downtrend. ibs is where the close sits in the candle's range, 0 (low) to 1 (high).
   pattern is 1 when the candle pattern is present, else 0. Multi-line indicators pick a line with output.
   At most ${LIMITS.maxSeries} series.
 - entry: { long?: condition, short?: condition }. Give both sides when the trader trades both directions (mirror the rules).

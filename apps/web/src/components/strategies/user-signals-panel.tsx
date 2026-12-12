@@ -8,6 +8,7 @@ import { dateTime, price, relativeTime } from "@/lib/client/format";
 import { PanelTitle } from "../pages/shared";
 import { StatusPill } from "../ui/status-pill";
 import { StackTable } from "../ui/stack-table";
+import { useFeatures } from "@/lib/client/use-features";
 
 const REFRESH_MS = 60_000;
 const th = "px-3 py-1.5 text-left text-[10px] font-medium text-zinc-500";
@@ -21,6 +22,8 @@ const tdNum = `${td} text-right font-mono tabular-nums`;
  * here is an AI opinion.
  */
 export function UserSignalsPanel() {
+  // Paid AI reviews are off unless NEXT_PUBLIC_AI_REVIEWS_ENABLED is true.
+  const aiReviews = useFeatures()?.aiReviews ?? false;
   const [signals, setSignals] = useState<StrategySignal[] | null>(null);
   const [deployments, setDeployments] = useState<Map<string, Deployment>>(new Map());
   const [error, setError] = useState("");
@@ -115,15 +118,17 @@ export function UserSignalsPanel() {
                       {signal.status === "FILLED" ? "Paper trade opened" : signal.status === "SKIPPED" ? <span className="text-zinc-400">Skipped</span> : "Signal"}
                     </td>
                     <td className={`${td} text-right`}>
-                      <button
-                        type="button"
-                        onClick={() => void explain(signal.id)}
-                        disabled={review === "loading"}
-                        aria-expanded={Boolean(review && review !== "loading" && !("error" in review))}
-                        className="text-[11px] text-brand-300 hover:underline disabled:text-zinc-500"
-                      >
-                        {review === "loading" ? "Reading…" : review && !("error" in review) ? "Hide" : "Explain"}
-                      </button>
+                      {aiReviews && (
+                        <button
+                          type="button"
+                          onClick={() => void explain(signal.id)}
+                          disabled={review === "loading"}
+                          aria-expanded={Boolean(review && review !== "loading" && !("error" in review))}
+                          className="text-[11px] text-brand-300 hover:underline disabled:text-zinc-500"
+                        >
+                          {review === "loading" ? "Reading…" : review && !("error" in review) ? "Hide" : "Explain"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                   {review && review !== "loading" && (
