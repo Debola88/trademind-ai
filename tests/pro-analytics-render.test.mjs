@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { encodeTradeLog } from "../packages/shared/src/prop/simulate.mjs";
 import { executionQuality } from "../packages/shared/src/execution/quality.mjs";
-import { getPreset } from "../packages/shared/src/strategy-dsl/presets.mjs";
+import { getProPreset as getPreset } from "../packages/shared/src/strategy-dsl/pro-presets.mjs";
 import { PortfolioLabView } from "../apps/web/src/components/portfolio/portfolio-lab-page.tsx";
 import { ExecutionQualityView } from "../apps/web/src/components/execution/execution-quality-page.tsx";
 import { StabilityMap } from "../apps/web/src/components/tester/stability-map.tsx";

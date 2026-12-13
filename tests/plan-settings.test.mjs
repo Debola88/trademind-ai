@@ -115,3 +115,31 @@ test("prop firms appear on the connect screen with the platforms CorraTrade can 
   }
   assert.equal(new Set(BROKER_DIRECTORY.map((broker) => broker.id)).size, BROKER_DIRECTORY.length, "no duplicate ids");
 });
+
+test("futures prop firms: 6% target, 4% trailing loss that stops at the start, simulator only", async () => {
+  const { PROP_RULESETS } = await import("../packages/shared/src/prop/rulesets.mjs");
+  const { playPhase } = await import("../packages/shared/src/prop/simulate.mjs");
+  const futures = PROP_RULESETS.filter((ruleset) => ruleset.venue === "futures");
+  assert.deepEqual(futures.map((ruleset) => ruleset.id).sort(), ["apex-50k-eod", "lucid-50k", "myfundedfutures-rapid-50k", "topstep-50k-combine", "tradeify-growth-50k"]);
+  for (const ruleset of futures) {
+    assert.match(ruleset.note, /cannot connect/);
+    const [phase] = ruleset.phases;
+    assert.deepEqual([phase.profitTargetPct, phase.maxLossPct, phase.maxLossType], [6, 4, "trailing"], ruleset.id);
+  }
+  assert.match(futures.find((ruleset) => ruleset.id === "topstep-50k-combine").note, /server or VPS/);
+  // Trailing: a +3% close lifts the floor from 96% to 99%; two -2% days (to 99%) then fail it.
+  const apex = futures.find((ruleset) => ruleset.id === "apex-50k-eod").phases[0];
+  const days = [[3], [-2], [-2]];
+  assert.equal(playPhase(apex, () => days.shift() ?? [], { riskPct: 1 }).outcome, "maxLoss");
+  // Without the gain first, the same 3.5% fall stays inside the 4% limit.
+  const flat = [[-2], [-1.5]];
+  assert.notEqual(playPhase(apex, () => flat.shift() ?? [], { riskPct: 1 }).outcome, "maxLoss");
+});
+
+test("Challenge Guard refuses a futures firm (CorraTrade cannot trade those accounts)", async () => {
+  const { changeFlow } = await import("../apps/web/src/lib/server/strategies-flows.ts");
+  const pro = { id: "u1", email: "p@x", role: "user", plan: "pro" };
+  const result = await changeFlow(pro, "11111111-2222-4333-8444-555555555555", { action: "set_prop_challenge", rulesetId: "topstep-50k-combine" }, { change: async () => { throw new Error("must not be called"); } });
+  assert.equal(result.status, 400);
+  assert.match(result.body.error, /only be simulated/);
+});

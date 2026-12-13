@@ -28,6 +28,8 @@ export type DeploymentDetail = {
   trades: DeploymentTrade[];
   performance: DeploymentPerformance | null;
   runningRules: unknown;
+  /** Set (why) when the rules are a Pro-only preset and this account has no Pro: both rule sets are then null. */
+  rulesLocked?: string | null;
   savedRules: unknown;
   /** Live results against the test of the same rules (null only if the strategy vanished). */
   forwardTest: ForwardTestReport | null;

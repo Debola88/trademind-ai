@@ -33,14 +33,14 @@ export function OverviewRoute() {
       </div>
     );
   }
-  // Nothing running yet: the steps to get there come first. With strategies
-  // running but the official one chosen, their latest signals come first.
+  // The CorraTrade reference view. Nothing running yet: the steps to get there
+  // come first. With strategies running, their health and latest signals sit
+  // under the reference's open paper positions, at the end of the page.
   const running = strategyFocus.running.length > 0;
   return (
     <div className="dashboard-stack">
       <FocusSwitcher hint={running} />
-      {running && <StrategyHealthCard />}
-      {running ? <UserSignalsPanel /> : <GettingStarted />}
+      {!running && <GettingStarted />}
       <SetupChecklist />
       <Dashboard
         go={go}
@@ -53,6 +53,8 @@ export function OverviewRoute() {
         positions={paper.openPositions}
         backtestRun={official.backtestRun}
       />
+      {running && <StrategyHealthCard />}
+      {running && <UserSignalsPanel />}
     </div>
   );
 }

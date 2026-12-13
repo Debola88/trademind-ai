@@ -91,7 +91,8 @@ export function PropProgress({
             <Select value={rulesetId} onValueChange={setRulesetId}>
               <SelectTrigger className="input-control sm:max-w-64"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {PROP_RULESETS.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+                {/* Futures firms are simulator only: CorraTrade cannot trade those accounts. */}
+                {PROP_RULESETS.filter((item) => !item.venue).map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
               </SelectContent>
             </Select>
             <Button size="sm" disabled={busy} onClick={() => onChange({ action: "set_prop_challenge", rulesetId })}>Start Challenge Guard</Button>

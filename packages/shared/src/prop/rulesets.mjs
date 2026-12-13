@@ -14,6 +14,14 @@ export const PROP_RULES_CHECKED_ON = "2026-12-09";
 // sources differed (daily loss on some account sizes), the stricter common one is used.
 const ADDED_2026_12_13 = "2026-12-13";
 
+// Futures prop firms: 50K accounts, a $3,000 target (6%) and a $2,000 loss limit
+// (4%) that trails the end-of-day high until it reaches the starting balance.
+// A firm with no daily loss limit has its daily limit set to the full loss limit.
+// They trade CME futures (ES, NQ, YM...) on platforms CorraTrade cannot connect
+// to, so they are for the simulator only, never Challenge Guard.
+const FUTURES_NOTE =
+  "Futures firm: it trades CME futures (ES, NQ, YM) on its own platforms (Tradovate, Rithmic, TopstepX and similar), which CorraTrade cannot connect to. These odds use your index CFD test (US500, NAS100, US30) as a stand-in for the matching futures. Check its rules on automated trading before running any strategy there.";
+
 /** @type {import("./rulesets.d.mts").PropRuleset[]} */
 export const PROP_RULESETS = [
   {
@@ -114,6 +122,66 @@ export const PROP_RULESETS = [
     ],
     checkedOn: ADDED_2026_12_13,
   },
+  {
+    id: "apex-50k-eod",
+    firm: "Apex Trader Funding",
+    name: "Apex Trader Funding 50K (EOD trailing)",
+    venue: "futures",
+    note: `${FUTURES_NOTE} Apex does not allow fully automated trading on funded accounts.`,
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Evaluation", profitTargetPct: 6, maxDailyLossPct: 4, maxLossPct: 4, maxLossType: "trailing", minTradingDays: 0, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "topstep-50k-combine",
+    firm: "Topstep",
+    name: "Topstep 50K Trading Combine",
+    venue: "futures",
+    note: `${FUTURES_NOTE} Topstep forbids orders sent from a server or VPS, which is how CorraTrade places trades.`,
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Evaluation", profitTargetPct: 6, maxDailyLossPct: 4, maxLossPct: 4, maxLossType: "trailing", minTradingDays: 0, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "lucid-50k",
+    firm: "Lucid Trading",
+    name: "Lucid Trading 50K",
+    venue: "futures",
+    note: `${FUTURES_NOTE}`,
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Evaluation", profitTargetPct: 6, maxDailyLossPct: 2.4, maxLossPct: 4, maxLossType: "trailing", minTradingDays: 1, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: 50 },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "tradeify-growth-50k",
+    firm: "Tradeify",
+    name: "Tradeify Growth 50K",
+    venue: "futures",
+    note: `${FUTURES_NOTE}`,
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Evaluation", profitTargetPct: 6, maxDailyLossPct: 2.5, maxLossPct: 4, maxLossType: "trailing", minTradingDays: 1, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "myfundedfutures-rapid-50k",
+    firm: "MyFundedFutures",
+    name: "MyFundedFutures Rapid 50K",
+    venue: "futures",
+    note: `${FUTURES_NOTE}`,
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Evaluation", profitTargetPct: 6, maxDailyLossPct: 4, maxLossPct: 4, maxLossType: "trailing", minTradingDays: 0, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
 ];
 
 /** The ruleset free accounts can simulate; every other preset and Custom are Pro. */
@@ -166,8 +234,13 @@ export function normalizeRuleset(input) {
       bestDayMaxSharePct: phase.bestDayMaxSharePct == null ? null : clampNumber(phase.bestDayMaxSharePct, LIMITS.bestDayMaxSharePct, 50),
     });
   }
+  // A futures preset keeps its label and note; they are taken from the preset
+  // itself, never from what was sent, so no free text comes in this way.
+  const preset = typeof input.id === "string" ? propRuleset(input.id) : null;
   return {
     id: typeof input.id === "string" ? input.id.slice(0, 60) : "custom",
+    ...(preset?.venue ? { venue: preset.venue } : {}),
+    ...(preset?.note ? { note: preset.note } : {}),
     firm: typeof input.firm === "string" ? input.firm.slice(0, 40) : "Custom",
     name: typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 80) : "Custom rules",
     dayResetUtcHour: Math.round(clampNumber(input.dayResetUtcHour ?? 22, [0, 23], 22)),

@@ -60,7 +60,77 @@ type StoredCandleRow = {
 type PoolGlobal = typeof globalThis & {
   marketDataPool?: Pool;
   marketDataBulkPool?: Pool;
+  jobPool?: Pool;
 };
+
+/** How long a query may wait for its turn on the single connection before giving up. */
+export const QUERY_QUEUE_WAIT_MS = 20_000;
+
+export class DatabaseBusyError extends Error {
+  constructor() {
+    super("The database is busy right now. Try again in a moment.");
+    this.name = "DatabaseBusyError";
+  }
+}
+
+/**
+ * Connections each server keeps for page requests. The database is reached
+ * through Neon's connection pooler (thousands of client connections; about 900
+ * on the database itself), so a few per server is safe and lets a page's
+ * queries run side by side instead of one after another.
+ */
+export const PAGE_POOL_SIZE = 3;
+
+/**
+ * Makes `pool.query` take turns: at most `slots` run at once, the rest wait
+ * here. pg gives a query waiting for a free connection the same 5-second limit
+ * as connecting, so a page starting more queries than connections could see
+ * the later ones fail on a slow day. Queued here instead, each waits its turn
+ * (up to QUERY_QUEUE_WAIT_MS) and reaches pg only when a connection is free;
+ * connecting still fails after 5 seconds, so an outage is reported as quickly
+ * as before. Clients taken with `pool.connect()` (transactions) take a
+ * connection directly; jobs use their own pool (getJobPool).
+ */
+export function queueQueries<T extends Pick<Pool, "query">>(pool: T, waitMs = QUERY_QUEUE_WAIT_MS, slots = 1): T {
+  const run = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else active -= 1;
+  };
+  const acquire = () =>
+    new Promise<void>((resolve, reject) => {
+      if (active < slots) {
+        active += 1;
+        resolve();
+        return;
+      }
+      let gaveUp = false;
+      const timer = setTimeout(() => {
+        gaveUp = true;
+        reject(new DatabaseBusyError());
+      }, waitMs);
+      waiting.push(() => {
+        clearTimeout(timer);
+        // A query that gave up passes its slot straight on.
+        if (gaveUp) release();
+        else resolve();
+      });
+    });
+  (pool as { query: unknown }).query = async (...args: unknown[]) => {
+    // Callback style is passed straight through (nothing here uses it).
+    if (typeof args[args.length - 1] === "function") return run(...args);
+    await acquire();
+    try {
+      return await run(...args);
+    } finally {
+      release();
+    }
+  };
+  return pool;
+}
 
 export function getPool() {
   const connectionString = process.env.DATABASE_URL;
@@ -69,15 +139,43 @@ export function getPool() {
   }
 
   const sharedGlobal = globalThis as PoolGlobal;
-  sharedGlobal.marketDataPool ??= new Pool({
+  sharedGlobal.marketDataPool ??= queueQueries(
+    new Pool({
+      connectionString,
+      max: PAGE_POOL_SIZE,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
+      query_timeout: 5_000,
+      statement_timeout: 4_000,
+    }),
+    QUERY_QUEUE_WAIT_MS,
+    // One slot fewer than connections: a transaction (pool.connect) can always get one.
+    PAGE_POOL_SIZE - 1,
+  );
+  return sharedGlobal.marketDataPool;
+}
+
+/**
+ * The connection background jobs hold for their whole run (they keep an
+ * advisory lock on it). Separate from the pages' pool: a server can serve page
+ * requests while a job runs, and with one shared connection those requests had
+ * to wait for the job and failed after 5 seconds. Same limits as the shared pool.
+ */
+export function getJobPool() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not configured on the server.");
+  }
+  const sharedGlobal = globalThis as PoolGlobal;
+  sharedGlobal.jobPool ??= new Pool({
     connectionString,
     max: 1,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 5_000,
     query_timeout: 5_000,
     statement_timeout: 4_000,
   });
-  return sharedGlobal.marketDataPool;
+  return sharedGlobal.jobPool;
 }
 
 const SAVE_CHUNK_SIZE = 5_000;

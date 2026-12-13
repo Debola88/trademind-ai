@@ -92,6 +92,11 @@ export async function applyChallengeGuard(
     [deployment.id, decision.reason.slice(0, 300)],
   );
   if (updated.rowCount) {
+    // An order still waiting for approval could break the very limit this pause protects.
+    await db.query(
+      "UPDATE order_intents SET state = 'cancelled', error = $2, updated_at = now() WHERE deployment_id = $1 AND state IN ('pending_approval', 'approved')",
+      [deployment.id, "Challenge Guard paused the strategy."],
+    );
     await db.query("INSERT INTO deployment_events (deployment_id, user_id, kind, detail) VALUES ($1, $2, 'auto_paused', $3::jsonb)", [
       deployment.id,
       deployment.user_id,

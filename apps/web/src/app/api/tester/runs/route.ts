@@ -3,7 +3,7 @@ import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { listRuns, monthlyRunCount, startRun, versionsTried } from "@trademind/api/lib/tester-store";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { cannotTrade, describeLintPath, lintStrategy } from "@trademind/shared/strategy-dsl/lint";
-import { presetPlanBlock } from "@trademind/shared/strategy-dsl/presets";
+import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
 import { authorizeStrategy } from "@trademind/shared/tester/entitlements";
 import { readJson, requireUser } from "../../../../lib/server/http";
 import { isUuid, testerErrorResponse } from "../../../../lib/server/tester-http";

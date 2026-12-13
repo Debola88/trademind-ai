@@ -3,7 +3,7 @@
 // all jobs are written to be idempotent and to catch up on their next run.
 
 import type { PoolClient } from "pg";
-import { getPool } from "../market-data-store";
+import { getJobPool } from "../market-data-store";
 
 export type JobContext = {
   /** A dedicated connection; jobs must use it rather than getPool(). */
@@ -27,7 +27,7 @@ type Connect = () => Promise<Pick<PoolClient, "query" | "release">>;
 
 export async function runJob(
   job: JobDefinition,
-  { trigger = "cron", now = () => new Date(), connect = () => getPool().connect() as Promise<PoolClient> }:
+  { trigger = "cron", now = () => new Date(), connect = () => getJobPool().connect() as Promise<PoolClient> }:
     { trigger?: string; now?: () => Date; connect?: Connect } = {},
 ): Promise<JobOutcome> {
   const client = await connect();

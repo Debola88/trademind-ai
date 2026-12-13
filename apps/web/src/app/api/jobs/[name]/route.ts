@@ -3,11 +3,11 @@ import { getJob } from "@trademind/api/lib/jobs/registry";
 import { runJob } from "@trademind/api/lib/jobs/runner";
 import { setTestVerifier } from "@trademind/api/lib/strategy-runner/drift-check";
 import { hasCronAuthorization } from "../../../../lib/server/http";
-import { verifyRun } from "../../../../lib/server/verified-test";
+import { verifyDepsOn, verifyRun } from "../../../../lib/server/verified-test";
 
 // The drift pause compares live trades with CorraTrade's own re-run of each
 // strategy's test; the test runner lives in this app, so it is handed over here.
-setTestVerifier((runId, { timeLimitMs }) => verifyRun(runId, undefined, { timeLimitMs }));
+setTestVerifier((runId, { timeLimitMs, db }) => verifyRun(runId, verifyDepsOn(db), { timeLimitMs }));
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

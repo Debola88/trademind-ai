@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gridValues, stabilitySettings, stabilityVerdict, withSettings } from "../packages/shared/src/backtest/stability.mjs";
 import { executionQuality, slippageOf } from "../packages/shared/src/execution/quality.mjs";
-import { getPreset } from "../packages/shared/src/strategy-dsl/presets.mjs";
+import { getProPreset as getPreset } from "../packages/shared/src/strategy-dsl/pro-presets.mjs";
 import { portfolioStrategiesFlow } from "../apps/web/src/lib/server/portfolio-flows.ts";
 import { executionQualityFlow } from "../apps/web/src/lib/server/execution-quality-flows.ts";
 

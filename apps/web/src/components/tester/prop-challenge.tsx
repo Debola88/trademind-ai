@@ -188,12 +188,16 @@ export function PropChallenge({ tradeLog, access, subtitle }: { tradeLog: TradeL
 
       {firstPhase && !locked && rulesetId !== "custom" && (
         <p className="mt-2 text-[11px] leading-5 text-zinc-500">
-          {ruleset!.phases.map((phase) => `${phase.name}: +${phase.profitTargetPct}% target`).join(" · ")} · daily loss {firstPhase.maxDailyLossPct}% ·
+          {ruleset!.phases.map((phase) => `${phase.name}: +${phase.profitTargetPct}% target`).join(" · ")} ·{" "}
+          {firstPhase.maxDailyLossPct >= firstPhase.maxLossPct ? "no daily loss limit" : `daily loss ${firstPhase.maxDailyLossPct}%`} ·
           max loss {firstPhase.maxLossPct}%{firstPhase.maxLossType === "trailing" ? " (trailing)" : ""}
           {firstPhase.minTradingDays ? ` · at least ${firstPhase.minTradingDays} trading days` : ""}
           {firstPhase.minProfitableDays ? ` · ${firstPhase.minProfitableDays} profitable days` : ""}
           {firstPhase.bestDayMaxSharePct ? ` · best day at most ${firstPhase.bestDayMaxSharePct}% of profit` : ""}. Rules checked {ruleset!.checkedOn}; firms change them, so check before you buy.
         </p>
+      )}
+      {!locked && ruleset?.note && rulesetId !== "custom" && (
+        <p className="mt-2 rounded-md border border-amber-400/25 bg-amber-950/15 p-2.5 text-[11px] leading-5 text-amber-100">{ruleset.note}</p>
       )}
 
       {locked && (

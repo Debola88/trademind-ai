@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { livePlanSql, type AuthUser } from "@trademind/api/lib/auth";
 import { billingEnabled } from "@trademind/api/lib/billing/config";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
@@ -108,8 +109,10 @@ export async function runServerTest(user: Pick<AuthUser, "plan" | "role" | "perm
   return report;
 }
 
-async function save(userId: string, runId: string, check: VerifiedTest) {
-  await getPool().query(
+type Db = Pick<PoolClient, "query">;
+
+async function save(userId: string, runId: string, check: VerifiedTest, db: Db = getPool()) {
+  await db.query(
     "UPDATE tester_runs SET report = report || jsonb_build_object('serverCheck', $3::jsonb) WHERE id = $1 AND user_id = $2",
     [runId, userId, JSON.stringify(check)],
   );
@@ -162,8 +165,8 @@ type AuthorRow = Row & { user_id: string; role: AuthUser["role"]; plan: AuthUser
  * limits apply): a running trial, free Pro given by staff or a paid
  * subscription counts as Pro, exactly as when the author signs in.
  */
-async function runWithAuthor(runId: string): Promise<AuthorRow | null> {
-  const result = await getPool().query<AuthorRow>(
+async function runWithAuthor(runId: string, db: Db = getPool()): Promise<AuthorRow | null> {
+  const result = await db.query<AuthorRow>(
     `SELECT r.id AS run_id, r.user_id, r.pairs, r.settings, v.definition, r.report->'serverCheck' AS server_check,
             users.role, ${livePlanSql(billingEnabled())} AS plan,
             CASE WHEN users.role = 'staff'
@@ -176,6 +179,21 @@ async function runWithAuthor(runId: string): Promise<AuthorRow | null> {
     [runId],
   );
   return result.rows[0] ?? null;
+}
+
+/**
+ * verifyRun's database steps on a given connection: inside a background job,
+ * the job's own connection (the pool's single one is held by the job, so a
+ * second request for it would only wait and fail). Candles come from the
+ * separate bulk pool either way.
+ */
+export function verifyDepsOn(db: Db) {
+  return {
+    find: (runId: string) => runWithAuthor(runId, db),
+    runTest: runServerTest,
+    save: (userId: string, runId: string, check: VerifiedTest) => save(userId, runId, check, db),
+    now: () => new Date(),
+  };
 }
 
 /**

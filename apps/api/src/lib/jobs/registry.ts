@@ -6,6 +6,7 @@ import type { JobDefinition } from "./runner";
 import { pauseDriftedStrategies } from "../strategy-runner/drift-check";
 import { notify } from "../mail/notifications";
 import { runDeployments } from "../strategy-runner/run";
+import { pausePlanBlockedDeployments } from "../strategy-runner/plan-check";
 import { sendQueuedEmails } from "../mail/outbox";
 import { sendQueuedTelegram } from "../telegram/send";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
@@ -19,12 +20,15 @@ const jobs: JobDefinition[] = [
     description: "Evaluates every active user strategy on the newest closed candles (signals, paper fills, exits), then pauses any whose live results drifted far below their test.",
     async run({ db, now, log }) {
       const jobStarted = Date.now();
+      // First: Pro-only presets whose owner is no longer on Pro open nothing new.
+      const planPaused = await pausePlanBlockedDeployments(db);
       const summary = await runDeployments({ db, now });
       for (const error of summary.errors) log(`${error.deploymentId} ${error.symbol}: ${error.error}`);
       // The route allows 60 seconds: verifying tests may use what is left of the first 40.
       const drift = await pauseDriftedStrategies(db, { notify, budgetMs: 40_000 - (Date.now() - jobStarted) });
       return {
         pausedForDrift: drift.paused,
+        pausedForPlan: planPaused.paused,
         testsVerified: drift.verifiedNow,
         testsStillUnverified: drift.unverified,
         deployments: summary.deployments,

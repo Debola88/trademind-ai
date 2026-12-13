@@ -8,6 +8,7 @@ import { driftReason, liveDrift } from "@trademind/shared/strategy-runner/drift"
 import { HEALTH_WATCH_Z } from "@trademind/shared/strategy-runner/health";
 import { getPool } from "../market-data-store";
 import { notify } from "../mail/notifications";
+import { cancelWaitingOrders } from "./deployments-store";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -26,7 +27,8 @@ type Candidate = {
 };
 
 /** Runs a stored test again on the server; the job route supplies it (the test runner lives in the web app). */
-export type TestVerifier = (runId: string, options: { timeLimitMs: number }) => Promise<{ test: { avgR: number | null; stdR?: number | null } | null }>;
+/** `db` is the job's own connection: verification must use it, not ask the pool for another. */
+export type TestVerifier = (runId: string, options: { timeLimitMs: number; db: Db }) => Promise<{ test: { avgR: number | null; stdR?: number | null } | null }>;
 
 let registeredVerifier: TestVerifier | null = null;
 
@@ -45,7 +47,7 @@ export const VERIFY_BUDGET_MS = 15_000;
  * so no running strategy loses its protection. That report can only affect
  * the author's own strategy.
  */
-async function baseline(row: Candidate, verify: TestVerifier | null, timeLeft: () => number) {
+async function baseline(row: Candidate, verify: TestVerifier | null, timeLeft: () => number, db: Db) {
   const number = (value: string | null | undefined) => (value === null || value === undefined || value === "" ? null : Number(value));
   if (row.verified_avg_r !== null && row.verified_std_r !== null) {
     return { avgR: number(row.verified_avg_r), stdR: number(row.verified_std_r), verified: true };
@@ -53,7 +55,7 @@ async function baseline(row: Candidate, verify: TestVerifier | null, timeLeft: (
   // At least 3 seconds left, or the test is not started: a test cannot be stopped part-way through one market.
   if (row.run_id && verify && timeLeft() >= 3_000) {
     try {
-      const result = await verify(row.run_id, { timeLimitMs: timeLeft() });
+      const result = await verify(row.run_id, { timeLimitMs: timeLeft(), db });
       if (result.test && result.test.stdR != null) return { avgR: result.test.avgR, stdR: result.test.stdR, verified: true };
     } catch (error) {
       console.warn("A strategy's test could not be verified for the drift check.", error);
@@ -107,7 +109,7 @@ export async function pauseDriftedStrategies(
     // Nothing to compare yet: no need to spend time verifying.
     if (live.length === 0) continue;
     const hadCheck = row.verified_avg_r !== null && row.verified_std_r !== null;
-    const test = await baseline(row, verify, timeLeft);
+    const test = await baseline(row, verify, timeLeft, db);
     if (test.verified && !hadCheck) verifiedNow += 1;
     if (!test.verified && row.run_id) unverified += 1;
     const drift = liveDrift({ avgR: test.avgR, stdR: test.stdR }, live);
@@ -140,6 +142,8 @@ export async function pauseDriftedStrategies(
       [row.id, reason.slice(0, 300)],
     );
     if (!updated.rowCount) continue;
+    // As a manual pause does: an order waiting for approval must not go out after this.
+    await cancelWaitingOrders(db, row.id, "The strategy was paused automatically.");
     await db.query("INSERT INTO deployment_events (deployment_id, user_id, kind, detail) VALUES ($1, $2, 'auto_paused', $3::jsonb)", [
       row.id,
       row.user_id,

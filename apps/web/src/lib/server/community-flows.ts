@@ -2,6 +2,7 @@ import type { AuthUser } from "@trademind/api/lib/auth";
 import { verifiedTestFor } from "./verified-test";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import {
+  shareableStrategy,
   checkUsername,
   CommunityError,
   connect,
@@ -96,6 +97,7 @@ export const messagesFlow = (user: AuthUser, channelId: string, query: URLSearch
       after: isTime(after) ? after! : undefined,
       before: isTime(before) ? before! : undefined,
       limit: Number(query.get("limit")) || 50,
+      viewerPro: getEntitlements(user).planId === "pro",
     });
     // Deletions since the caller's last check (by the server's clock), so a
     // deleted message disappears from screens that already show it.
@@ -103,7 +105,7 @@ export const messagesFlow = (user: AuthUser, channelId: string, query: URLSearch
     const [sync, pinned] = await Promise.all([
       deletedSince(user.id, channelId, isTime(since) ? since! : new Date().toISOString()),
       // At most three, so they ride along with every poll and stay current.
-      listPinned(user.id, channelId),
+      listPinned(user.id, channelId, undefined, getEntitlements(user).planId === "pro"),
     ]);
     return { status: 200, body: { messages, deleted: sync.ids, serverTime: sync.serverTime, pinned } };
   });
@@ -119,6 +121,8 @@ export const postFlow = (user: AuthUser, channelId: string, body: unknown) =>
         ? { source: trade.source as "paper" | "broker", id: trade.id }
         : null;
     // A shared strategy shows only results the server produced itself (re-run once per test, then kept).
+    // Refused (not found, invalid, a Pro preset) before the slow re-run, not after it.
+    if (shareStrategyId && !shareTrade) await shareableStrategy(user.id, shareStrategyId);
     const sharedTest = shareStrategyId && !shareTrade ? await verifiedTestFor(user, shareStrategyId) : undefined;
     const posted = await postMessage(user.id, channelId, { body: input.body ?? "", replyTo, shareStrategyId, shareTrade, sharedTest });
     return { status: 201, body: posted };
@@ -142,7 +146,8 @@ export const messageActionFlow = (user: AuthUser, messageId: string, body: unkno
     else if (input.action === "report") await report(user.id, { messageId, reason: input.reason, detail: input.detail });
     else if (input.action === "pin" || input.action === "unpin") await setPinned(user.id, messageId, input.action === "pin");
     else if (input.action === "copy") {
-      const strategy = await copySharedStrategy(user.id, messageId, getEntitlements(user).limits.savedStrategies);
+      const { limits, planId } = getEntitlements(user);
+      const strategy = await copySharedStrategy(user.id, messageId, limits.savedStrategies, undefined, planId);
       return { status: 201, body: { strategy } };
     } else return { status: 400, body: { error: "Unknown action." } };
     return { status: 200, body: { success: true } };

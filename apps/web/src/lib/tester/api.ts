@@ -1,3 +1,4 @@
+import type { StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
 import type { StrategyReport } from "@trademind/shared/backtest/report";
 import type { RunSummary, SavedStrategy } from "@trademind/api/lib/tester-store";
 import type { CurvePoint } from "./format";
@@ -21,6 +22,8 @@ export type StoredRun = {
   error: string | null;
   createdAt: string;
   definition: unknown;
+  /** Set when its rules are a Pro-only preset and this account has no Pro: definition is then null. */
+  locked?: string;
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -63,6 +66,8 @@ export const testerApi = {
   updateStrategy: (id: string, definition: unknown) =>
     call<{ strategy: SavedStrategy }>(`/api/tester/strategies/${id}`, { method: "PUT", body: json({ definition }) }),
   deleteStrategy: (id: string) => call<{ success: true }>(`/api/tester/strategies/${id}`, { method: "DELETE" }),
+  /** A Pro-only preset with its rules (Pro accounts only; the browser bundle never contains them). */
+  getProPreset: (id: string) => call<{ preset: StrategyPreset }>(`/api/tester/presets/${encodeURIComponent(id)}`),
 
   listRuns: () => call<{ runs: RunSummary[]; usage: Usage }>("/api/tester/runs"),
   getRun: (id: string) => call<{ run: StoredRun }>(`/api/tester/runs/${id}`),

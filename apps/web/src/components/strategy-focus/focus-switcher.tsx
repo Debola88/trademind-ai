@@ -44,6 +44,10 @@ export function FocusSwitcher({ hint = true }: { hint?: boolean } = {}) {
         <span className="font-mono text-[11px] text-zinc-500">
           {focus.deployment.instruments.join(" · ")} · {focus.deployment.entryTimeframe} entries
         </span>
+      ) : running.length > 0 ? (
+        <span className="text-[11px] text-zinc-500">
+          Reference view: CorraTrade&apos;s official strategy on stored market data. Your strategies&apos; health and signals are at the bottom of this page.
+        </span>
       ) : null}
     </div>
   );

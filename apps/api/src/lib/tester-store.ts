@@ -43,6 +43,8 @@ export type SavedStrategy = {
   id: string;
   name: string;
   definition: unknown;
+  /** Set (with the reason) when its rules are a Pro-only preset and the viewer has no Pro: definition is then null. */
+  locked?: string;
   createdAt: string;
   updatedAt: string;
 };

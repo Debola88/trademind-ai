@@ -344,6 +344,11 @@ export async function pauseConnectionStrategies(db: Db, userId: string, connecti
     [connectionId, reason.slice(0, 300)],
   );
   for (const deployment of paused.rows) {
+    // As a manual pause does: nothing waiting for approval goes out afterwards.
+    await db.query(
+      "UPDATE order_intents SET state = 'cancelled', error = $2, updated_at = now() WHERE deployment_id = $1 AND state IN ('pending_approval', 'approved')",
+      [deployment.id, "The strategy was paused automatically."],
+    );
     await db.query("INSERT INTO deployment_events (deployment_id, user_id, kind, detail) VALUES ($1, $2, 'auto_paused', $3::jsonb)", [deployment.id, userId, JSON.stringify({ reason })]);
     await deps.notify(userId, {
       category: "account",

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { createStrategy, listStrategies } from "@trademind/api/lib/tester-store";
-import { presetPlanBlock } from "@trademind/shared/strategy-dsl/presets";
+import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
+import { withProLock } from "../../../../lib/server/pro-lock";
 import { readJson, requireUser } from "../../../../lib/server/http";
 import { testerErrorResponse } from "../../../../lib/server/tester-http";
 
@@ -12,8 +13,8 @@ export async function GET(request: NextRequest) {
   const auth = await requireUser(request);
   if (auth.response) return auth.response;
   try {
-    const { limits } = getEntitlements(auth.user);
-    const strategies = await listStrategies(auth.user.id);
+    const { limits, planId } = getEntitlements(auth.user);
+    const strategies = (await listStrategies(auth.user.id)).map((strategy) => withProLock(strategy, planId));
     return NextResponse.json(
       { strategies, limit: limits.savedStrategies },
       { headers: { "Cache-Control": "private, no-store" } },

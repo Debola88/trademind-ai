@@ -4,7 +4,6 @@
 // (2026-11-02, see docs/validation). A preset with no result has not been
 // tested; starting from one is a starting point, not a recommendation.
 
-import { canonicalizeStrategy, validateStrategy } from "./schema.mjs";
 
 const EMA_BREAKOUT_BASE = {
   stop: { type: "signalCandle", bufferAtr: 0.1, maxStopAtr: 1.5 },
@@ -170,147 +169,6 @@ const LIBRARY_PRESETS = [
       filters: { minRewardRisk: 1.5 },
     },
   },
-  {
-    id: "rsi2-index-pullback",
-    name: "RSI(2) index pullback",
-    // Only Pro accounts can load it (and Free accounts cannot trade indices anyway).
-    plan: "pro",
-    summary:
-      "Daily, long only, for stock indices (US500, NAS100, US30, GER40, UK100, JP225). Buy at the close when price is above its 200-day average and the 2-period RSI is below 10; sell at the close once price closes above its 5-day average. Stop 3 ATR away, 10-day limit. From Connors and Alvarez's short-term mean reversion research; small wins often, full stops rarely. Run it with Max open positions 2.",
-    historicalResult: {
-      tested: true,
-      period: "Daily Jan 2024 to Nov 2026, 6 indices",
-      outOfSampleTrades: 195,
-      avgR: 0.114,
-      ciLowR: 0.059,
-      ciHighR: 0.168,
-      winRatePct: 72.8,
-      profitFactor: 2.17,
-      passedGate: true,
-    },
-    definition: {
-      meta: {
-        name: "RSI(2) index pullback",
-        description: "Daily, long only: above the 200-day average, buy when RSI(2) is below 10; exit above the 5-day average. 3 ATR stop, 10-day limit.",
-      },
-      entryTimeframe: "D1",
-      series: {
-        close: { type: "price", field: "close" },
-        sma200: { type: "sma", period: 200 },
-        sma5: { type: "sma", period: 5 },
-        rsi2: { type: "rsi", period: 2 },
-      },
-      entry: {
-        long: {
-          all: [
-            { op: ">", left: "close", right: "sma200" },
-            { op: "<", left: "rsi2", right: 10 },
-          ],
-        },
-      },
-      exits: { long: [{ op: ">", left: "close", right: "sma5" }] },
-      stop: { type: "atr", multiple: 3 },
-      target: { type: "none" },
-      timeStopCandles: 10,
-      risk: { riskPercent: 1 },
-    },
-  },
-  {
-    id: "daily-pullback-hourly-frequent",
-    name: "Daily pullback, hourly entry (frequent)",
-    // Pro only, like RSI(2): its edge is thin and it trades indices.
-    plan: "pro",
-    summary:
-      "Hourly entries, long only, for stock indices (US500, NAS100, US30, GER40, UK100, JP225). When the daily close is above its 200-day average and the daily 2-period RSI is below 35 (a pullback in an uptrend), buy once the hourly 2-period RSI drops below 20; sell when the hourly close gets back above the daily 5-day average. Stop 6 ATR away, 72-hour limit. About 88 trades per 100 days with a high win rate but small wins: the edge is thin, so check your broker's spreads and start at 0.5% risk. Run it with Max open positions 4 to 6.",
-    historicalResult: {
-      tested: true,
-      period: "Hourly Jun 2025 to Dec 2026, 6 indices",
-      outOfSampleTrades: 447,
-      avgR: 0.055,
-      ciLowR: 0.002,
-      ciHighR: 0.108,
-      winRatePct: 71.1,
-      profitFactor: 1.27,
-      passedGate: true,
-    },
-    definition: {
-      meta: {
-        name: "Daily pullback, hourly entry (frequent)",
-        description: "Daily uptrend that pulled back (daily RSI(2) below 35): buy when hourly RSI(2) is below 20; exit above the daily 5-day average. 6 ATR stop, 72-hour limit.",
-      },
-      entryTimeframe: "H1",
-      series: {
-        close: { type: "price", field: "close" },
-        rsi2: { type: "rsi", period: 2 },
-        dclose: { type: "price", field: "close", timeframe: "D1" },
-        dsma200: { type: "sma", period: 200, timeframe: "D1" },
-        drsi2: { type: "rsi", period: 2, timeframe: "D1" },
-        dsma5: { type: "sma", period: 5, timeframe: "D1" },
-      },
-      entry: {
-        long: {
-          all: [
-            { op: ">", left: "dclose", right: "dsma200" },
-            { op: "<", left: "drsi2", right: 35 },
-            { op: "<", left: "rsi2", right: 20 },
-          ],
-        },
-      },
-      exits: { long: [{ op: ">", left: "close", right: "dsma5" }] },
-      stop: { type: "atr", multiple: 6 },
-      target: { type: "none" },
-      timeStopCandles: 72,
-      risk: { riskPercent: 0.5 },
-    },
-  },
-  {
-    id: "daily-pullback-hourly-sturdier",
-    name: "Daily pullback, hourly entry (sturdier)",
-    // Pro only, like RSI(2): its edge is thin and it trades indices.
-    plan: "pro",
-    summary:
-      "Hourly entries, long only, for stock indices (US500, NAS100, US30, GER40, UK100, JP225). When the daily close is above its 200-day average and the daily 2-period RSI is below 35 (a pullback in an uptrend), buy once the hourly 2-period RSI drops below 10; sell when the hourly close gets back above the daily 5-day average. Stop 8 ATR away, 72-hour limit. About 62 trades per 100 days, fewer than the frequent version but with a sturdier edge. Start at 0.5% risk and run it with Max open positions 4 to 6.",
-    historicalResult: {
-      tested: true,
-      period: "Hourly Jun 2025 to Dec 2026, 6 indices",
-      outOfSampleTrades: 318,
-      avgR: 0.059,
-      ciLowR: 0.005,
-      ciHighR: 0.113,
-      winRatePct: 73.9,
-      profitFactor: 1.35,
-      passedGate: true,
-    },
-    definition: {
-      meta: {
-        name: "Daily pullback, hourly entry (sturdier)",
-        description: "Daily uptrend that pulled back (daily RSI(2) below 35): buy when hourly RSI(2) is below 10; exit above the daily 5-day average. 8 ATR stop, 72-hour limit.",
-      },
-      entryTimeframe: "H1",
-      series: {
-        close: { type: "price", field: "close" },
-        rsi2: { type: "rsi", period: 2 },
-        dclose: { type: "price", field: "close", timeframe: "D1" },
-        dsma200: { type: "sma", period: 200, timeframe: "D1" },
-        drsi2: { type: "rsi", period: 2, timeframe: "D1" },
-        dsma5: { type: "sma", period: 5, timeframe: "D1" },
-      },
-      entry: {
-        long: {
-          all: [
-            { op: ">", left: "dclose", right: "dsma200" },
-            { op: "<", left: "drsi2", right: 35 },
-            { op: "<", left: "rsi2", right: 10 },
-          ],
-        },
-      },
-      exits: { long: [{ op: ">", left: "close", right: "dsma5" }] },
-      stop: { type: "atr", multiple: 8 },
-      target: { type: "none" },
-      timeStopCandles: 72,
-      risk: { riskPercent: 0.5 },
-    },
-  },
 ];
 
 // The platform's two official strategies, written in the same rule format as
@@ -425,33 +283,70 @@ const OFFICIAL_PRESETS = [
 
 export const STRATEGY_PRESETS = Object.freeze([...OFFICIAL_PRESETS, ...LIBRARY_PRESETS]);
 
-export const OFFICIAL_PRESET_IDS = Object.freeze(OFFICIAL_PRESETS.map((preset) => preset.id));
+/**
+ * Pro-only presets as the browser sees them: name, a general description and
+ * the tested result, but NOT their rules. The rules live in pro-presets.mjs,
+ * which only the server imports, and reach the browser only for Pro accounts
+ * (GET /api/tester/presets/:id). Keep these in step with pro-presets.mjs.
+ */
+export const PRO_PRESET_LISTING = Object.freeze([
+  {
+    "id": "rsi2-index-pullback",
+    "name": "RSI(2) index pullback",
+    "plan": "pro",
+    "summary": "Daily, long only, for stock indices. Short-term mean reversion from Connors and Alvarez's research: it buys sharp pullbacks inside a long-term uptrend and sells into the bounce. Small wins often, full stops rarely. The full rules and the markets it works best on unlock with Pro.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Daily Jan 2024 to Nov 2026, 6 indices",
+      "outOfSampleTrades": 195,
+      "avgR": 0.114,
+      "ciLowR": 0.059,
+      "ciHighR": 0.168,
+      "winRatePct": 72.8,
+      "profitFactor": 2.17,
+      "passedGate": true
+    }
+  },
+  {
+    "id": "daily-pullback-hourly-frequent",
+    "name": "Daily pullback, hourly entry (frequent)",
+    "plan": "pro",
+    "summary": "Hourly entries, long only, for stock indices. It buys short pullbacks inside a daily uptrend, timed on the hourly chart, and sells into the bounce. About 88 trades per 100 days with a high win rate but small wins; start at 0.5% risk. The full rules and the markets it works best on unlock with Pro.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Hourly Jun 2025 to Dec 2026, 6 indices",
+      "outOfSampleTrades": 447,
+      "avgR": 0.055,
+      "ciLowR": 0.002,
+      "ciHighR": 0.108,
+      "winRatePct": 71.1,
+      "profitFactor": 1.27,
+      "passedGate": true
+    }
+  },
+  {
+    "id": "daily-pullback-hourly-sturdier",
+    "name": "Daily pullback, hourly entry (sturdier)",
+    "plan": "pro",
+    "summary": "Hourly entries, long only, for stock indices. Like the frequent version but more selective: about 62 trades per 100 days with a sturdier edge; start at 0.5% risk. The full rules and the markets it works best on unlock with Pro.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Hourly Jun 2025 to Dec 2026, 6 indices",
+      "outOfSampleTrades": 318,
+      "avgR": 0.059,
+      "ciLowR": 0.005,
+      "ciHighR": 0.113,
+      "winRatePct": 73.9,
+      "profitFactor": 1.35,
+      "passedGate": true
+    }
+  }
+]);
 
 /** Presets only Pro accounts may load. */
-export const PRO_PRESET_IDS = Object.freeze(STRATEGY_PRESETS.filter((preset) => preset.plan === "pro").map((preset) => preset.id));
+export const PRO_PRESET_IDS = Object.freeze(PRO_PRESET_LISTING.map((preset) => preset.id));
 
-/** The rules of a definition, without its name and description, in a stable text form. */
-function rulesKey(definition) {
-  const { meta: _meta, ...rules } = definition;
-  return canonicalizeStrategy(rules);
-}
-
-// Keyed on the validated form (defaults filled in), the same form incoming rules are compared in.
-const PRO_PRESETS_BY_RULES = new Map(
-  STRATEGY_PRESETS.filter((preset) => preset.plan === "pro").map((preset) => [rulesKey(validateStrategy(preset.definition).definition), preset]),
-);
-
-/**
- * Why an account on `planId` may not use these rules, or null when it may.
- * Rules identical to a Pro-only preset (whatever their name) need Pro.
- */
-export function presetPlanBlock(planId, definition) {
-  if (planId === "pro") return null;
-  const checked = validateStrategy(definition);
-  if (!checked.valid) return null;
-  const preset = PRO_PRESETS_BY_RULES.get(rulesKey(checked.definition));
-  return preset ? `"${preset.name}" is part of the Pro plan. Upgrade to Pro to test, save or run it.` : null;
-}
+export const OFFICIAL_PRESET_IDS = Object.freeze(OFFICIAL_PRESETS.map((preset) => preset.id));
 
 export function getPreset(id) {
   return STRATEGY_PRESETS.find((preset) => preset.id === id) ?? null;

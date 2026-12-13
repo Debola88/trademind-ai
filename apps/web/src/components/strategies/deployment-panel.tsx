@@ -209,7 +209,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                   </div>
                 </div>
                 <p className="mt-1 text-[11px] text-zinc-400">The running version stays as it is until you publish. Trades already open finish under the rules they were opened with.</p>
-                <div className="mt-3"><RulesDiff running={detail.runningRules} saved={detail.savedRules} /></div>
+                {!detail.rulesLocked && <div className="mt-3"><RulesDiff running={detail.runningRules} saved={detail.savedRules} /></div>}
               </section>
             )}
 
@@ -222,8 +222,16 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
               </Tabs.List>
 
               <Tabs.Content value="overview" className="pt-3 focus:outline-none">
-                <p className="mb-2 text-[10px] text-zinc-500">Running exactly these rules:</p>
-                <RulesList definition={detail.runningRules} />
+                {detail.rulesLocked ? (
+                  <p className="text-[12px] leading-5 text-zinc-300">
+                    {detail.rulesLocked} <Link href="/billing" className="font-semibold text-brand-300 hover:underline">Upgrade to Pro</Link>
+                  </p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-[10px] text-zinc-500">Running exactly these rules:</p>
+                    <RulesList definition={detail.runningRules} />
+                  </>
+                )}
               </Tabs.Content>
 
               <Tabs.Content value="signals" className="max-h-80 overflow-auto pt-2 focus:outline-none">

@@ -22,6 +22,10 @@ export type PropRuleset = {
   firm: string;
   name: string;
   dayResetUtcHour: number;
+  /** "futures": a futures firm CorraTrade cannot trade on; simulator only, not Challenge Guard. */
+  venue?: "futures";
+  /** Shown with the rules (what the simulation stands in for, automation limits). */
+  note?: string;
   phases: PropPhase[];
   checkedOn: string | null;
 };

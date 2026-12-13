@@ -12,6 +12,8 @@ import pg from "pg";
 import { buildReport } from "@trademind/shared/backtest/report";
 import { runWalkForward } from "@trademind/shared/backtest/walk-forward";
 import { getPreset, STRATEGY_PRESETS } from "@trademind/shared/strategy-dsl/presets";
+// A script on the server: it may read the Pro presets' rules too.
+import { getProPreset, PRO_PRESETS } from "@trademind/shared/strategy-dsl/pro-presets";
 import { assertValidStrategy, PAIRS } from "@trademind/shared/strategy-dsl/schema";
 import type { RSummary } from "@trademind/shared/strategy-validation";
 
@@ -66,12 +68,12 @@ async function main() {
   const filePath = argument("file");
   if ((presetId === null) === (filePath === null)) {
     throw new Error(
-      `Choose one of --preset <id> or --file <path>. Presets: ${STRATEGY_PRESETS.map((preset) => preset.id).join(", ")}.`,
+      `Choose one of --preset <id> or --file <path>. Presets: ${[...STRATEGY_PRESETS, ...PRO_PRESETS].map((preset) => preset.id).join(", ")}.`,
     );
   }
   let raw: unknown;
   if (presetId !== null) {
-    const preset = getPreset(presetId);
+    const preset = getPreset(presetId) ?? getProPreset(presetId);
     if (!preset) throw new Error(`Unknown preset "${presetId}".`);
     raw = preset.definition;
   } else {

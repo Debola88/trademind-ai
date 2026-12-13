@@ -86,6 +86,11 @@ export function SavedStrategies({
               <span className="min-w-0 flex-1 truncate text-zinc-100">
                 {strategy.name}
                 {strategy.id === currentId && <span className="ml-2 text-brand-300">(open)</span>}
+                {strategy.locked && (
+                  <span className="ml-2 rounded border border-brand-300/40 px-1 py-px font-mono text-[9px] font-semibold tracking-wider text-brand-300" title={strategy.locked}>
+                    PRO
+                  </span>
+                )}
               </span>
               <span className="text-zinc-500">updated {strategy.updatedAt.slice(0, 10)}</span>
               <ActionMenu

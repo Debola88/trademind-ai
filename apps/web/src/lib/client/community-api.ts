@@ -12,6 +12,8 @@ export type StrategyAttachment = {
   test: { tradeCount: number | null; avgR: number | null; profitFactor: number | null; gatePassed: boolean | null; testedAt: string; verified?: boolean } | null;
   /** It has a test, but the server could not run it again when it was shared. */
   testStatus?: "unchecked";
+  /** A Pro-only preset seen by a reader without Pro: its rules are withheld (definition is null). */
+  proOnly?: boolean;
 };
 
 export type Profile = {

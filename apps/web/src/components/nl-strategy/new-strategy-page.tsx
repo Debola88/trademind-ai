@@ -30,6 +30,8 @@ function useStrategyToEdit() {
       .listStrategies()
       .then(({ strategies }) => {
         const found = strategies.find((strategy) => strategy.id === id);
+        // A Pro-only preset saved during a trial: its rules are withheld, so say why.
+        if (found?.locked) throw new Error(found.locked);
         const checked = found ? validateStrategy(found.definition) : null;
         if (!found || !checked?.valid) throw new Error("That strategy could not be found.");
         setState({ loading: false, editing: { id, name: found.name, definition: checked.definition }, error: "" });

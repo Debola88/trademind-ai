@@ -278,7 +278,7 @@ export function CommunityPage() {
 
       {peopleOpen && (
         <Dialog open onOpenChange={(open) => !open && setPeopleOpen(false)}>
-          <DialogContent className="max-h-[85svh] max-w-100 overflow-y-auto p-0">
+          <DialogContent className="max-h-[85svh] max-w-100 overflow-y-auto p-0" closeClassName="mt-3 mr-3 sm:mt-3 sm:mr-3">
             <DialogHeader className="px-4 pt-4">
               <DialogTitle className="text-sm font-semibold">People</DialogTitle>
               <DialogDescription className="text-[11px] text-zinc-400">Connection requests and your connections{me.isModerator ? ", and open reports" : ""}.</DialogDescription>

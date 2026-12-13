@@ -413,14 +413,22 @@ export function Dashboard({
       <section className="panel positions-panel">
         <PanelTitle
           title="Open paper positions"
-          subtitle="Paper trades · no real money"
+          subtitle={positions.length > 4 ? `Paper trades · no real money · showing 4 of ${positions.length}` : "Paper trades · no real money"}
           action={
             <Button variant="ghost" size="sm" className="text-button h-auto p-0 text-[10px]" onClick={() => go("paper-trading")}>
               Manage positions <ChevronRight size={14} />
             </Button>
           }
         />
-        <PositionsTable positions={positions.slice(0, 4)} />
+        {positions.length === 0 ? (
+          <div className="empty-state">
+            <Wallet size={24} />
+            <strong>No open paper positions</strong>
+            <span>Practice trades you open from a signal, or that a forward-tested strategy opens, appear here.</span>
+          </div>
+        ) : (
+          <PositionsTable positions={positions.slice(0, 4)} />
+        )}
       </section>
     </div>
   );

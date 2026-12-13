@@ -77,7 +77,9 @@ test("places are described in words", () => {
 });
 
 test("Pro-only preset: Free accounts are refused its rules, even renamed; Pro and other rules are fine", async () => {
-  const { getPreset, presetPlanBlock, PRO_PRESET_IDS } = await import("../packages/shared/src/strategy-dsl/presets.mjs");
+  const { getPreset: getFreePreset, PRO_PRESET_IDS } = await import("../packages/shared/src/strategy-dsl/presets.mjs");
+  const { getProPreset, presetPlanBlock } = await import("../packages/shared/src/strategy-dsl/pro-presets.mjs");
+  const getPreset = (id) => getProPreset(id) ?? getFreePreset(id);
   assert.deepEqual([...PRO_PRESET_IDS], ["rsi2-index-pullback", "daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier"]);
   for (const id of ["daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier"]) {
     const hourly = getPreset(id).definition;
@@ -87,6 +89,7 @@ test("Pro-only preset: Free accounts are refused its rules, even renamed; Pro an
   const rsi2 = getPreset("rsi2-index-pullback").definition;
   assert.match(presetPlanBlock("free", rsi2), /part of the Pro plan/);
   assert.match(presetPlanBlock("free", { ...rsi2, meta: { name: "My own idea" } }), /part of the Pro plan/, "renaming does not get around it");
+  assert.match(presetPlanBlock("free", { ...rsi2, risk: { riskPercent: 0.3 } }), /part of the Pro plan/, "changing the risk does not either");
   assert.equal(presetPlanBlock("pro", rsi2), null);
   // Changed rules are a different strategy.
   assert.equal(presetPlanBlock("free", { ...rsi2, timeStopCandles: 12 }), null);

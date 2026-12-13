@@ -7,6 +7,7 @@
 //     so two strategies never trade the same market against each other.
 //   - Every change is written to deployment_events.
 
+import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
 import type { PoolClient } from "pg";
 import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
@@ -221,7 +222,8 @@ async function conflictingMarkets(db: Db, userId: string, instruments: string[],
  * strategy as it was: on that account, running in broker mode. When that
  * changes they are cancelled, so approving one later cannot place it.
  */
-async function cancelWaitingOrders(db: Db, deploymentId: string, reason: string) {
+/** Orders still waiting for approval (or approved, not yet sent) are cancelled: a paused strategy places nothing new. */
+export async function cancelWaitingOrders(db: Db, deploymentId: string, reason: string) {
   await db.query(
     `UPDATE order_intents SET state = 'cancelled', error = $2, updated_at = now()
       WHERE deployment_id = $1 AND state IN ('pending_approval', 'approved')`,
@@ -266,6 +268,8 @@ export async function activateDeployment(
     maxActive: number;
     brokerConnectionId?: string;
     limits?: ExecutionLimits;
+    /** The user's plan: a Pro-only preset's rules need "pro". */
+    planId?: string;
   },
   client?: PoolClient,
 ) {
@@ -280,6 +284,8 @@ export async function activateDeployment(
     );
     if (!strategy.rows[0]) throw new TesterError("That saved strategy was not found.", 404);
     const definition = assertValidStrategy(strategy.rows[0].definition);
+    const proOnly = input.planId ? presetPlanBlock(input.planId, definition) : null;
+    if (proOnly) throw new TesterError(proOnly, 403);
 
     const running = await db.query<{ count: string }>(
       "SELECT COUNT(*)::text AS count FROM strategy_deployments WHERE user_id = $1 AND status = 'active'",
@@ -335,9 +341,14 @@ export async function changeDeployment(
   userId: string,
   id: string,
   change: DeploymentAction,
-  limits: { maxActive: number },
+  limits: { maxActive: number; planId?: string },
   client?: PoolClient,
 ) {
+  // Resuming or publishing a Pro-only preset needs Pro (a trial may have ended).
+  const proBlock = (definition: unknown) => {
+    const message = limits.planId ? presetPlanBlock(limits.planId, definition) : null;
+    if (message) throw new TesterError(message, 403);
+  };
   return withUserLock(userId, async (db) => {
     const current = await db.query<DeploymentRow>(`${SELECT_DEPLOYMENT} WHERE d.user_id = $1 AND d.id = $2 FOR UPDATE OF d`, [userId, id]);
     const row = current.rows[0];
@@ -354,6 +365,8 @@ export async function changeDeployment(
       }
       case "resume": {
         if (row.status === "active") break;
+        const version = await db.query<{ definition: unknown }>("SELECT definition FROM tester_strategy_versions WHERE id = $1", [row.version_id]);
+        proBlock(version.rows[0]?.definition);
         const running = await db.query<{ count: string }>(
           "SELECT COUNT(*)::text AS count FROM strategy_deployments WHERE user_id = $1 AND status = 'active'",
           [userId],
@@ -376,6 +389,7 @@ export async function changeDeployment(
           throw new TesterError("The saved strategy behind this deployment was deleted, so there are no newer rules to publish.", 409);
         }
         const definition = assertValidStrategy(row.strategy_definition);
+        proBlock(definition);
         const versionId = await upsertVersion(db, userId, row.strategy_id, definition);
         if (row.mode === "broker" && versionId !== row.version_id) await requireCompletedTest(db, versionId);
         if (versionId !== row.version_id) {

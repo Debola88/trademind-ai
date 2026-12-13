@@ -18,7 +18,11 @@ function StrategyCard({ attachment, onCopy, copying }: { attachment: StrategyAtt
           <p className="truncate text-[12px] font-medium text-zinc-100">{attachment.name}</p>
           <p className="text-[10px] text-zinc-500">{attachment.entryTimeframe} strategy</p>
         </div>
-        {onCopy && (
+        {attachment.proOnly ? (
+          <a href="/billing" className="shrink-0 rounded border border-brand-300/40 px-2 py-1 text-[11px] font-semibold text-brand-300 hover:bg-brand-300/10">
+            PRO · Upgrade to copy
+          </a>
+        ) : onCopy && (
           <button type="button" onClick={onCopy} disabled={copying} className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200 hover:border-zinc-500 disabled:opacity-50">
             <Copy size={11} aria-hidden="true" /> {copying ? "Copying…" : "Copy to my strategies"}
           </button>

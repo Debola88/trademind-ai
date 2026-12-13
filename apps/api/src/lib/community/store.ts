@@ -15,6 +15,7 @@ import {
   usernameProblem,
 } from "@trademind/shared/community/rules";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { proPresetFor } from "@trademind/shared/strategy-dsl/pro-presets";
 import { can } from "@trademind/shared/permissions";
 import { getPool } from "../market-data-store";
 import { markNotificationsReadForLink, notify, telegramText } from "../mail/notifications";
@@ -249,10 +250,20 @@ export type MessageView = {
   mine: boolean;
 };
 
+/**
+ * A shared strategy that is a Pro-only preset (shared before that was refused)
+ * loses its rules for viewers without Pro; they see the name and results only.
+ */
+export function attachmentFor(attachment: unknown, viewerPro: boolean) {
+  const value = attachment as { type?: string; definition?: unknown } | null;
+  if (viewerPro || !value || value.type !== "strategy" || !proPresetFor(value.definition)) return attachment;
+  return { ...value, definition: null, proOnly: true };
+}
+
 export async function listMessages(
   userId: string,
   channelId: string,
-  { after, before, limit = 50 }: { after?: string; before?: string; limit?: number },
+  { after, before, limit = 50, viewerPro = false }: { after?: string; before?: string; limit?: number; viewerPro?: boolean },
   db: Db = getPool(),
 ): Promise<MessageView[]> {
   await channelFor(db, userId, channelId);
@@ -275,7 +286,7 @@ export async function listMessages(
     author: { username: row.username, displayName: row.display_name },
     body: row.body,
     replyTo: row.reply_to,
-    attachment: row.attachment,
+    attachment: attachmentFor(row.attachment, viewerPro),
     editedAt: row.edited_at?.toISOString() ?? null,
     deleted: false,
     createdAt: row.created_at.toISOString(),
@@ -319,12 +330,25 @@ export type SharedTest =
   | { test: { tradeCount: number | null; avgR: number | null; profitFactor: number | null; gatePassed: boolean | null; testedAt: string; verified: true }; reason?: never }
   | { test: null; reason: "untested" | "unchecked" };
 
-async function strategyAttachment(db: Db, userId: string, strategyId: string, shared: SharedTest | undefined) {
+/**
+ * The user's own strategy if it may be shared, or a CommunityError saying why
+ * not. Checked before anything slow (re-running its test) happens.
+ */
+export async function shareableStrategy(userId: string, strategyId: string, db: Db = getPool()) {
   const result = await db.query<{ name: string; definition: unknown }>("SELECT name, definition FROM tester_strategies WHERE id = $1 AND user_id = $2", [strategyId, userId]);
   const strategy = result.rows[0];
   if (!strategy) throw new CommunityError("That strategy was not found.", 404);
   const checked = validateStrategy(strategy.definition);
   if (!checked.valid) throw new CommunityError("Only valid strategies can be shared.", 400);
+  // A message shows its rules to everyone in the channel, Free members included.
+  const pro = proPresetFor(checked.definition);
+  if (pro) throw new CommunityError(`"${pro.name}" is a Pro preset, so it can't be shared: only Pro accounts may see its rules.`, 403, "PRO_PRESET");
+  return { name: strategy.name, definition: checked.definition };
+}
+
+async function strategyAttachment(db: Db, userId: string, strategyId: string, shared: SharedTest | undefined) {
+  const strategy = await shareableStrategy(userId, strategyId, db);
+  const checked = { definition: strategy.definition };
   return {
     type: "strategy" as const,
     name: strategy.name,
@@ -836,7 +860,7 @@ export async function moderate(
 }
 
 /** Copies a strategy someone shared into the user's own saved strategies. */
-export async function copySharedStrategy(userId: string, messageId: string, savedLimit: number | null, db: Db = getPool()) {
+export async function copySharedStrategy(userId: string, messageId: string, savedLimit: number | null, db: Db = getPool(), planId = "free") {
   const result = await db.query<{ channel_id: string; attachment: { type?: string; definition?: unknown; name?: string } | null; author: string }>(
     "SELECT m.channel_id, m.attachment, u.username AS author FROM messages AS m JOIN auth_users AS u ON u.id = m.author_id WHERE m.id = $1 AND m.deleted_at IS NULL",
     [messageId],
@@ -846,6 +870,8 @@ export async function copySharedStrategy(userId: string, messageId: string, save
   await channelFor(db, userId, row.channel_id);
   const checked = validateStrategy(row.attachment.definition);
   if (!checked.valid) throw new CommunityError("That strategy can no longer be read.", 409);
+  const pro = planId === "pro" ? null : proPresetFor(checked.definition);
+  if (pro) throw new CommunityError(`"${pro.name}" is part of the Pro plan. Upgrade to Pro to copy it.`, 403, "PRO_PRESET");
   const definition = {
     ...checked.definition,
     meta: { ...checked.definition.meta, description: `Copied from @${row.author}. ${checked.definition.meta.description ?? ""}`.trim().slice(0, 300) },
@@ -877,7 +903,7 @@ export async function setPinned(userId: string, messageId: string, pinned: boole
 }
 
 /** A channel's pinned messages, newest pin first. Empty before migration 031. */
-export async function listPinned(userId: string, channelId: string, db: Db = getPool()): Promise<MessageView[]> {
+export async function listPinned(userId: string, channelId: string, db: Db = getPool(), viewerPro = false): Promise<MessageView[]> {
   // The same access rule as reading the channel (a direct message is for its two members).
   await channelFor(db, userId, channelId);
   const result = await db
@@ -898,7 +924,7 @@ export async function listPinned(userId: string, channelId: string, db: Db = get
     author: { username: row.username, displayName: row.display_name },
     body: row.body,
     replyTo: row.reply_to,
-    attachment: row.attachment,
+    attachment: attachmentFor(row.attachment, viewerPro),
     editedAt: row.edited_at?.toISOString() ?? null,
     deleted: false,
     createdAt: row.created_at.toISOString(),

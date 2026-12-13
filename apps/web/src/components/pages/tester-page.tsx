@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
-import { STRATEGY_PRESETS, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
+import { PRO_PRESET_LISTING, STRATEGY_PRESETS, type PresetMarket, type ProPresetListing, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { cannotTrade, lintStrategy } from "@trademind/shared/strategy-dsl/lint";
 import { RuleCheck } from "../tester/rule-check";
@@ -35,7 +35,10 @@ import { InstrumentPicker } from "../markets/instrument-picker";
 import { CfdAccess } from "../markets/cfd-access";
 import { PanelTitle, cx } from "./shared";
 
-function presetResultLine(preset: StrategyPreset) {
+/** Every preset card: the free ones with their rules, the Pro ones without (fetched on choosing). */
+const PRESET_CARDS: Array<StrategyPreset | ProPresetListing> = [...STRATEGY_PRESETS, ...PRO_PRESET_LISTING];
+
+function presetResultLine(preset: StrategyPreset | ProPresetListing) {
   const result = preset.historicalResult;
   if (!result.tested) return "Not tested yet.";
   return `Tested: ${formatR(result.avgR)} per trade over ${result.outOfSampleTrades} trades; go-live gate ${result.passedGate ? "passed" : "not passed"}.`;
@@ -86,6 +89,11 @@ function reportPdfDetails(
 
 export function TesterPage() {
   const [presetId, setPresetId] = useState<string | null>(STRATEGY_PRESETS[0].id);
+  // Pro presets load from the server; the newest choice wins, and its error shows under the presets.
+  const presetTicket = useRef(0);
+  const [presetError, setPresetError] = useState<string | null>(null);
+  // A loaded Pro preset's favoured markets (Pro only: they come with its rules from the server).
+  const [presetMarkets, setPresetMarkets] = useState<{ name: string; markets: PresetMarket[]; avoid: string | null } | null>(null);
   const [definition, setDefinition] = useState<unknown>(STRATEGY_PRESETS[0].definition);
   const [definitionText, setDefinitionText] = useState(() => toJson(STRATEGY_PRESETS[0]));
   const [syntaxError, setSyntaxError] = useState<string | null>(null);
@@ -204,20 +212,48 @@ export function TesterPage() {
     }
   }
 
-  function choosePreset(preset: StrategyPreset) {
-    if (preset.plan === "pro" && usage?.planId !== "pro") {
+  async function choosePreset(preset: StrategyPreset | ProPresetListing) {
+    const ticket = ++presetTicket.current;
+    setPresetError(null);
+    // Locked here only when the plan is known to be Free; before it has loaded,
+    // the server decides (it refuses a Free account with the same message).
+    if (preset.plan === "pro" && usage && usage.planId !== "pro") {
+      setPresetMarkets(null);
       setLockedPreset(preset.name);
       return;
     }
+    let definition: unknown = "definition" in preset ? preset.definition : null;
+    let favoured: typeof presetMarkets = null;
+    if (!definition) {
+      // A Pro preset's rules come from the server, which checks the plan again.
+      try {
+        const loaded = (await testerApi.getProPreset(preset.id)).preset;
+        definition = loaded.definition;
+        favoured = loaded.markets?.length ? { name: loaded.name, markets: loaded.markets, avoid: loaded.avoid ?? null } : null;
+      } catch (cause) {
+        // A Free account refused by the server gets the usual upgrade line; anything else, the server's words.
+        if (ticket === presetTicket.current) {
+          if (/part of the Pro plan/.test(messageOf(cause))) {
+            setPresetMarkets(null);
+            setLockedPreset(preset.name);
+          } else setPresetError(messageOf(cause));
+        }
+        return;
+      }
+      // Another preset was chosen while this one loaded: that one wins.
+      if (ticket !== presetTicket.current) return;
+    }
+    setPresetMarkets(favoured);
     setLockedPreset(null);
     setPresetId(preset.id);
     setCurrentStrategyId(null);
-    applyDefinition(structuredClone(preset.definition));
+    applyDefinition(structuredClone(definition));
     setOutcome(null);
     setViewing(null);
   }
 
   function startBlank() {
+    setPresetMarkets(null);
     setPresetId(null);
     setCurrentStrategyId(null);
     applyDefinition(newStrategy());
@@ -323,6 +359,11 @@ export function TesterPage() {
     });
 
   function openStrategy(strategy: SavedStrategy) {
+    if (strategy.locked || !strategy.definition) {
+      setStrategyError(strategy.locked ?? "This strategy can't be opened.");
+      return;
+    }
+    setPresetMarkets(null);
     setPresetId(null);
     setCurrentStrategyId(strategy.id);
     applyDefinition(structuredClone(strategy.definition));
@@ -360,6 +401,8 @@ export function TesterPage() {
     setHistoryError(null);
     try {
       const { run: stored } = await testerApi.getRun(summary.id);
+      if (stored.locked || !stored.definition) throw new Error(stored.locked ?? "This test's rules are not available.");
+      setPresetMarkets(null);
       setPresetId(null);
       setCurrentStrategyId(null);
       applyDefinition(structuredClone(stored.definition));
@@ -380,11 +423,11 @@ export function TesterPage() {
           subtitle="Test a strategy on history it was not shaped around, with spread, slippage and commission included. Past results, not a prediction."
         />
         <div className="grid gap-3 md:grid-cols-3">
-          {STRATEGY_PRESETS.map((preset) => (
+          {PRESET_CARDS.map((preset) => (
             <button
               key={preset.id}
               type="button"
-              onClick={() => choosePreset(preset)}
+              onClick={() => void choosePreset(preset)}
               aria-pressed={preset.id === presetId}
               className={cx(
                 "rounded-md border p-3 text-left text-xs transition-colors",
@@ -406,6 +449,37 @@ export function TesterPage() {
             </button>
           ))}
         </div>
+        {presetError && <p className="micro-disclaimer red mt-3" role="alert">{presetError}</p>}
+        {presetMarkets && (
+          <div className="mt-3 rounded-md border border-brand-300/30 bg-brand-300/5 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12px] font-semibold text-zinc-100">
+                Favoured markets for {presetMarkets.name}{" "}
+                <span className="rounded border border-brand-300/40 px-1 py-px font-mono text-[9px] font-semibold tracking-wider text-brand-300">PRO</span>
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={running}
+                // A test takes up to four markets: the four best that made money.
+                onClick={() => setPairs(presetMarkets.markets.filter((market) => market.avgR > 0).slice(0, 4).map((market) => market.symbol))}
+              >
+                Test the best 4
+              </Button>
+            </div>
+            <ul className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {presetMarkets.markets.map((market) => (
+                <li key={market.symbol} className="flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/40 px-2.5 py-1.5 text-[11px]">
+                  <span className="font-mono text-zinc-100">{market.symbol}</span>
+                  <span className={cx("font-mono tabular-nums", market.avgR > 0 ? "text-emerald-300" : "text-rose-300")}>
+                    {formatR(market.avgR)} · {market.winRatePct.toFixed(0)}% wins · {market.trades} trades
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {presetMarkets.avoid && <p className="mt-2 text-[11px] leading-5 text-zinc-400">{presetMarkets.avoid}</p>}
+          </div>
+        )}
         {lockedPreset && (
           <p className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-brand-300/30 bg-brand-300/5 p-2.5 text-[12px] text-zinc-200" role="status">
             “{lockedPreset}” is part of the Pro plan.

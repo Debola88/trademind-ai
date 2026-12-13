@@ -28,6 +28,7 @@ import { EVENTS } from "@trademind/shared/analytics/events";
 import type { FlowResult } from "./account-flows";
 import { marketAccessFor } from "./market-access";
 import { normalizeRuleset, propRuleset } from "@trademind/shared/prop/rulesets";
+import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
 import type { ChallengeState } from "@trademind/shared/prop/guard";
 import { loadChallengeState } from "@trademind/api/lib/prop/guard-store";
 import { healthCurve, strategyHealth, type HealthPoint, type StrategyHealth } from "@trademind/shared/strategy-runner/health";
@@ -58,7 +59,7 @@ export type StrategiesDeps = {
   latestTests: typeof latestTestsByStrategy;
   performance: typeof deploymentPerformance;
   activate: (input: Parameters<typeof activateDeployment>[0]) => ReturnType<typeof activateDeployment>;
-  change: (userId: string, id: string, change: DeploymentAction, limits: { maxActive: number }) => ReturnType<typeof changeDeployment>;
+  change: (userId: string, id: string, change: DeploymentAction, limits: { maxActive: number; planId?: string }) => ReturnType<typeof changeDeployment>;
   getDeployment: typeof getDeployment;
   events: typeof listDeploymentEvents;
   signals: typeof listStrategySignals;
@@ -352,6 +353,7 @@ export async function activateFlow(user: AuthUser, body: unknown, deps = realStr
     instruments,
     mode,
     maxActive: limits.activeDeployments,
+    planId: getEntitlements(user).planId,
     brokerConnectionId: broker?.connectionId,
     limits: broker?.limits,
   });
@@ -397,6 +399,9 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
       if (limits.propChallenge !== "full") return { status: 403, body: { error: "Challenge Guard is part of Pro." } };
       const ruleset = input.rulesetId === "custom" ? normalizeRuleset(input.ruleset) : typeof input.rulesetId === "string" ? propRuleset(input.rulesetId) : null;
       if (!ruleset) return { status: 400, body: { error: "Choose a prop firm challenge." } };
+      if (ruleset.venue === "futures") {
+        return { status: 400, body: { error: "Challenge Guard works on accounts CorraTrade trades. Futures firms can only be simulated in the Strategy Tester." } };
+      }
       change = { action: "set_prop_challenge", ruleset };
     }
   } else if (input.action === "next_phase") {
@@ -406,7 +411,7 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
   } else {
     change = { action: input.action as "resume" | "stop" | "publish" };
   }
-  const deployment = await deps.change(user.id, id, change, { maxActive: limits.activeDeployments });
+  const deployment = await deps.change(user.id, id, change, { maxActive: limits.activeDeployments, planId: getEntitlements(user).planId });
   if (change.action === "publish") void track(user.id, EVENTS.strategyPublished, {});
   if (change.action === "pause") void track(user.id, EVENTS.strategyPaused, {});
   return { status: 200, body: { deployment } };
@@ -426,6 +431,9 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
     deps.marketChecks(user.id, id),
   ]);
   const challenge = deployment.propChallenge ? ((await deps.challengeStates?.([deployment])) ?? {})[deployment.id] ?? null : null;
+  // A Pro-only preset's rules are not shown once the account is no longer on Pro.
+  const { planId } = getEntitlements(user);
+  const rulesLocked = presetPlanBlock(planId, runningRules) ?? presetPlanBlock(planId, saved?.definition);
   return {
     status: 200,
     body: {
@@ -438,8 +446,9 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
       trades,
       performance: performance[id] ?? null,
       // Both rule sets, so the page can show exactly what publishing would change.
-      runningRules,
-      savedRules: saved?.definition ?? null,
+      runningRules: rulesLocked ? null : runningRules,
+      savedRules: rulesLocked ? null : saved?.definition ?? null,
+      rulesLocked,
       // Live results against the test of the same rules.
       forwardTest: forward ? forwardTestReport(forward.backtest, forward.liveR) : null,
       // The newest candle's check of each market it runs on.

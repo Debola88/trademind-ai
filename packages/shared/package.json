@@ -90,6 +90,10 @@
       "types": "./src/strategy-dsl/presets.d.mts",
       "import": "./src/strategy-dsl/presets.mjs"
     },
+    "./strategy-dsl/pro-presets": {
+      "types": "./src/strategy-dsl/pro-presets.d.mts",
+      "import": "./src/strategy-dsl/pro-presets.mjs"
+    },
     "./backtest/stability": {
       "types": "./src/backtest/stability.d.mts",
       "import": "./src/backtest/stability.mjs"
