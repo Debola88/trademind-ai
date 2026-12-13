@@ -20,20 +20,24 @@ const BASE_SQL = `
          s.definition->>'entryTimeframe' AS timeframe,
          u.email AS owner_email, u.username AS owner_username,
          t.completed_at AS tested_at, COALESCE(t.current, false) AS tested_current, t.run_id,
-         (t.report->'pooled'->>'trades')::int AS trades,
-         (t.report->'pooled'->>'winRatePct')::float AS win_rate,
-         (t.report->'pooled'->>'avgR')::float AS avg_r,
-         (t.report->'pooled'->>'ciLowR')::float AS ci_low,
-         (t.report->'pooled'->>'ciHighR')::float AS ci_high,
-         (t.report->'pooled'->>'profitFactor')::float AS profit_factor,
-         (t.report->'gate'->>'passed')::boolean AS gate_passed,
+         -- Only numbers the server produced by running the test itself (report.serverCheck,
+         -- see apps/web/src/lib/server/verified-test.ts); a browser's report is never shown here.
+         COALESCE(t.report->'serverCheck'->>'verified', '') = 'true' AS verified,
+         COALESCE(t.report->'serverCheck'->>'trades', t.report->'serverCheck'->>'tradeCount')::int AS trades,
+         (t.report->'serverCheck'->>'winRatePct')::float AS win_rate,
+         (t.report->'serverCheck'->>'avgR')::float AS avg_r,
+         (t.report->'serverCheck'->>'ciLowR')::float AS ci_low,
+         (t.report->'serverCheck'->>'ciHighR')::float AS ci_high,
+         (t.report->'serverCheck'->>'profitFactor')::float AS profit_factor,
+         (t.report->'serverCheck'->>'gatePassed')::boolean AS gate_passed,
+         (t.report->'serverCheck'->>'testedAt')::timestamptz AS verified_at,
          live.running, live.live_trades, live.live_wins, live.live_avg_r
     FROM tester_strategies AS s
     JOIN auth_users AS u ON u.id = s.user_id
     LEFT JOIN LATERAL (
       SELECT r.id AS run_id, r.report, r.completed_at, (v.definition = s.definition) AS current
         FROM tester_runs AS r JOIN tester_strategy_versions AS v ON v.id = r.version_id
-       WHERE r.status = 'completed' AND r.user_id = s.user_id
+       WHERE r.status = 'completed' AND r.user_id = s.user_id AND COALESCE(r.settings->>'check', '') = ''
          AND (v.strategy_id = s.id OR v.definition = s.definition)
        ORDER BY (v.definition = s.definition) DESC, r.completed_at DESC
        LIMIT 1
@@ -57,6 +61,7 @@ const BASE_SQL = `
 type Row = {
   id: string; name: string; user_id: string; created_at: Date; updated_at: Date; timeframe: string | null;
   owner_email: string; owner_username: string | null; tested_at: Date | null; tested_current: boolean; run_id: string | null;
+  verified: boolean; verified_at: Date | null;
   trades: number | null; win_rate: number | null; avg_r: number | null; ci_low: number | null; ci_high: number | null;
   profit_factor: number | null; gate_passed: boolean | null;
   running: number; live_trades: number; live_wins: number; live_avg_r: number | null;
@@ -77,6 +82,9 @@ function toStrategy(row: Row) {
           runId: row.run_id,
           testedAt: row.tested_at.toISOString(),
           current: row.tested_current,
+          /** The numbers below come from the server's own re-run; false means not checked yet (all null). */
+          verified: row.verified,
+          verifiedAt: row.verified_at?.toISOString() ?? null,
           trades: row.trades ?? 0,
           winRatePct: row.win_rate,
           avgR: row.avg_r,
@@ -84,7 +92,7 @@ function toStrategy(row: Row) {
           ciHighR: row.ci_high,
           profitFactor: row.profit_factor,
           gatePassed: row.gate_passed,
-          trusted: (row.trades ?? 0) >= MIN_TRUSTED_TRADES,
+          trusted: row.verified && (row.trades ?? 0) >= MIN_TRUSTED_TRADES,
         }
       : null,
     live: {
@@ -151,6 +159,16 @@ export async function listAllStrategies(query: StrategyListQuery, db: Db = getPo
     [like(query.q), like(query.owner), timeframe, gate, minTrades, running, (page - 1) * PAGE_SIZE],
   );
   return { strategies: result.rows.map(toStrategy), total: Number(result.rows[0]?.total ?? 0), page, pageSize: PAGE_SIZE };
+}
+
+/** Latest tests not yet run again on the server, newest first, for the "verify" batch; and how many there are. */
+export async function unverifiedLatestRuns(limit: number, db: Db = getPool()) {
+  const result = await db.query<{ id: string; run_id: string }>(
+    `SELECT x.id, x.run_id FROM (${BASE_SQL}) AS x WHERE x.run_id IS NOT NULL AND NOT x.verified ORDER BY x.tested_at DESC LIMIT $1`,
+    [limit],
+  );
+  const remaining = await db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM (${BASE_SQL}) AS x WHERE x.run_id IS NOT NULL AND NOT x.verified`);
+  return { runs: result.rows, remaining: remaining.rows[0]?.n ?? 0 };
 }
 
 /** One strategy in full: rules, versions, test runs, deployments and live trades. */

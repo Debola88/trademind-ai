@@ -48,6 +48,8 @@ const ACTION_LABELS: Record<string, string> = {
   "user.community.lift": "Lifted a mute or ban",
   "strategy.view": "Opened a strategy",
   "strategy.copy": "Copied a strategy",
+  "strategy.verify": "Verified a strategy's test",
+  "strategy.verify_batch": "Verified strategy tests",
   "staff.set": "Changed staff access",
   "staff.remove": "Removed staff access",
   "staff.presets": "Changed staff presets",

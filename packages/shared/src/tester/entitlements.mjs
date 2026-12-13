@@ -43,6 +43,10 @@ export const PLAN_LIMITS = Object.freeze({
     executionReport: false,
     // Parameter stability map in the tester.
     stabilityMap: false,
+    // Connecting MetaTrader with just a login and server, on CorraTrade's own
+    // MetaApi account (each account costs CorraTrade money). Free users can
+    // still connect MetaTrader with their own MetaApi token.
+    metatraderLogin: false,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -62,6 +66,7 @@ export const PLAN_LIMITS = Object.freeze({
     portfolioLab: true,
     executionReport: true,
     stabilityMap: true,
+    metatraderLogin: true,
   }),
 });
 
@@ -148,8 +153,18 @@ export const EDITABLE_LIMITS = Object.freeze([
   Object.freeze({ key: "translationsPerDay", label: "AI strategy write-ups per day", min: 0, max: 100, nullable: false }),
 ]);
 
+// Features the owner can switch on or off per plan, from the same screen.
+export const EDITABLE_SWITCHES = Object.freeze([
+  Object.freeze({
+    key: "metatraderLogin",
+    label: "MetaTrader 4/5 with just a login",
+    note: "Runs on CorraTrade's own MetaApi account, which is paid per account. Without it, traders can still connect MetaTrader with their own MetaApi token.",
+  }),
+]);
+
 /**
- * Checks owner-edited limits: { free?: { key: number|null }, pro?: {...} }.
+ * Checks owner-edited limits: { free?: { key: number|null|boolean }, pro?: {...} }.
+ * Numbers for EDITABLE_LIMITS, true/false for EDITABLE_SWITCHES.
  * Returns { ok: true, value } with only known, in-range keys, or { ok: false, error }.
  */
 export function validateLimitOverrides(input) {
@@ -161,6 +176,12 @@ export function validateLimitOverrides(input) {
     if (!planInput || typeof planInput !== "object") return { ok: false, error: `Send numbers for ${plan}.` };
     value[plan] = {};
     for (const key of Object.keys(planInput)) {
+      const toggle = EDITABLE_SWITCHES.find((item) => item.key === key);
+      if (toggle) {
+        if (typeof planInput[key] !== "boolean") return { ok: false, error: `${toggle.label} must be on or off.` };
+        value[plan][key] = planInput[key];
+        continue;
+      }
       const rule = EDITABLE_LIMITS.find((item) => item.key === key);
       if (!rule) return { ok: false, error: `"${key}" cannot be changed here.` };
       const raw = planInput[key];

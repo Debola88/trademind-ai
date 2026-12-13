@@ -30,6 +30,7 @@
     "./lib/market-data/oanda-candles.mjs": "./src/lib/market-data/oanda-candles.mjs",
     "./lib/consent/store": "./src/lib/consent/store.ts",
     "./lib/strategy-runner/deployments-store": "./src/lib/strategy-runner/deployments-store.ts",
+    "./lib/strategy-runner/drift-check": "./src/lib/strategy-runner/drift-check.ts",
     "./lib/prop/guard-store": "./src/lib/prop/guard-store.ts",
     "./lib/journal/store": "./src/lib/journal/store.ts",
     "./lib/telegram/config": "./src/lib/telegram/config.ts",

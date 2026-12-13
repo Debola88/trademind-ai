@@ -102,7 +102,7 @@ export function ReportView({
     return (
       <section className="panel">
         <PanelTitle title="No trades" subtitle="The rules never fired in the tested windows, or there was not enough history for one test window." />
-        <p className="micro-disclaimer">Try more pairs, a longer history, or looser rules. If part of the rules can never be true, the rule check under Your strategy points to it.</p>
+        <p className="micro-disclaimer">Try more pairs, a longer history, or looser rules. If part of the rules can never be true, the rule check under the Run test button points to it.</p>
       </section>
     );
   }

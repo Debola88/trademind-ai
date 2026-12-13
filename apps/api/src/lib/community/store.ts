@@ -19,7 +19,7 @@ import { can } from "@trademind/shared/permissions";
 import { getPool } from "../market-data-store";
 import { markNotificationsReadForLink, notify, telegramText } from "../mail/notifications";
 import { broadcastTelegram } from "../telegram/send";
-import { createStrategy, latestTestsByStrategy } from "../tester-store";
+import { createStrategy } from "../tester-store";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -310,21 +310,29 @@ export async function markRead(userId: string, channelId: string, db: Db = getPo
 }
 
 /** A frozen copy of a saved strategy for sharing: its rules and its latest test. */
-async function strategyAttachment(db: Db, userId: string, strategyId: string) {
+/**
+ * Results to show with a shared strategy, produced by the server itself
+ * (see apps/web/src/lib/server/verified-test.ts). Never taken from a report a
+ * browser sent. "unchecked": it has a test, but the server could not re-run it.
+ */
+export type SharedTest =
+  | { test: { tradeCount: number | null; avgR: number | null; profitFactor: number | null; gatePassed: boolean | null; testedAt: string; verified: true }; reason?: never }
+  | { test: null; reason: "untested" | "unchecked" };
+
+async function strategyAttachment(db: Db, userId: string, strategyId: string, shared: SharedTest | undefined) {
   const result = await db.query<{ name: string; definition: unknown }>("SELECT name, definition FROM tester_strategies WHERE id = $1 AND user_id = $2", [strategyId, userId]);
   const strategy = result.rows[0];
   if (!strategy) throw new CommunityError("That strategy was not found.", 404);
   const checked = validateStrategy(strategy.definition);
   if (!checked.valid) throw new CommunityError("Only valid strategies can be shared.", 400);
-  const tests = await latestTestsByStrategy(userId, db);
-  const test = tests[strategyId] ?? null;
   return {
     type: "strategy" as const,
     name: strategy.name,
     entryTimeframe: checked.definition.entryTimeframe,
     definition: checked.definition,
-    // Only results from a test of these exact rules, run on this platform, are shown.
-    test: test ? { tradeCount: test.tradeCount, avgR: test.avgR, profitFactor: test.profitFactor, gatePassed: test.gatePassed, testedAt: test.createdAt } : null,
+    // Only results the server produced by running these exact rules itself.
+    test: shared?.test ?? null,
+    ...(shared?.reason === "unchecked" ? { testStatus: "unchecked" as const } : {}),
   };
 }
 
@@ -416,7 +424,7 @@ async function tradeAttachment(db: Db, userId: string, ref: TradeRef): Promise<T
 export async function postMessage(
   userId: string,
   channelId: string,
-  input: { body: unknown; replyTo?: string | null; shareStrategyId?: string | null; shareTrade?: TradeRef | null },
+  input: { body: unknown; replyTo?: string | null; shareStrategyId?: string | null; shareTrade?: TradeRef | null; sharedTest?: SharedTest },
   db: Db = getPool(),
 ) {
   const me = await requireUsername(db, userId);
@@ -428,7 +436,7 @@ export async function postMessage(
   if (!prepared.ok) throw new CommunityError(prepared.error, 400);
   if (input.shareStrategyId && input.shareTrade) throw new CommunityError("Attach a strategy or a trade, not both.", 400);
   const attachment = input.shareStrategyId
-    ? await strategyAttachment(db, userId, input.shareStrategyId)
+    ? await strategyAttachment(db, userId, input.shareStrategyId, input.sharedTest)
     : input.shareTrade
       ? await tradeAttachment(db, userId, input.shareTrade)
       : null;
@@ -870,6 +878,8 @@ export async function setPinned(userId: string, messageId: string, pinned: boole
 
 /** A channel's pinned messages, newest pin first. Empty before migration 031. */
 export async function listPinned(userId: string, channelId: string, db: Db = getPool()): Promise<MessageView[]> {
+  // The same access rule as reading the channel (a direct message is for its two members).
+  await channelFor(db, userId, channelId);
   const result = await db
     .query<{ id: string; channel_id: string; author_id: string; username: string; display_name: string | null; body: string; reply_to: string | null; attachment: unknown; edited_at: Date | null; created_at: Date }>(
       `SELECT m.id, m.channel_id, m.author_id, u.username, u.display_name, m.body, m.reply_to, m.attachment, m.edited_at, m.created_at

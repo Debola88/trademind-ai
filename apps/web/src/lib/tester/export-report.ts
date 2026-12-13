@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { StrategyReport } from "@trademind/shared/backtest/report";
 import type { RSummary } from "@trademind/shared/strategy-validation";
+import { BRAND_NAME } from "@trademind/shared/brand";
 import { formatR, type CurvePoint } from "./format";
 
 export type ReportPdfDetails = {
@@ -148,7 +149,7 @@ function safeFilename(value: string) {
 }
 
 export function strategyReportPdfFilename(strategyName: string, createdAt: string) {
-  return `strategy-test-${safeFilename(strategyName)}-${reportDate(createdAt)}.pdf`;
+  return `${BRAND_NAME.toLowerCase()}-strategy-test-${safeFilename(strategyName)}-${reportDate(createdAt)}.pdf`;
 }
 
 export function createStrategyReportPdf(
@@ -157,6 +158,8 @@ export function createStrategyReportPdf(
   curve: CurvePoint[] = [],
 ) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
+  // What PDF readers show as the document's title, author and app (jsPDF's own name otherwise).
+  doc.setProperties({ title: `${details.strategyName} | ${BRAND_NAME} strategy test`, author: BRAND_NAME, creator: BRAND_NAME, subject: "Strategy test report" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const left = 14;
@@ -397,7 +400,7 @@ export function createStrategyReportPdf(
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
-    doc.text("TradeMind AI | Strategy Tester", left, pageHeight - 8);
+    doc.text(`${BRAND_NAME} | Strategy Tester`, left, pageHeight - 8);
     doc.text(`Page ${page} of ${totalPages}`, right, pageHeight - 8, { align: "right" });
   }
 

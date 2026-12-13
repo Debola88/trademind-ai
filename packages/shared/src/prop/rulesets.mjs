@@ -10,6 +10,9 @@
 // 23:00 UTC); 22 is used as the approximation.
 
 export const PROP_RULES_CHECKED_ON = "2026-12-09";
+// Added later from public rule summaries that agreed on these numbers; where
+// sources differed (daily loss on some account sizes), the stricter common one is used.
+const ADDED_2026_12_13 = "2026-12-13";
 
 /** @type {import("./rulesets.d.mts").PropRuleset[]} */
 export const PROP_RULESETS = [
@@ -55,6 +58,61 @@ export const PROP_RULESETS = [
       { name: "Step 2", profitTargetPct: 5, maxDailyLossPct: 5, maxLossPct: 10, maxLossType: "static", minTradingDays: 0, minProfitableDays: 3, maxDays: null, bestDayMaxSharePct: null },
     ],
     checkedOn: PROP_RULES_CHECKED_ON,
+  },
+  {
+    id: "fundingpips-2step",
+    firm: "FundingPips",
+    name: "FundingPips 2-Step",
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Step 1", profitTargetPct: 8, maxDailyLossPct: 5, maxLossPct: 10, maxLossType: "static", minTradingDays: 3, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+      { name: "Step 2", profitTargetPct: 5, maxDailyLossPct: 5, maxLossPct: 10, maxLossType: "static", minTradingDays: 3, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "alphacapital-pro-8",
+    firm: "Alpha Capital",
+    name: "Alpha Capital Alpha Pro 8%",
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Phase 1", profitTargetPct: 8, maxDailyLossPct: 4, maxLossPct: 8, maxLossType: "static", minTradingDays: 3, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+      { name: "Phase 2", profitTargetPct: 5, maxDailyLossPct: 4, maxLossPct: 8, maxLossType: "static", minTradingDays: 3, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "fxify-2phase",
+    firm: "FXIFY",
+    name: "FXIFY Two-Phase",
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Phase 1", profitTargetPct: 10, maxDailyLossPct: 4, maxLossPct: 10, maxLossType: "static", minTradingDays: 5, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+      { name: "Phase 2", profitTargetPct: 5, maxDailyLossPct: 4, maxLossPct: 10, maxLossType: "static", minTradingDays: 5, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "e8-classic",
+    firm: "E8 Markets",
+    name: "E8 Markets Classic (2-step)",
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Phase 1", profitTargetPct: 8, maxDailyLossPct: 4, maxLossPct: 8, maxLossType: "static", minTradingDays: 0, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+      { name: "Phase 2", profitTargetPct: 4, maxDailyLossPct: 4, maxLossPct: 8, maxLossType: "static", minTradingDays: 0, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
+  },
+  {
+    id: "blueguardian-standard-2step",
+    firm: "Blue Guardian",
+    name: "Blue Guardian Standard 2-Step",
+    dayResetUtcHour: 22,
+    phases: [
+      { name: "Phase 1", profitTargetPct: 8, maxDailyLossPct: 4, maxLossPct: 8, maxLossType: "static", minTradingDays: 3, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+      { name: "Phase 2", profitTargetPct: 4, maxDailyLossPct: 4, maxLossPct: 8, maxLossType: "static", minTradingDays: 3, minProfitableDays: 0, maxDays: null, bestDayMaxSharePct: null },
+    ],
+    checkedOn: ADDED_2026_12_13,
   },
 ];
 

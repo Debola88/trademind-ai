@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { csvCell } from "@trademind/shared/csv";
 import { cn } from "../ui/button";
 import { StackTable } from "../ui/stack-table";
 import { useAdminApi } from "./admin-shell";
@@ -61,10 +62,7 @@ export function useAdminList<T>(endpoint: string) {
 
 function toCsv<Row>(columns: Column<Row>[], rows: Row[]) {
   const usable = columns.filter((column) => column.csv);
-  const escape = (value: unknown) => {
-    const text = value === null || value === undefined ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
+  const escape = csvCell;
   return [usable.map((column) => escape(column.label)).join(","), ...rows.map((row) => usable.map((column) => escape(column.csv!(row))).join(","))].join("\n");
 }
 

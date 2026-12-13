@@ -143,13 +143,18 @@ export async function deleteStrategy(userId: string, id: string, db: Db = getPoo
  */
 export type RunSettings = { testDays: number; check?: "costs" | "grid" };
 
+/** Hidden check runs (overfit check, stability map) one user may start per hour. */
+export const CHECK_RUNS_PER_HOUR = 20;
+
 export type StartedRun = { runId: string; used: number; limit: number | null };
 
 const MONTH_START_SQL = "date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
 
-// Failed runs and runs abandoned for over two hours do not use a credit.
+// Failed runs, runs abandoned for over two hours and hidden check runs (which
+// are free) do not use a credit.
 const COUNTED_RUNS_SQL = `user_id = $1
   AND created_at >= ${MONTH_START_SQL}
+  AND COALESCE(settings->>'check', '') = ''
   AND (status = 'completed'
        OR (status = 'started' AND created_at > now() - interval '2 hours'))`;
 
@@ -222,7 +227,18 @@ export async function startRun(
       [input.userId],
     );
     const used = Number(counted.rows[0]?.count ?? 0);
-    if (input.testsPerMonth !== null && used >= input.testsPerMonth) {
+    if (input.settings.check) {
+      // Check runs are free, so they are capped by the hour instead: each one downloads candles.
+      const recent = await owned.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM tester_runs
+          WHERE user_id = $1 AND settings->>'check' IS NOT NULL AND created_at > now() - interval '1 hour'`,
+        [input.userId],
+      );
+      if (Number(recent.rows[0]?.count ?? 0) >= CHECK_RUNS_PER_HOUR) {
+        await owned.query("ROLLBACK");
+        throw new TesterError(`You have run ${CHECK_RUNS_PER_HOUR} checks in the last hour. Wait a little and try again.`, 429);
+      }
+    } else if (input.testsPerMonth !== null && used >= input.testsPerMonth) {
       await owned.query("ROLLBACK");
       throw new TesterError(
         `You have used all ${input.testsPerMonth} tests for this month. They reset on the 1st (UTC).`,
@@ -247,7 +263,7 @@ export async function startRun(
       [input.userId, versionId, pairs, JSON.stringify(input.settings)],
     );
     await owned.query("COMMIT");
-    return { runId: run.rows[0].id, used: used + 1, limit: input.testsPerMonth };
+    return { runId: run.rows[0].id, used: input.settings.check ? used : used + 1, limit: input.testsPerMonth };
   } catch (error) {
     if (!(error instanceof TesterError)) {
       try {
@@ -347,7 +363,8 @@ export async function completeRun(userId: string, runId: string, report: unknown
   assertReportShape(report);
   const result = await db.query(
     `UPDATE tester_runs
-     SET status = 'completed', report = $3::jsonb, completed_at = now()
+     -- serverCheck is written only by the server (see verified-test.ts); a browser cannot plant one.
+     SET status = 'completed', report = $3::jsonb - 'serverCheck', completed_at = now()
      WHERE id = $1 AND user_id = $2 AND status = 'started'
      RETURNING id`,
     [runId, userId, JSON.stringify(report)],

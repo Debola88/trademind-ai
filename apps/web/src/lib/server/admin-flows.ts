@@ -1,3 +1,4 @@
+import { csvCell } from "@trademind/shared/csv";
 import type { AuthUser } from "@trademind/api/lib/auth";
 import { deleteAccount, issueToken } from "@trademind/api/lib/account-store";
 import { accountInviteEmail, buildLink, passwordResetEmail, sendEmail, verificationEmail } from "@trademind/api/lib/email";
@@ -13,7 +14,8 @@ import { getTradingHealth, listAllDeployments, pauseDeploymentAsStaff } from "@t
 import { setBrokerTradingPause } from "@trademind/api/lib/admin/platform";
 import { changeChannel, getCommunityAdmin, liftRestriction, restrictUser } from "@trademind/api/lib/admin/community";
 import { createAnnouncement, endAnnouncement, listAnnouncements } from "@trademind/api/lib/admin/announcements";
-import { getStrategyDetail, listAllStrategies } from "@trademind/api/lib/admin/strategies";
+import { getStrategyDetail, listAllStrategies, unverifiedLatestRuns } from "@trademind/api/lib/admin/strategies";
+import { verifyRun } from "./verified-test";
 import { listStaff, removeStaffAccess, setStaffAccess, getStaffPresets, saveStaffPresets } from "@trademind/api/lib/admin/staff";
 import {
   addNote,
@@ -277,6 +279,50 @@ export async function strategyDetailFlow(admin: AuthUser, id: string): Promise<A
   };
 }
 
+/**
+ * Runs a strategy's latest test again on the server so the console shows
+ * verified numbers (once per test; later views reuse the result). Recorded.
+ */
+export function verifyStrategyFlow(id: string, deps = { detail: getStrategyDetail, verify: verifyRun }): Promise<AdminFlowResult> {
+  return guard(async () => {
+    if (!UUID.test(id)) return { status: 404, body: { error: "That strategy was not found." } };
+    const detail = await deps.detail(id);
+    if (!detail) return { status: 404, body: { error: "That strategy was not found." } };
+    const runId = detail.strategy.test?.runId;
+    if (!runId) return { status: 409, body: { error: "This strategy has no finished test to verify." } };
+    const result = await deps.verify(runId);
+    if (!result.test) {
+      return { status: 503, body: { error: "The test could not be run again within 40 seconds. Try again, or verify it later." } };
+    }
+    return { status: 200, body: { test: result.test }, audit: { action: "strategy.verify", target: id, detail: { runId } } };
+  });
+}
+
+/** Time the batch may spend: under the route's 60-second limit, leaving room for one more test. */
+const BATCH_BUDGET_MS = 15_000;
+
+/** Verifies the newest unverified latest tests for as long as the time budget allows. Recorded. */
+export function verifyStrategiesBatchFlow(deps = { pending: unverifiedLatestRuns, verify: verifyRun, now: () => Date.now() }): Promise<AdminFlowResult> {
+  return guard(async () => {
+    const started = deps.now();
+    const { runs, remaining } = await deps.pending(25);
+    let verified = 0;
+    let failed = 0;
+    for (const run of runs) {
+      if (deps.now() - started > BATCH_BUDGET_MS) break;
+      const result = await deps.verify(run.run_id);
+      if (result.test) verified += 1;
+      else failed += 1;
+    }
+    const left = Math.max(0, remaining - verified);
+    return {
+      status: 200,
+      body: { verified, failed, remaining: left },
+      audit: verified + failed > 0 ? { action: "strategy.verify_batch", target: null, detail: { verified, failed } } : undefined,
+    };
+  });
+}
+
 /** Copies a user's strategy into the admin's own list (their own records are untouched). */
 export function copyStrategyFlow(admin: AuthUser, id: string): Promise<AdminFlowResult> {
   return guard(async () => {
@@ -332,10 +378,7 @@ export const paymentsFlow = async (query: URLSearchParams): Promise<AdminFlowRes
 /** The whole payments ledger as CSV (amounts in major units), for the accountant. Recorded. */
 export async function paymentsExportFlow(query: URLSearchParams): Promise<AdminFlowResult> {
   const { payments } = await listPayments({ currency: query.get("currency"), status: query.get("status"), provider: query.get("provider"), all: true });
-  const escape = (value: unknown) => {
-    const text = value === null || value === undefined ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
+  const escape = csvCell;
   const header = ["date", "provider", "reference", "status", "currency", "amount", "email", "username", "subscription"];
   const lines = payments.map((row) =>
     [row.occurredAt, row.provider, row.reference, row.status, row.currency, (row.amount / 100).toFixed(2), row.email, row.username, row.subscription].map(escape).join(","),

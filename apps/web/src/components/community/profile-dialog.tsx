@@ -150,7 +150,7 @@ export function ProfileView({
                     <span className="min-w-0">
                       <span className="block truncate text-zinc-200">{item.name}</span>
                       <span className="font-mono text-zinc-500 tabular-nums">
-                        {item.entryTimeframe}{item.test ? ` · ${item.test.tradeCount ?? 0} trades · ${signedR(item.test.avgR)} · PF ${ratio(item.test.profitFactor)}` : " · not tested"}
+                        {item.entryTimeframe}{item.test ? ` · ${item.test.tradeCount ?? 0} trades · ${signedR(item.test.avgR)} · PF ${ratio(item.test.profitFactor)}${item.test.verified ? " · verified" : " · not verified"}` : " · not tested"}
                       </span>
                     </span>
                     <button type="button" className="shrink-0 text-brand-300 hover:underline" onClick={() => { onOpenChannel(item.channelId); onDone?.(); }}>View</button>

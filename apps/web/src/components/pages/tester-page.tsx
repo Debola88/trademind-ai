@@ -455,26 +455,6 @@ export function TesterPage() {
             </div>
           }
         />
-        {validation.valid && syntaxError === null ? (
-          <>
-            {!neverTrades && <p className="micro-disclaimer green">The strategy is valid.</p>}
-            {ruleCheck && <RuleCheck result={ruleCheck} blocked={neverTrades} />}
-          </>
-        ) : (
-          <ul role="alert" className="list-disc space-y-1 pl-5 text-xs text-rose-300">
-            {syntaxError && <li>That is not valid JSON: {syntaxError}</li>}
-            {!syntaxError &&
-              !validation.valid &&
-              validation.errors.slice(0, 6).map((item) => (
-                <li key={`${item.path}-${item.message}`}>
-                  {item.path ? <code>{item.path}</code> : "strategy"}: {item.message}
-                </li>
-              ))}
-            {!syntaxError && !validation.valid && validation.errors.length > 6 && (
-              <li>…and {validation.errors.length - 6} more.</li>
-            )}
-          </ul>
-        )}
       </section>
 
       {tab === "builder" ? (
@@ -490,7 +470,7 @@ export function TesterPage() {
         )
       ) : (
         <section className="panel">
-          <PanelTitle title="Strategy definition (JSON)" subtitle="Errors appear as you type." />
+          <PanelTitle title="Strategy definition (JSON)" subtitle="Errors appear under the Run test button as you type." />
           <Textarea
             aria-label="Strategy definition in JSON"
             value={definitionText}
@@ -540,9 +520,32 @@ export function TesterPage() {
             </Button>
           )}
         </div>
+        {/* The strategy check sits right under the button, where it explains why a run is blocked. */}
+        <div className="mt-3">
+          {validation.valid && syntaxError === null ? (
+            <>
+              {!neverTrades && <p className="micro-disclaimer green">The strategy is valid.</p>}
+              {ruleCheck && <RuleCheck result={ruleCheck} blocked={neverTrades} />}
+            </>
+          ) : (
+            <ul role="alert" className="list-disc space-y-1 pl-5 text-xs text-rose-300">
+              {syntaxError && <li>That is not valid JSON: {syntaxError}</li>}
+              {!syntaxError &&
+                !validation.valid &&
+                validation.errors.slice(0, 6).map((item) => (
+                  <li key={`${item.path}-${item.message}`}>
+                    {item.path ? <code>{item.path}</code> : "strategy"}: {item.message}
+                  </li>
+                ))}
+              {!syntaxError && !validation.valid && validation.errors.length > 6 && (
+                <li>…and {validation.errors.length - 6} more.</li>
+              )}
+            </ul>
+          )}
+        </div>
         {usage && <p className="micro-disclaimer">{usageLine(usage)}</p>}
         {!daysValid && <p className="micro-disclaimer red">Use a whole number of days from 7 to 365.</p>}
-        {neverTrades && !running && <p className="micro-disclaimer red">These rules can never open a trade. Fix the problems listed under Your strategy first.</p>}
+        {neverTrades && !running && <p className="micro-disclaimer red">These rules can never open a trade. Fix the problems listed above first.</p>}
         {running && (
           <p role="status" className="micro-disclaimer">
             <LoaderCircle className="mr-1 inline h-3.5 w-3.5 animate-spin align-[-2px]" aria-hidden="true" />

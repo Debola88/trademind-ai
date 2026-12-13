@@ -78,7 +78,12 @@ test("places are described in words", () => {
 
 test("Pro-only preset: Free accounts are refused its rules, even renamed; Pro and other rules are fine", async () => {
   const { getPreset, presetPlanBlock, PRO_PRESET_IDS } = await import("../packages/shared/src/strategy-dsl/presets.mjs");
-  assert.deepEqual([...PRO_PRESET_IDS], ["rsi2-index-pullback"]);
+  assert.deepEqual([...PRO_PRESET_IDS], ["rsi2-index-pullback", "daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier"]);
+  for (const id of ["daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier"]) {
+    const hourly = getPreset(id).definition;
+    assert.match(presetPlanBlock("free", hourly), /part of the Pro plan/, id);
+    assert.equal(presetPlanBlock("pro", hourly), null, id);
+  }
   const rsi2 = getPreset("rsi2-index-pullback").definition;
   assert.match(presetPlanBlock("free", rsi2), /part of the Pro plan/);
   assert.match(presetPlanBlock("free", { ...rsi2, meta: { name: "My own idea" } }), /part of the Pro plan/, "renaming does not get around it");

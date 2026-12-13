@@ -28,6 +28,13 @@ const MT4 = ["mt4"] as BrokerPlatform[];
 const MT_CT = ["mt4", "mt5", "ctrader"] as BrokerPlatform[];
 const CENT_NOTE = "Cent accounts (balance shown in USC) can't be used, because orders are sized in your account's real currency. Use a standard, raw or zero-spread account.";
 
+// Prop firms give a trading account (login, password, server) once a challenge
+// is bought; it connects like any other account on the same platform.
+const PROP_NOTE =
+  "Prop firm account: connect the challenge account the firm emailed you (login, password and server). Challenge accounts are usually demo accounts at the firm, so choose Practice. Turn on Challenge Guard on the strategy so it stops before the firm's daily or total loss limit. Some firms refuse payouts when many traders place identical trades, so check the firm's rules on automated trading and copy trading first.";
+const MT5 = ["mt5"] as BrokerPlatform[];
+const MT5_CT = ["mt5", "ctrader"] as BrokerPlatform[];
+
 const viaMt = (id: string, name: string, extra: Partial<DirectoryBroker> = {}): DirectoryBroker => ({ id, name, aliases: [], platforms: MT, routes: ["metaapi"], ...extra });
 const viaApi = (id: string, name: string, route: BrokerId, aliases: string[] = []): DirectoryBroker => ({ id, name, aliases, platforms: ["api"], routes: [route] });
 const viaMtOrCtrader = (id: string, name: string, extra: Partial<DirectoryBroker> = {}): DirectoryBroker => ({ id, name, aliases: [], platforms: MT_CT, routes: ["ctrader", "metaapi"], ...extra });
@@ -74,6 +81,15 @@ export const BROKER_DIRECTORY: DirectoryBroker[] = [
   viaMt("ultima", "Ultima Markets"),
   viaMt("vantage", "Vantage", { aliases: ["Vantage Markets", "Vantage FX"], note: "Some accounts show symbols with a \"+\" on the end (EURUSD+); they are matched automatically." }),
   viaMt("xm", "XM", { aliases: ["XM Global", "Trading Point"] }),
+  // Prop firms (listed with everything else, by name).
+  viaMtOrCtrader("ftmo", "FTMO", { note: PROP_NOTE }),
+  viaMtOrCtrader("fundednext", "FundedNext", { aliases: ["Funded Next"], note: PROP_NOTE }),
+  viaMt("the5ers", "The5ers", { aliases: ["The 5ers", "Five Percent Online"], platforms: MT5, note: PROP_NOTE }),
+  viaMt("fundingpips", "FundingPips", { aliases: ["Funding Pips"], platforms: MT5, note: PROP_NOTE }),
+  viaMtOrCtrader("alphacapital", "Alpha Capital", { aliases: ["Alpha Capital Group"], platforms: MT5_CT, note: PROP_NOTE }),
+  viaMt("fxify", "FXIFY", { note: PROP_NOTE }),
+  viaMtOrCtrader("e8markets", "E8 Markets", { aliases: ["E8 Funding", "E8"], platforms: MT5_CT, note: PROP_NOTE }),
+  viaMt("blueguardian", "Blue Guardian", { platforms: MT5, note: PROP_NOTE }),
 ].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 
 /** Plain steps for connecting a named broker through one route. */

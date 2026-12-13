@@ -30,6 +30,8 @@ export type BrokersOverview = {
   directory: DirectoryBroker[];
   /** True when traders can connect MetaTrader with just their login (the site's own MetaApi). */
   metatraderLogin?: boolean;
+  /** This user's plan includes MetaTrader by login (Pro). */
+  metatraderLoginAllowed?: boolean;
   connections: ConnectionView[];
   liveEnabled: boolean;
   halted: boolean;

@@ -15,16 +15,69 @@ type Candidate = {
   id: string;
   user_id: string;
   name: string;
-  avg_r: string | null;
-  std_r: string | null;
+  run_id: string | null;
+  /** The server's own re-run of the test (report.serverCheck), when it has one with a spread. */
+  verified_avg_r: string | null;
+  verified_std_r: string | null;
+  /** The test as the author's browser reported it: used only until the server has verified it. */
+  reported_avg_r: string | null;
+  reported_std_r: string | null;
   live_r: string[] | null;
 };
 
-export async function pauseDriftedStrategies(db: Db = getPool(), deps: { notify: typeof notify } = { notify }) {
+/** Runs a stored test again on the server; the job route supplies it (the test runner lives in the web app). */
+export type TestVerifier = (runId: string, options: { timeLimitMs: number }) => Promise<{ test: { avgR: number | null; stdR?: number | null } | null }>;
+
+let registeredVerifier: TestVerifier | null = null;
+
+/** Called by the web app before running jobs, so this check can verify tests it finds unverified. */
+export function setTestVerifier(verifier: TestVerifier | null) {
+  registeredVerifier = verifier;
+}
+
+/** Time the check may spend verifying tests in one run (each takes a few seconds). */
+export const VERIFY_BUDGET_MS = 15_000;
+
+/**
+ * The test numbers to compare live trades with. Verified numbers (CorraTrade
+ * ran the test itself) are used whenever they exist; an unverified test is
+ * verified now when time allows. Until then the author's own report is used,
+ * so no running strategy loses its protection. That report can only affect
+ * the author's own strategy.
+ */
+async function baseline(row: Candidate, verify: TestVerifier | null, timeLeft: () => number) {
+  const number = (value: string | null | undefined) => (value === null || value === undefined || value === "" ? null : Number(value));
+  if (row.verified_avg_r !== null && row.verified_std_r !== null) {
+    return { avgR: number(row.verified_avg_r), stdR: number(row.verified_std_r), verified: true };
+  }
+  // At least 3 seconds left, or the test is not started: a test cannot be stopped part-way through one market.
+  if (row.run_id && verify && timeLeft() >= 3_000) {
+    try {
+      const result = await verify(row.run_id, { timeLimitMs: timeLeft() });
+      if (result.test && result.test.stdR != null) return { avgR: result.test.avgR, stdR: result.test.stdR, verified: true };
+    } catch (error) {
+      console.warn("A strategy's test could not be verified for the drift check.", error);
+    }
+  }
+  return { avgR: number(row.reported_avg_r), stdR: number(row.reported_std_r), verified: false };
+}
+
+export async function pauseDriftedStrategies(
+  db: Db = getPool(),
+  deps: { notify: typeof notify; verify?: TestVerifier | null; now?: () => number; budgetMs?: number } = { notify },
+) {
+  const verify = deps.verify === undefined ? registeredVerifier : deps.verify;
+  const now = deps.now ?? Date.now;
+  const started = now();
+  // The caller passes what is left of its own time limit; verifying is skipped when there is none.
+  const budget = Math.min(deps.budgetMs ?? VERIFY_BUDGET_MS, VERIFY_BUDGET_MS);
+  const timeLeft = () => budget - (now() - started);
   const candidates = await db.query<Candidate>(
-    `SELECT d.id, d.user_id, d.name,
-            test.report->'pooled'->>'avgR' AS avg_r,
-            test.report->'pooled'->>'stdR' AS std_r,
+    `SELECT d.id, d.user_id, d.name, test.id AS run_id,
+            test.report->'serverCheck'->>'avgR' AS verified_avg_r,
+            test.report->'serverCheck'->>'stdR' AS verified_std_r,
+            test.report->'pooled'->>'avgR' AS reported_avg_r,
+            test.report->'pooled'->>'stdR' AS reported_std_r,
             ARRAY(
               SELECT r::text FROM (
                 SELECT t.pnl_usd / NULLIF(t.risk_usd, 0) AS r, t.closed_at
@@ -38,8 +91,8 @@ export async function pauseDriftedStrategies(db: Db = getPool(), deps: { notify:
             ) AS live_r
        FROM strategy_deployments AS d
        LEFT JOIN LATERAL (
-         SELECT report FROM tester_runs
-          WHERE version_id = d.version_id AND status = 'completed'
+         SELECT id, report FROM tester_runs
+          WHERE version_id = d.version_id AND status = 'completed' AND COALESCE(settings->>'check', '') = ''
           ORDER BY created_at DESC LIMIT 1
        ) AS test ON true
       WHERE d.status = 'active' AND d.mode IN ('paper', 'broker')`,
@@ -47,9 +100,17 @@ export async function pauseDriftedStrategies(db: Db = getPool(), deps: { notify:
 
   const paused: string[] = [];
   let warned = 0;
+  let verifiedNow = 0;
+  let unverified = 0;
   for (const row of candidates.rows) {
-    const number = (value: string | null) => (value === null || value === "" ? null : Number(value));
-    const drift = liveDrift({ avgR: number(row.avg_r), stdR: number(row.std_r) }, (row.live_r ?? []).map(Number));
+    const live = (row.live_r ?? []).map(Number);
+    // Nothing to compare yet: no need to spend time verifying.
+    if (live.length === 0) continue;
+    const hadCheck = row.verified_avg_r !== null && row.verified_std_r !== null;
+    const test = await baseline(row, verify, timeLeft);
+    if (test.verified && !hadCheck) verifiedNow += 1;
+    if (!test.verified && row.run_id) unverified += 1;
+    const drift = liveDrift({ avgR: test.avgR, stdR: test.stdR }, live);
     // Strategy Health "Watch": below the test, but not far enough to pause. A
     // heads-up at most once every 10 trades, so a long rough patch is not a stream of messages.
     if (drift.status === "ok" && drift.z !== null && drift.z < -HEALTH_WATCH_Z) {
@@ -98,5 +159,5 @@ export async function pauseDriftedStrategies(db: Db = getPool(), deps: { notify:
     );
     paused.push(row.id);
   }
-  return { checked: candidates.rows.length, paused: paused.length, warned };
+  return { checked: candidates.rows.length, paused: paused.length, warned, verifiedNow, unverified };
 }

@@ -6,6 +6,9 @@ import { badId, isUuid } from "../../../../../../lib/server/tester-http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Sharing a strategy re-runs its test on the server (see verified-test.ts), up to 40 seconds.
+export const maxDuration = 60;
+
 type Context = { params: Promise<{ id: string }> };
 
 /** ?after=<time> for new messages (polling), ?before=<time> for older ones. */

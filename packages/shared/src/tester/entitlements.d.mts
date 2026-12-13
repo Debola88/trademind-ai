@@ -23,6 +23,8 @@ export type PlanLimits = {
   executionReport: boolean;
   /** The tester's parameter stability map. */
   stabilityMap: boolean;
+  /** MetaTrader connected by login on CorraTrade's own MetaApi account. */
+  metatraderLogin: boolean;
   /** Trade journal insights shown; null for all. */
   journalInsights: number | null;
 };
@@ -49,7 +51,9 @@ export declare function authorizeStrategy(
 ): { ok: true } | { ok: false; status: number; message: string };
 
 export type EditableLimitKey = "historyDays" | "testsPerMonth" | "savedStrategies" | "activeDeployments" | "translationsPerDay";
-export type LimitOverrides = Partial<Record<"free" | "pro", Partial<Record<EditableLimitKey, number | null>>>>;
+export type EditableSwitchKey = "metatraderLogin";
+export type LimitOverrides = Partial<Record<"free" | "pro", Partial<Record<EditableLimitKey, number | null> & Record<EditableSwitchKey, boolean>>>>;
+export declare const EDITABLE_SWITCHES: ReadonlyArray<{ key: EditableSwitchKey; label: string; note: string }>;
 export declare const EDITABLE_LIMITS: ReadonlyArray<{ key: EditableLimitKey; label: string; min: number; max: number; nullable: boolean }>;
 export declare function validateLimitOverrides(input: unknown): { ok: true; value: LimitOverrides } | { ok: false; error: string };
 export declare function applyLimitOverrides(overrides: unknown): Readonly<{ free: PlanLimits; pro: PlanLimits }>;

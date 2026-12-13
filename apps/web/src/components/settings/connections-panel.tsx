@@ -146,7 +146,14 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
             ) : loginMode ? (
               <>
                 {named?.note && <p className="rounded-md border border-amber-400/20 bg-amber-950/10 p-2.5 text-[11px] leading-5 text-amber-200/90">{named.note}</p>}
-                <MetaTraderLoginForm environment={environment} named={named} onBusyChange={setLoginBusy} onConnected={onConnected} />
+                {overview.metatraderLoginAllowed === false ? (
+                  <div className="rounded-md border border-zinc-800 p-3 text-[11px] leading-5 text-zinc-300">
+                    Connecting MetaTrader with just your login and server is part of <strong className="text-zinc-100">Pro</strong>.
+                    <a href="/billing" className="primary-button mt-3 inline-flex">Upgrade to Pro</a>
+                  </div>
+                ) : (
+                  <MetaTraderLoginForm environment={environment} named={named} onBusyChange={setLoginBusy} onConnected={onConnected} />
+                )}
                 {!loginBusy && (
                   <button type="button" onClick={() => setOwnApp(true)} className="block text-[11px] text-brand-300 hover:underline">
                     I have my own MetaApi account: connect with its token instead

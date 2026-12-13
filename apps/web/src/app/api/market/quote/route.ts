@@ -33,7 +33,8 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error(`Unable to fetch the current ${instrument.symbol} quote.`, error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "The current quote is unavailable." },
+      // The cause is logged above; it can name server settings, so it is not shown.
+      { error: "The current quote is unavailable. Try again in a moment." },
       { status: 503 },
     );
   }

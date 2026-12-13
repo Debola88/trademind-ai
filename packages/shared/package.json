@@ -58,6 +58,10 @@
       "types": "./src/execution/quality.d.mts",
       "import": "./src/execution/quality.mjs"
     },
+    "./csv": {
+      "types": "./src/csv.d.mts",
+      "import": "./src/csv.mjs"
+    },
     "./portfolio/lab": {
       "types": "./src/portfolio/lab.d.mts",
       "import": "./src/portfolio/lab.mjs"

@@ -109,6 +109,7 @@ export function comparisonRows(
     { label: "Portfolio Lab: strategies as one account, sizing advice", free: plans.free.portfolioLab ? "Included" : "Not included", pro: plans.pro.portfolioLab ? "Included" : "Not included" },
     { label: "Execution quality: slippage per broker account", free: plans.free.executionReport ? "Included" : "Not included", pro: plans.pro.executionReport ? "Included" : "Not included" },
     { label: "Parameter stability map", free: plans.free.stabilityMap ? "Included" : "Not included", pro: plans.pro.stabilityMap ? "Included" : "Not included" },
+    { label: "MetaTrader 4/5 with just your login", free: plans.free.metatraderLogin ? "Included" : "Not included", pro: plans.pro.metatraderLogin ? "Included" : "Not included" },
     ...(telegramEnabled
       ? [{ label: "Telegram alerts and one-tap approvals", free: plans.free.telegramAlerts ? "Included" : "Not included", pro: plans.pro.telegramAlerts ? "Included" : "Not included" }]
       : []),

@@ -13,7 +13,25 @@ import { ReportView } from "../tester/report-view";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { dateTime, day, num, pct, Pill, rValue, Section } from "./admin-format";
 
-type Run = { id: string; version_id: string; pairs: string[]; status: string; created_at: string; completed_at: string | null; report: (StrategyReport & { curve?: CurvePoint[] }) | null };
+/** The server's own re-run of a test (see verified-test.ts). */
+type ServerCheck = { tradeCount: number | null; avgR: number | null; profitFactor: number | null; gatePassed: boolean | null; testedAt: string; verified: true };
+type Run = {
+  id: string;
+  version_id: string;
+  pairs: string[];
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  report: (StrategyReport & { curve?: CurvePoint[]; serverCheck?: ServerCheck }) | null;
+};
+
+/** The author's report differs from the server's re-run by more than data moving on would explain. */
+function reportDiffers(report: StrategyReport, check: ServerCheck) {
+  const trades = report.tradeCount ?? 0;
+  const tradeGap = Math.abs(trades - (check.tradeCount ?? 0)) > Math.max(3, trades * 0.05);
+  const rGap = report.pooled?.avgR != null && check.avgR != null && Math.abs(report.pooled.avgR - check.avgR) > 0.05;
+  return tradeGap || rGap;
+}
 type Detail = {
   strategy: AdminStrategyRow;
   definition: unknown;
@@ -30,13 +48,29 @@ export function StrategyDetailPage({ id, canCopy }: { id: string; canCopy: boole
   const [notice, setNotice] = useState("");
   const [openRun, setOpenRun] = useState<string | null>(null);
   const [showJson, setShowJson] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
     call<Detail>(`/api/admin/strategies/${id}`).then((result) => {
       setData(result);
-      setOpenRun(result.runs.find((run) => run.status === "completed")?.id ?? null);
+      setOpenRun((current) => current ?? result.runs.find((run) => run.status === "completed")?.id ?? null);
     }, (cause) => setError(cause instanceof Error ? cause.message : "This strategy could not be loaded."));
-  }, [call, id]);
+  }, [call, id, version]);
+
+  async function verify() {
+    setVerifying(true);
+    setNotice("");
+    try {
+      await call(`/api/admin/strategies/${id}/verify`, { method: "POST" });
+      setNotice("Verified: CorraTrade ran the latest test again on its own servers. The numbers below are its own.");
+      setVersion((value) => value + 1);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "The test could not be verified right now.");
+    } finally {
+      setVerifying(false);
+    }
+  }
 
   if (error) return <p className="text-[12px] text-rose-300" role="alert">{error}</p>;
   if (!data) return <div className="h-64 animate-pulse rounded-xl bg-zinc-900/50" />;
@@ -78,6 +112,16 @@ export function StrategyDetailPage({ id, canCopy }: { id: string; canCopy: boole
         <Section title="Tested vs live">
           {!strategy.test ? (
             <p className="text-[12px] text-zinc-500">Never tested.</p>
+          ) : !strategy.test.verified ? (
+            <div className="text-[12px] leading-5 text-zinc-300">
+              <p>
+                The latest test has not been verified. Its numbers were worked out in the author&apos;s browser, which could send made-up results, so they are
+                not shown here.
+              </p>
+              <Button size="sm" className="mt-2" onClick={() => void verify()} disabled={verifying}>
+                {verifying ? "Running the test again… (up to 40 s)" : "Verify: run the test again on CorraTrade"}
+              </Button>
+            </div>
           ) : (
             <table className="w-full text-[12px]">
               <thead className="text-[10px] text-zinc-500"><tr><th className="py-1 text-left font-medium"></th><th className="py-1 text-right font-medium">Test</th><th className="py-1 text-right font-medium">Live</th></tr></thead>
@@ -89,8 +133,9 @@ export function StrategyDetailPage({ id, canCopy }: { id: string; canCopy: boole
               </tbody>
             </table>
           )}
+          {strategy.test?.verified && <p className="mt-2 text-[11px] text-emerald-300/90">Test numbers verified by CorraTrade{strategy.test.verifiedAt ? ` on ${day(strategy.test.verifiedAt)}` : ""}.</p>}
           {strategy.test && !strategy.test.current && <p className="mt-2 text-[11px] text-amber-300">The rules were edited after this test, so the test describes an earlier version.</p>}
-          {strategy.test && !strategy.test.trusted && <p className="mt-2 text-[11px] text-zinc-500">Fewer than 30 test trades: these numbers can easily be luck.</p>}
+          {strategy.test?.verified && !strategy.test.trusted && <p className="mt-2 text-[11px] text-zinc-500">Fewer than 30 test trades: these numbers can easily be luck.</p>}
           {testVsLive && live.length < 20 && <p className="mt-2 text-[11px] text-zinc-500">Live results are from {live.length} trades, too few to compare with the test yet.</p>}
           <p className="mt-3 text-[11px] text-zinc-500">{strategy.live.running} running · {data.deployments.length} deployment{data.deployments.length === 1 ? "" : "s"} in total · {data.versions.length} version{data.versions.length === 1 ? "" : "s"} of the rules</p>
         </Section>
@@ -105,11 +150,34 @@ export function StrategyDetailPage({ id, canCopy }: { id: string; canCopy: boole
             <button key={run.id} type="button" onClick={() => setOpenRun(run.id)} disabled={run.status !== "completed"}
               className={`rounded-md border px-2 py-1 text-[11px] ${openRun === run.id ? "border-brand-300/60 text-zinc-100" : "border-zinc-800 text-zinc-400 hover:border-zinc-600"} disabled:opacity-40`}>
               {dateTime(run.created_at)} · {run.pairs.join(", ")} · {run.status === "completed" ? `${run.report?.tradeCount ?? 0} trades` : run.status}
-              {data.versions.find((version) => version.id === run.version_id)?.current ? "" : " · older rules"}
+              {data.versions.find((item) => item.id === run.version_id)?.current ? "" : " · older rules"}
+              {run.report?.serverCheck ? (reportDiffers(run.report, run.report.serverCheck) ? " · ⚠ differs from re-run" : " · verified") : ""}
             </button>
           ))}
         </div>
-        {shown?.report && <ReportView report={shown.report} curve={shown.report.curve ?? []} />}
+        {shown?.report && (
+          <>
+            {shown.report.serverCheck ? (
+              reportDiffers(shown.report, shown.report.serverCheck) ? (
+                <p className="mb-3 rounded-md border border-rose-400/30 bg-rose-950/20 p-2.5 text-[12px] leading-5 text-rose-100" role="alert">
+                  This report does not match CorraTrade&apos;s own re-run: the author&apos;s browser reported {shown.report.tradeCount} trades at {rValue(shown.report.pooled?.avgR ?? null)},
+                  the server found {shown.report.serverCheck.tradeCount ?? 0} at {rValue(shown.report.serverCheck.avgR)}. Trust the server&apos;s numbers; the report
+                  below may have been altered.
+                </p>
+              ) : (
+                <p className="mb-3 text-[11px] text-emerald-300/90">
+                  Matches CorraTrade&apos;s own re-run ({shown.report.serverCheck.tradeCount ?? 0} trades, {rValue(shown.report.serverCheck.avgR)}). The full report below was
+                  worked out in the author&apos;s browser.
+                </p>
+              )
+            ) : (
+              <p className="mb-3 rounded-md border border-amber-400/25 bg-amber-950/15 p-2.5 text-[11px] leading-5 text-amber-100">
+                Not verified: this report was worked out in the author&apos;s browser and has not been checked by CorraTrade. Treat its numbers as the author&apos;s claim.
+              </p>
+            )}
+            <ReportView report={shown.report} curve={shown.report.curve ?? []} />
+          </>
+        )}
       </Section>
 
       <Section title="Live trades">

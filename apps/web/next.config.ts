@@ -21,6 +21,7 @@ for (const file of [".env.local", ".env"]) {
 }
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+const production = process.env.NODE_ENV === "production";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -39,17 +40,22 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
           { key: "X-DNS-Prefetch-Control", value: "off" },
+          // Browsers that have seen the site once only ever use HTTPS for it (production only; localhost is plain HTTP).
+          // Not includeSubDomains: other subdomains (email link tracking, for example) may not all serve HTTPS.
+          ...(production ? [{ key: "Strict-Transport-Security", value: "max-age=63072000" }] : []),
           {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
+              `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${production ? "" : " 'unsafe-eval'"}`,
               // Cloudflare Turnstile, the human check on sign-up and password reset.
               "frame-src https://challenges.cloudflare.com",
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' https://fonts.gstatic.com data:",
               "img-src 'self' data: blob:",
-              "connect-src 'self' https://challenges.cloudflare.com http://localhost:3000 http://localhost:3002 ws: wss:",
+              // Local servers and websockets (hot reload) only while developing.
+              `connect-src 'self' https://challenges.cloudflare.com${production ? "" : " http://localhost:3000 http://localhost:3002 ws: wss:"}`,
+              "object-src 'none'",
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

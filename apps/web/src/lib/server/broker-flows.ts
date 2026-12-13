@@ -6,6 +6,7 @@ import { BrokerError, type BrokerAdapter, type Connection, type Environment } fr
 import { decideIntent, closeIntent, haltTrading, resumeTrading, tradingHalted } from "@trademind/api/lib/execution/service";
 import { getPool } from "@trademind/api/lib/market-data-store";
 import { isEnabled } from "@trademind/shared/flags";
+import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { isStaff } from "@trademind/shared/permissions";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
 import { resolveSymbolMap } from "@trademind/api/lib/brokers/resolve";
@@ -59,7 +60,7 @@ export async function brokersOverviewFlow(user: AuthUser): Promise<FlowResult> {
   const [connections, halted] = await Promise.all([listConnections(user.id), tradingHalted(user.id)]);
   return {
     status: 200,
-    body: { brokers: brokerCatalog(), directory: brokerDirectory(), metatraderLogin: managedAvailable(), connections, liveEnabled: isEnabled("liveExecution"), halted, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null, admin: isStaff(user) },
+    body: { brokers: brokerCatalog(), directory: brokerDirectory(), metatraderLogin: managedAvailable(), metatraderLoginAllowed: getEntitlements(user).limits.metatraderLogin, connections, liveEnabled: isEnabled("liveExecution"), halted, plan: user.plan, trialEndsAt: user.trialEndsAt ?? null, admin: isStaff(user) },
   };
 }
 
@@ -182,8 +183,16 @@ function environmentGate(user: AuthUser, value: unknown): Environment | FlowResu
 const namedMetaTraderBroker = (id: unknown) => BROKER_DIRECTORY.find((broker) => broker.id === id && broker.routes.some((route) => route === "metaapi")) ?? null;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
+/** MetaTrader by login runs on CorraTrade's own MetaApi account, which is paid per account: Pro only. */
+const metaTraderLoginRefusal = (user: AuthUser): FlowResult | null =>
+  getEntitlements(user).limits.metatraderLogin
+    ? null
+    : { status: 403, body: { error: "Connecting MetaTrader with just your login is part of Pro. You can still connect it with your own MetaApi token.", code: "PRO_FEATURE" } };
+
 /** { platform, server, login, password, environment, transactionId?, directoryId? }: adds the account at MetaApi. 202 while MetaApi is still working. */
 export async function startMetaTraderFlow(user: AuthUser, body: unknown): Promise<FlowResult> {
+  const refusal = metaTraderLoginRefusal(user);
+  if (refusal) return refusal;
   const input = asObject(body);
   const environment = environmentGate(user, input.environment);
   if (typeof environment !== "string") return environment;
@@ -214,6 +223,9 @@ export async function metaTraderStatusFlow(user: AuthUser, id: string): Promise<
 
 /** { environment, directoryId? }: turns a ready account into a broker connection. */
 export async function finishMetaTraderFlow(user: AuthUser, id: string, body: unknown): Promise<FlowResult> {
+  // Checked again here: a plan can end between starting and finishing. Cancelling stays open to everyone.
+  const refusal = metaTraderLoginRefusal(user);
+  if (refusal) return refusal;
   const input = asObject(body);
   const environment = environmentGate(user, input.environment);
   if (typeof environment !== "string") return environment;

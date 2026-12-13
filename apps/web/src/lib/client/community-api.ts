@@ -8,7 +8,10 @@ export type StrategyAttachment = {
   name: string;
   entryTimeframe: string;
   definition: unknown;
-  test: { tradeCount: number | null; avgR: number | null; profitFactor: number | null; gatePassed: boolean | null; testedAt: string } | null;
+  /** verified: the server ran the test itself. Shares from before that check have none and are shown as the author's own claim. */
+  test: { tradeCount: number | null; avgR: number | null; profitFactor: number | null; gatePassed: boolean | null; testedAt: string; verified?: boolean } | null;
+  /** It has a test, but the server could not run it again when it was shared. */
+  testStatus?: "unchecked";
 };
 
 export type Profile = {

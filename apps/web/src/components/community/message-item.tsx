@@ -30,11 +30,18 @@ function StrategyCard({ attachment, onCopy, copying }: { attachment: StrategyAtt
           <span>{signedR(test.avgR)} avg</span>
           <span>PF {ratio(test.profitFactor)}</span>
           <span className="font-sans text-[10px] text-zinc-500">
-            {test.gatePassed ? "Passed the go-live check" : "Did not pass the go-live check"} · tested on CorraTrade
+            {test.gatePassed ? "Passed the go-live check" : "Did not pass the go-live check"} ·{" "}
+            {test.verified ? (
+              <span className="text-emerald-300/90" title="CorraTrade ran this test again on its own servers when it was shared; these are its numbers.">verified by CorraTrade</span>
+            ) : (
+              <span className="text-amber-200/90" title="Shared before CorraTrade checked results itself. Copy the strategy and test it yourself.">reported by the author, not verified</span>
+            )}
           </span>
         </div>
       ) : (
-        <p className="mt-2 text-[10px] text-zinc-500">Not tested yet.</p>
+        <p className="mt-2 text-[10px] text-zinc-500">
+          {attachment.testStatus === "unchecked" ? "Results could not be verified when it was shared. Copy it and test it yourself." : "Not tested yet."}
+        </p>
       )}
     </div>
   );

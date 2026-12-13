@@ -81,3 +81,37 @@ test("the Settings tab is the owner's alone", () => {
   assert.ok(visibleTabs({ role: "superadmin", permissions: [] }).some((tab) => tab.id === "settings"));
   assert.ok(!visibleTabs({ role: "staff", permissions: [...GRANTABLE_PERMISSIONS] }).some((tab) => tab.id === "settings"));
 });
+
+test("plan switches: MetaTrader by login can be turned on or off per plan, and only with true or false", () => {
+  assert.deepEqual(validateLimitOverrides({ free: { metatraderLogin: true } }), { ok: true, value: { free: { metatraderLogin: true } } });
+  assert.equal(validateLimitOverrides({ pro: { metatraderLogin: "yes" } }).ok, false);
+  assert.equal(validateLimitOverrides({ pro: { metatraderLogin: null } }).ok, false);
+  assert.equal(validateLimitOverrides({ free: { telegramAlerts: true } }).ok, false, "only listed switches can be changed");
+  const table = applyLimitOverrides({ free: { metatraderLogin: true }, pro: { metatraderLogin: false, testsPerMonth: 40 } });
+  assert.deepEqual([table.free.metatraderLogin, table.pro.metatraderLogin, table.pro.testsPerMonth], [true, false, 40]);
+  assert.equal(PLAN_LIMITS.free.metatraderLogin, false, "the built-in default is unchanged");
+});
+
+test("prop firms: every ruleset is usable, ids are unique, and each has two phases with sane limits", async () => {
+  const { PROP_RULESETS, normalizeRuleset } = await import("../packages/shared/src/prop/rulesets.mjs");
+  const ids = PROP_RULESETS.map((ruleset) => ruleset.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ["fundingpips-2step", "alphacapital-pro-8", "fxify-2phase", "e8-classic", "blueguardian-standard-2step"]) assert.ok(ids.includes(id), id);
+  for (const ruleset of PROP_RULESETS) {
+    const clean = normalizeRuleset(ruleset);
+    assert.ok(clean, ruleset.id);
+    for (const phase of ruleset.phases) assert.ok(phase.maxDailyLossPct <= phase.maxLossPct && phase.profitTargetPct > 0, ruleset.id);
+  }
+});
+
+test("prop firms appear on the connect screen with the platforms CorraTrade can reach", async () => {
+  const { BROKER_DIRECTORY, brokerDirectory } = await import("../apps/api/src/lib/brokers/directory.ts");
+  for (const id of ["ftmo", "fundednext", "the5ers", "fundingpips", "alphacapital", "fxify", "e8markets", "blueguardian"]) {
+    const firm = brokerDirectory().find((broker) => broker.id === id);
+    assert.ok(firm, id);
+    assert.ok(firm.routes.includes("metaapi"), `${id} connects through MetaTrader`);
+    assert.match(firm.note, /Challenge Guard/);
+    assert.ok(firm.steps.metaapi.length > 0);
+  }
+  assert.equal(new Set(BROKER_DIRECTORY.map((broker) => broker.id)).size, BROKER_DIRECTORY.length, "no duplicate ids");
+});

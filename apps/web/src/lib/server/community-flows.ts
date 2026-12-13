@@ -1,4 +1,5 @@
 import type { AuthUser } from "@trademind/api/lib/auth";
+import { verifiedTestFor } from "./verified-test";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import {
   checkUsername,
@@ -117,7 +118,9 @@ export const postFlow = (user: AuthUser, channelId: string, body: unknown) =>
       (trade.source === "paper" || trade.source === "broker") && typeof trade.id === "string" && UUID.test(trade.id)
         ? { source: trade.source as "paper" | "broker", id: trade.id }
         : null;
-    const posted = await postMessage(user.id, channelId, { body: input.body ?? "", replyTo, shareStrategyId, shareTrade });
+    // A shared strategy shows only results the server produced itself (re-run once per test, then kept).
+    const sharedTest = shareStrategyId && !shareTrade ? await verifiedTestFor(user, shareStrategyId) : undefined;
+    const posted = await postMessage(user.id, channelId, { body: input.body ?? "", replyTo, shareStrategyId, shareTrade, sharedTest });
     return { status: 201, body: posted };
   });
 

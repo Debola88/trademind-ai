@@ -215,6 +215,102 @@ const LIBRARY_PRESETS = [
       risk: { riskPercent: 1 },
     },
   },
+  {
+    id: "daily-pullback-hourly-frequent",
+    name: "Daily pullback, hourly entry (frequent)",
+    // Pro only, like RSI(2): its edge is thin and it trades indices.
+    plan: "pro",
+    summary:
+      "Hourly entries, long only, for stock indices (US500, NAS100, US30, GER40, UK100, JP225). When the daily close is above its 200-day average and the daily 2-period RSI is below 35 (a pullback in an uptrend), buy once the hourly 2-period RSI drops below 20; sell when the hourly close gets back above the daily 5-day average. Stop 6 ATR away, 72-hour limit. About 88 trades per 100 days with a high win rate but small wins: the edge is thin, so check your broker's spreads and start at 0.5% risk. Run it with Max open positions 4 to 6.",
+    historicalResult: {
+      tested: true,
+      period: "Hourly Jun 2025 to Dec 2026, 6 indices",
+      outOfSampleTrades: 447,
+      avgR: 0.055,
+      ciLowR: 0.002,
+      ciHighR: 0.108,
+      winRatePct: 71.1,
+      profitFactor: 1.27,
+      passedGate: true,
+    },
+    definition: {
+      meta: {
+        name: "Daily pullback, hourly entry (frequent)",
+        description: "Daily uptrend that pulled back (daily RSI(2) below 35): buy when hourly RSI(2) is below 20; exit above the daily 5-day average. 6 ATR stop, 72-hour limit.",
+      },
+      entryTimeframe: "H1",
+      series: {
+        close: { type: "price", field: "close" },
+        rsi2: { type: "rsi", period: 2 },
+        dclose: { type: "price", field: "close", timeframe: "D1" },
+        dsma200: { type: "sma", period: 200, timeframe: "D1" },
+        drsi2: { type: "rsi", period: 2, timeframe: "D1" },
+        dsma5: { type: "sma", period: 5, timeframe: "D1" },
+      },
+      entry: {
+        long: {
+          all: [
+            { op: ">", left: "dclose", right: "dsma200" },
+            { op: "<", left: "drsi2", right: 35 },
+            { op: "<", left: "rsi2", right: 20 },
+          ],
+        },
+      },
+      exits: { long: [{ op: ">", left: "close", right: "dsma5" }] },
+      stop: { type: "atr", multiple: 6 },
+      target: { type: "none" },
+      timeStopCandles: 72,
+      risk: { riskPercent: 0.5 },
+    },
+  },
+  {
+    id: "daily-pullback-hourly-sturdier",
+    name: "Daily pullback, hourly entry (sturdier)",
+    // Pro only, like RSI(2): its edge is thin and it trades indices.
+    plan: "pro",
+    summary:
+      "Hourly entries, long only, for stock indices (US500, NAS100, US30, GER40, UK100, JP225). When the daily close is above its 200-day average and the daily 2-period RSI is below 35 (a pullback in an uptrend), buy once the hourly 2-period RSI drops below 10; sell when the hourly close gets back above the daily 5-day average. Stop 8 ATR away, 72-hour limit. About 62 trades per 100 days, fewer than the frequent version but with a sturdier edge. Start at 0.5% risk and run it with Max open positions 4 to 6.",
+    historicalResult: {
+      tested: true,
+      period: "Hourly Jun 2025 to Dec 2026, 6 indices",
+      outOfSampleTrades: 318,
+      avgR: 0.059,
+      ciLowR: 0.005,
+      ciHighR: 0.113,
+      winRatePct: 73.9,
+      profitFactor: 1.35,
+      passedGate: true,
+    },
+    definition: {
+      meta: {
+        name: "Daily pullback, hourly entry (sturdier)",
+        description: "Daily uptrend that pulled back (daily RSI(2) below 35): buy when hourly RSI(2) is below 10; exit above the daily 5-day average. 8 ATR stop, 72-hour limit.",
+      },
+      entryTimeframe: "H1",
+      series: {
+        close: { type: "price", field: "close" },
+        rsi2: { type: "rsi", period: 2 },
+        dclose: { type: "price", field: "close", timeframe: "D1" },
+        dsma200: { type: "sma", period: 200, timeframe: "D1" },
+        drsi2: { type: "rsi", period: 2, timeframe: "D1" },
+        dsma5: { type: "sma", period: 5, timeframe: "D1" },
+      },
+      entry: {
+        long: {
+          all: [
+            { op: ">", left: "dclose", right: "dsma200" },
+            { op: "<", left: "drsi2", right: 35 },
+            { op: "<", left: "rsi2", right: 10 },
+          ],
+        },
+      },
+      exits: { long: [{ op: ">", left: "close", right: "dsma5" }] },
+      stop: { type: "atr", multiple: 8 },
+      target: { type: "none" },
+      timeStopCandles: 72,
+      risk: { riskPercent: 0.5 },
+    },
+  },
 ];
 
 // The platform's two official strategies, written in the same rule format as

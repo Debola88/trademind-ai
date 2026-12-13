@@ -90,7 +90,12 @@ test("PDF generator creates a complete multi-page file with a safe download name
   );
   const pdf = document.output("arraybuffer");
 
-  assert.match(strategyReportPdfFilename("Example Strategy", "2026-11-20T12:00:00.000Z"), /strategy-test-example-strategy-2026-11-20\.pdf/);
+  assert.match(strategyReportPdfFilename("Example Strategy", "2026-11-20T12:00:00.000Z"), /^corratrade-strategy-test-example-strategy-2026-11-20\.pdf$/);
   assert.ok(document.getNumberOfPages() > 1);
   assert.equal(new TextDecoder().decode(new Uint8Array(pdf).slice(0, 5)), "%PDF-");
+  // The brand on every page footer and in the document properties; the old name nowhere.
+  const text = new TextDecoder("latin1").decode(new Uint8Array(pdf));
+  assert.match(text, /CorraTrade \| Strategy Tester/);
+  assert.match(text, /\/Author \(CorraTrade\)/);
+  assert.doesNotMatch(text, /TradeMind/i);
 });

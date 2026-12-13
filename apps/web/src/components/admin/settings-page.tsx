@@ -1,26 +1,44 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { EDITABLE_LIMITS, validateLimitOverrides, type EditableLimitKey, type PlanLimits } from "@trademind/shared/tester/entitlements";
+import {
+  EDITABLE_LIMITS,
+  EDITABLE_SWITCHES,
+  validateLimitOverrides,
+  type EditableLimitKey,
+  type EditableSwitchKey,
+  type LimitOverrides,
+  type PlanLimits,
+} from "@trademind/shared/tester/entitlements";
 import { Button } from "../ui/button";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { dateTime, Section } from "./admin-format";
 
 type Plans = { free: PlanLimits; pro: PlanLimits };
-type Settings = { defaults: Plans; overrides: Partial<Record<"free" | "pro", Partial<Record<EditableLimitKey, number | null>>>>; inForce: Plans; updatedAt: string | null; updatedBy: string | null };
-// What is typed in each box: "" means unlimited (where allowed).
-type Draft = Record<"free" | "pro", Record<EditableLimitKey, string>>;
+type Settings = { defaults: Plans; overrides: LimitOverrides; inForce: Plans; updatedAt: string | null; updatedBy: string | null };
+// What is typed in each box ("" means unlimited, where allowed), and each switch.
+type Draft = Record<"free" | "pro", Record<EditableLimitKey, string> & Record<EditableSwitchKey, boolean>>;
 
 const PLANS = ["free", "pro"] as const;
 
 function draftFrom(plans: Plans): Draft {
-  const one = (limits: PlanLimits) => Object.fromEntries(EDITABLE_LIMITS.map((rule) => [rule.key, limits[rule.key] === null ? "" : String(limits[rule.key])])) as Record<EditableLimitKey, string>;
+  const one = (limits: PlanLimits) =>
+    ({
+      ...Object.fromEntries(EDITABLE_LIMITS.map((rule) => [rule.key, limits[rule.key] === null ? "" : String(limits[rule.key])])),
+      ...Object.fromEntries(EDITABLE_SWITCHES.map((toggle) => [toggle.key, Boolean(limits[toggle.key])])),
+    }) as Draft["free"];
   return { free: one(plans.free), pro: one(plans.pro) };
 }
 
 function toInput(draft: Draft) {
   return Object.fromEntries(
-    PLANS.map((plan) => [plan, Object.fromEntries(EDITABLE_LIMITS.map((rule) => [rule.key, draft[plan][rule.key].trim() === "" ? null : Number(draft[plan][rule.key])]))]),
+    PLANS.map((plan) => [
+      plan,
+      {
+        ...Object.fromEntries(EDITABLE_LIMITS.map((rule) => [rule.key, draft[plan][rule.key].trim() === "" ? null : Number(draft[plan][rule.key])])),
+        ...Object.fromEntries(EDITABLE_SWITCHES.map((toggle) => [toggle.key, draft[plan][toggle.key]])),
+      },
+    ]),
   );
 }
 
@@ -47,7 +65,7 @@ export function SettingsAdminPage() {
       const value = await call<Settings>("/api/admin/settings", { method: "POST", body: toInput(draft) });
       setSettings(value);
       setDraft(draftFrom(value.inForce));
-      setMessage({ kind: "ok", text: "Saved. Everyone gets the new limits within a minute. Existing strategies and tests are kept even if they are now over a lowered limit; only new ones are refused." });
+      setMessage({ kind: "ok", text: "Saved. Everyone gets the new limits and features within a minute. Existing strategies and tests are kept even if they are now over a lowered limit; only new ones are refused." });
     } catch (cause) {
       setMessage({ kind: "error", text: cause instanceof Error ? cause.message : "Settings could not be saved." });
     } finally {
@@ -60,7 +78,7 @@ export function SettingsAdminPage() {
       <AdminHeading title="Settings" description="How much each plan may do. Only you (the owner) can change this; every change is in the audit log with the old and new values." />
       {message && <p className={`rounded-md border px-3 py-2 text-[12px] ${message.kind === "ok" ? "border-emerald-500/30 bg-emerald-950/20 text-emerald-200" : "border-rose-500/40 bg-rose-950/20 text-rose-200"}`} role="status">{message.text}</p>}
       {settings && draft && (
-        <Section title="Plan limits">
+        <Section title="Plan limits and features">
           <div className="overflow-x-auto">
             <table className="w-full min-w-140 text-left text-[12px]">
               <thead className="text-[10px] text-zinc-500">
@@ -89,12 +107,36 @@ export function SettingsAdminPage() {
                     })}
                   </tr>
                 ))}
+                {EDITABLE_SWITCHES.map((toggle) => (
+                  <tr key={toggle.key}>
+                    <td className="py-2 text-zinc-300">{toggle.label}<span className="block max-w-72 text-[10px] leading-4 text-zinc-500">{toggle.note}</span></td>
+                    {PLANS.map((plan) => {
+                      const fallback = settings.defaults[plan][toggle.key];
+                      const on = draft[plan][toggle.key];
+                      return (
+                        <td key={plan} className="py-2">
+                          <label className="inline-flex cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              onChange={(event) => setDraft((value) => value && { ...value, [plan]: { ...value[plan], [toggle.key]: event.target.checked } })}
+                              className="h-4 w-4 accent-brand-300"
+                              aria-label={`${settings.defaults[plan].label}: ${toggle.label}`}
+                            />
+                            <span className={`text-[12px] ${on !== fallback ? "text-brand-200" : "text-zinc-200"}`}>{on ? "On" : "Off"}</span>
+                          </label>
+                          <span className="ml-2 text-[10px] text-zinc-500">default {fallback ? "on" : "off"}</span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
           {check && !check.ok && <p className="mt-2 text-[11px] text-rose-300">{check.error}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void save()} disabled={busy || !check?.ok}>{busy ? "Saving…" : "Save limits"}</Button>
+            <Button size="sm" onClick={() => void save()} disabled={busy || !check?.ok}>{busy ? "Saving…" : "Save"}</Button>
             <Button size="sm" variant="ghost" onClick={() => setDraft(draftFrom(settings.defaults))} disabled={busy}>Fill in the defaults</Button>
             <span className="text-[11px] text-zinc-500">{settings.updatedAt ? `Last changed ${dateTime(settings.updatedAt)} by ${settings.updatedBy ?? "?"}.` : "Using the built-in defaults."}</span>
           </div>
