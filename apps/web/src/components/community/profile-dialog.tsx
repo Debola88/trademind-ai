@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useConfirm } from "../ui/confirm-dialog";
 import { PresenceDot, presenceLabel } from "./presence";
 import { ReportDialog } from "./report-dialog";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const initials = (name: string) => name.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
 const joined = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
@@ -33,6 +34,7 @@ export function ProfileView({
   const [confirm, confirmDialog] = useConfirm();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
 
@@ -109,7 +111,6 @@ export function ProfileView({
           </div>
         </div>
       )}
-      {error && <p className="mt-3 text-[11px] text-rose-300" role="alert">{error}</p>}
       {profile && (
         <>
           {profile.bio && <p className="mt-3 max-w-2xl whitespace-pre-wrap text-[12.5px] leading-6 text-zinc-300">{profile.bio}</p>}

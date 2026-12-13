@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
-import { withProLock } from "../../../../../lib/server/pro-lock";
-import { getRun } from "@trademind/api/lib/tester-store";
+import { planLockMessage, withProLock } from "../../../../../lib/server/pro-lock";
+import { getRun, lockedStrategyIds } from "@trademind/api/lib/tester-store";
 import { requireUser } from "../../../../../lib/server/http";
 import { badId, isUuid, testerErrorResponse } from "../../../../../lib/server/tester-http";
 
@@ -18,7 +18,12 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     const run = await getRun(auth.user.id, id);
     if (!run) return NextResponse.json({ error: "Test not found." }, { status: 404 });
     // The report stays viewable; a Pro-only preset's rules are withheld without Pro.
-    return NextResponse.json({ run: withProLock(run, getEntitlements(auth.user).planId) });
+    const { planId, limits } = getEntitlements(auth.user);
+    // A test of a locked saved strategy keeps its report, but not the rules (they would unlock it by the back door).
+    const isLocked = run.strategyId ? (await lockedStrategyIds(auth.user.id, limits.savedStrategies)).has(run.strategyId) : false;
+    return NextResponse.json({
+      run: isLocked ? { ...run, definition: null, locked: planLockMessage(limits.savedStrategies) } : withProLock(run, planId),
+    });
   } catch (error) {
     return testerErrorResponse(error, "The test is temporarily unavailable.");
   }

@@ -68,6 +68,10 @@ export async function brokersOverviewFlow(user: AuthUser): Promise<FlowResult> {
 export async function listBrokerAccountsFlow(user: AuthUser, body: unknown): Promise<FlowResult> {
   const parsed = readConnectInput(body);
   if ("status" in parsed) return parsed;
+  if (parsed.adapter.id === "metaapi") {
+    const refusal = metaTraderLoginRefusal(user);
+    if (refusal) return refusal;
+  }
   if (parsed.environment === "live" && user.plan !== "pro") return { status: 403, body: { error: "Connecting a live account is part of the Pro plan." } };
   try {
     const accounts = await parsed.adapter.listAccounts(parsed.credentials, parsed.environment, fetch);
@@ -90,6 +94,10 @@ function brokerName(body: unknown, adapterId: string) {
 export async function saveBrokerConnectionFlow(user: AuthUser, body: unknown): Promise<FlowResult> {
   const parsed = readConnectInput(body);
   if ("status" in parsed) return parsed;
+  if (parsed.adapter.id === "metaapi") {
+    const refusal = metaTraderLoginRefusal(user);
+    if (refusal) return refusal;
+  }
   if (parsed.environment === "live" && user.plan !== "pro") return { status: 403, body: { error: "Connecting a live account is part of the Pro plan." } };
   const accountId = asObject(body).accountId;
   if (typeof accountId !== "string" || !accountId) return { status: 400, body: { error: "Choose an account." } };
@@ -183,11 +191,11 @@ function environmentGate(user: AuthUser, value: unknown): Environment | FlowResu
 const namedMetaTraderBroker = (id: unknown) => BROKER_DIRECTORY.find((broker) => broker.id === id && broker.routes.some((route) => route === "metaapi")) ?? null;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
-/** MetaTrader by login runs on CorraTrade's own MetaApi account, which is paid per account: Pro only. */
+/** Connecting MetaTrader at all (by login on CorraTrade's paid MetaApi, or with the trader's own token) is Pro only. */
 const metaTraderLoginRefusal = (user: AuthUser): FlowResult | null =>
   getEntitlements(user).limits.metatraderLogin
     ? null
-    : { status: 403, body: { error: "Connecting MetaTrader with just your login is part of Pro. You can still connect it with your own MetaApi token.", code: "PRO_FEATURE" } };
+    : { status: 403, body: { error: "Connecting MetaTrader is part of Pro.", code: "PRO_FEATURE" } };
 
 /** { platform, server, login, password, environment, transactionId?, directoryId? }: adds the account at MetaApi. 202 while MetaApi is still working. */
 export async function startMetaTraderFlow(user: AuthUser, body: unknown): Promise<FlowResult> {
@@ -205,6 +213,7 @@ export async function startMetaTraderFlow(user: AuthUser, body: unknown): Promis
       environment,
       transactionId: text(input.transactionId) || undefined,
       brokerName: namedMetaTraderBroker(input.directoryId)?.name,
+      maxAccounts: getEntitlements(user).limits.metatraderAccounts,
     });
     return { status: result.status === "pending" ? 202 : 201, body: result };
   } catch (error) {

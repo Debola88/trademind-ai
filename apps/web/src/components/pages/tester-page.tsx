@@ -34,6 +34,7 @@ import { SavedStrategies } from "../tester/saved-strategies";
 import { InstrumentPicker } from "../markets/instrument-picker";
 import { CfdAccess } from "../markets/cfd-access";
 import { PanelTitle, cx } from "./shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 /** Every preset card: the free ones with their rules, the Pro ones without (fetched on choosing). */
 const PRESET_CARDS: Array<StrategyPreset | ProPresetListing> = [...STRATEGY_PRESETS, ...PRO_PRESET_LISTING];
@@ -92,6 +93,7 @@ export function TesterPage() {
   // Pro presets load from the server; the newest choice wins, and its error shows under the presets.
   const presetTicket = useRef(0);
   const [presetError, setPresetError] = useState<string | null>(null);
+  useErrorToast(presetError);
   // A loaded Pro preset's favoured markets (Pro only: they come with its rules from the server).
   const [presetMarkets, setPresetMarkets] = useState<{ name: string; markets: PresetMarket[]; avoid: string | null } | null>(null);
   const [definition, setDefinition] = useState<unknown>(STRATEGY_PRESETS[0].definition);
@@ -449,7 +451,6 @@ export function TesterPage() {
             </button>
           ))}
         </div>
-        {presetError && <p className="micro-disclaimer red mt-3" role="alert">{presetError}</p>}
         {presetMarkets && (
           <div className="mt-3 rounded-md border border-brand-300/30 bg-brand-300/5 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

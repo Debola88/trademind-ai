@@ -43,10 +43,12 @@ export const PLAN_LIMITS = Object.freeze({
     executionReport: false,
     // Parameter stability map in the tester.
     stabilityMap: false,
-    // Connecting MetaTrader with just a login and server, on CorraTrade's own
-    // MetaApi account (each account costs CorraTrade money). Free users can
-    // still connect MetaTrader with their own MetaApi token.
+    // Connecting MetaTrader at all: with just a login and server on CorraTrade's
+    // own MetaApi account (each account costs CorraTrade money), or with the
+    // trader's own MetaApi token. Free accounts cannot connect MetaTrader.
     metatraderLogin: false,
+    // MetaTrader accounts added by login on CorraTrade's MetaApi at once (about $3 a month each to CorraTrade).
+    metatraderAccounts: 0,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -67,6 +69,7 @@ export const PLAN_LIMITS = Object.freeze({
     executionReport: true,
     stabilityMap: true,
     metatraderLogin: true,
+    metatraderAccounts: 1,
   }),
 });
 
@@ -80,6 +83,7 @@ export const ADMIN_LIMITS = Object.freeze({
   savedStrategies: 10_000,
   activeDeployments: 1_000,
   translationsPerDay: null,
+  metatraderAccounts: 1_000,
 });
 
 export const PLAN_IDS = Object.freeze(Object.keys(PLAN_LIMITS));
@@ -150,6 +154,7 @@ export const EDITABLE_LIMITS = Object.freeze([
   Object.freeze({ key: "testsPerMonth", label: "Tests per month", min: 1, max: 10_000, nullable: true }),
   Object.freeze({ key: "savedStrategies", label: "Saved strategies", min: 1, max: 1000, nullable: false }),
   Object.freeze({ key: "activeDeployments", label: "Strategies running at once", min: 0, max: 100, nullable: false }),
+  Object.freeze({ key: "metatraderAccounts", label: "MetaTrader logins included (each costs about $3/month)", min: 0, max: 20, nullable: false }),
   Object.freeze({ key: "translationsPerDay", label: "AI strategy write-ups per day", min: 0, max: 100, nullable: false }),
 ]);
 
@@ -157,8 +162,8 @@ export const EDITABLE_LIMITS = Object.freeze([
 export const EDITABLE_SWITCHES = Object.freeze([
   Object.freeze({
     key: "metatraderLogin",
-    label: "MetaTrader 4/5 with just a login",
-    note: "Runs on CorraTrade's own MetaApi account, which is paid per account. Without it, traders can still connect MetaTrader with their own MetaApi token.",
+    label: "Connect MetaTrader 4/5",
+    note: "Covers every MetaTrader connection: login-only accounts run on CorraTrade's own MetaApi account, which is paid per account, and traders' own MetaApi tokens are included. Switched off, the plan cannot connect MetaTrader at all.",
   }),
 ]);
 

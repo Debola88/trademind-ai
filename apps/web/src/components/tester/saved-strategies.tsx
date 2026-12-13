@@ -88,7 +88,7 @@ export function SavedStrategies({
                 {strategy.id === currentId && <span className="ml-2 text-brand-300">(open)</span>}
                 {strategy.locked && (
                   <span className="ml-2 rounded border border-brand-300/40 px-1 py-px font-mono text-[9px] font-semibold tracking-wider text-brand-300" title={strategy.locked}>
-                    PRO
+                    {strategy.planLocked ? "LOCKED" : "PRO"}
                   </span>
                 )}
               </span>

@@ -5,6 +5,7 @@ import { AlertTriangle, Check } from "lucide-react";
 import type { MarketsState } from "@/lib/client/use-markets";
 import { Button } from "../ui/button";
 import { countries, countryName } from "./countries";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Props = {
   state: MarketsState;
@@ -26,6 +27,7 @@ export function CfdAccess({ state, update, variant = "inline" }: Props) {
   const [read, setRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
 
   async function save(body: Parameters<Props["update"]>[0]) {
     setBusy(true);
@@ -105,7 +107,6 @@ export function CfdAccess({ state, update, variant = "inline" }: Props) {
               </Button>
             </div>
           )}
-          {error && <p className="text-rose-300" role="alert">{error}</p>}
         </div>
       )}
     </div>

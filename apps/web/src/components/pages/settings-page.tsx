@@ -7,12 +7,14 @@ import { NotificationsPanel } from "../settings/notifications-panel";
 import { ConnectionsPanel } from "../settings/connections-panel";
 import { TwoFactorPanel } from "../settings/two-factor-panel";
 import { PanelTitle } from "./shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 export function SettingsPage({ accountEmail }: { accountEmail: string }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
 
   async function deleteAccount() {
     if (confirmation !== "DELETE") return;
@@ -116,7 +118,6 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
               autoComplete="off"
               className="w-full rounded-lg border border-rose-400/30 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-100"
             />
-            {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
             <div className="flex gap-2">
               <button
                 type="button"

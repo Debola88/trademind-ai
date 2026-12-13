@@ -14,7 +14,7 @@ import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
 import { DEFAULT_BUFFER_PCT, normalizeChallengeSetup, type ChallengeSetup } from "@trademind/shared/prop/guard";
 import type { PropRuleset } from "@trademind/shared/prop/rulesets";
 import { getPool } from "../market-data-store";
-import { hashDefinition, TesterError, upsertVersion } from "../tester-store";
+import { assertStrategyOpen, hashDefinition, TesterError, upsertVersion } from "../tester-store";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -270,6 +270,8 @@ export async function activateDeployment(
     limits?: ExecutionLimits;
     /** The user's plan: a Pro-only preset's rules need "pro". */
     planId?: string;
+    /** Saved strategies the plan keeps open; a locked strategy cannot be started. */
+    allowance?: number | null;
   },
   client?: PoolClient,
 ) {
@@ -283,6 +285,7 @@ export async function activateDeployment(
       [input.strategyId, input.userId],
     );
     if (!strategy.rows[0]) throw new TesterError("That saved strategy was not found.", 404);
+    await assertStrategyOpen(input.userId, input.strategyId, input.allowance, db);
     const definition = assertValidStrategy(strategy.rows[0].definition);
     const proOnly = input.planId ? presetPlanBlock(input.planId, definition) : null;
     if (proOnly) throw new TesterError(proOnly, 403);
@@ -341,7 +344,7 @@ export async function changeDeployment(
   userId: string,
   id: string,
   change: DeploymentAction,
-  limits: { maxActive: number; planId?: string },
+  limits: { maxActive: number; planId?: string; allowance?: number | null },
   client?: PoolClient,
 ) {
   // Resuming or publishing a Pro-only preset needs Pro (a trial may have ended).
@@ -365,6 +368,7 @@ export async function changeDeployment(
       }
       case "resume": {
         if (row.status === "active") break;
+        if (row.strategy_id) await assertStrategyOpen(userId, row.strategy_id, limits.allowance, db);
         const version = await db.query<{ definition: unknown }>("SELECT definition FROM tester_strategy_versions WHERE id = $1", [row.version_id]);
         proBlock(version.rows[0]?.definition);
         const running = await db.query<{ count: string }>(
@@ -388,6 +392,7 @@ export async function changeDeployment(
         if (!row.strategy_id || !row.strategy_definition) {
           throw new TesterError("The saved strategy behind this deployment was deleted, so there are no newer rules to publish.", 409);
         }
+        await assertStrategyOpen(userId, row.strategy_id, limits.allowance, db);
         const definition = assertValidStrategy(row.strategy_definition);
         proBlock(definition);
         const versionId = await upsertVersion(db, userId, row.strategy_id, definition);

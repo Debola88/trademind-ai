@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { dateTime, Pill } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Item = { id: string; user_id: string | null; email: string; username: string | null; kind: string; body: string; page: string | null; status: string; handled_by: string | null; handled_at: string | null; created_at: string };
 
@@ -15,6 +16,7 @@ export function FeedbackInbox({ canHandle }: { canHandle: boolean }) {
   const [status, setStatus] = useState<"open" | "done" | "all">("open");
   const [data, setData] = useState<{ open: number; items: Item[] } | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const load = useCallback(() => {
     call<{ open: number; items: Item[] }>(`/api/admin/feedback?status=${status}`).then(setData, (cause) => setError(cause instanceof Error ? cause.message : "The inbox could not be loaded."));
   }, [call, status]);
@@ -30,7 +32,6 @@ export function FeedbackInbox({ canHandle }: { canHandle: boolean }) {
           <button key={value} type="button" onClick={() => setStatus(value)} className={`rounded-full border px-2.5 py-1 ${status === value ? "border-brand-300 text-brand-200" : "border-zinc-700 text-zinc-400"}`}>{value}</button>
         ))}
       </div>
-      {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
       <ul className="space-y-2">
         {data?.items.length === 0 && <li className="text-[12px] text-zinc-500">Nothing here.</li>}
         {data?.items.map((item) => (

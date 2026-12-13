@@ -3,8 +3,9 @@
 // Plan, and each charges what its dashboard says.
 
 export type BillingConfig = {
-  stripe: { secretKey: string; priceId: string; webhookSecret: string } | null;
-  paystack: { secretKey: string; planCode: string; amount: number } | null;
+  // The annual price/plan is optional: without it only monthly is offered.
+  stripe: { secretKey: string; priceId: string; annualPriceId?: string; webhookSecret: string } | null;
+  paystack: { secretKey: string; planCode: string; amount: number; annualPlanCode?: string; annualAmount?: number } | null;
 };
 
 const read = (name: string) => process.env[name]?.trim() || undefined;
@@ -30,15 +31,24 @@ export function billingConfig(): BillingConfig {
   // Paystack wants an amount in the smallest unit (kobo for NGN) alongside the
   // plan; the plan's own price is what is charged, so this should match it.
   const paystackAmount = Number(read("PAYSTACK_PRO_AMOUNT"));
+  const stripeAnnual = read("STRIPE_PRICE_PRO_ANNUAL");
+  const paystackAnnualPlan = read("PAYSTACK_PLAN_PRO_ANNUAL");
+  const paystackAnnualAmount = Number(read("PAYSTACK_PRO_ANNUAL_AMOUNT"));
+  const paystackAnnualOk = Boolean(paystackAnnualPlan) && Number.isInteger(paystackAnnualAmount) && paystackAnnualAmount > 0;
 
   return {
     stripe:
       stripeKey && stripePrice && stripeSecret
-        ? { secretKey: stripeKey, priceId: stripePrice, webhookSecret: stripeSecret }
+        ? { secretKey: stripeKey, priceId: stripePrice, ...(stripeAnnual ? { annualPriceId: stripeAnnual } : {}), webhookSecret: stripeSecret }
         : null,
     paystack:
       paystackKey && paystackPlan && Number.isInteger(paystackAmount) && paystackAmount > 0
-        ? { secretKey: paystackKey, planCode: paystackPlan, amount: paystackAmount }
+        ? {
+            secretKey: paystackKey,
+            planCode: paystackPlan,
+            amount: paystackAmount,
+            ...(paystackAnnualOk ? { annualPlanCode: paystackAnnualPlan, annualAmount: paystackAnnualAmount } : {}),
+          }
         : null,
   };
 }

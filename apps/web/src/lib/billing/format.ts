@@ -16,6 +16,8 @@ export type BillingView = {
   source: "subscription" | "granted" | null;
   subscription: SubscriptionView | null;
   providers: { stripe: boolean; paystack: boolean };
+  /** Which providers also have a yearly price. Absent on older servers. */
+  annual?: { stripe: boolean; paystack: boolean };
   /** The limits in force, including any the owner changed. */
   plans?: { free: PlanLimits; pro: PlanLimits };
   /** Payments and refunds, newest first; amounts in the smallest currency unit. */
@@ -109,7 +111,7 @@ export function comparisonRows(
     { label: "Portfolio Lab: strategies as one account, sizing advice", free: plans.free.portfolioLab ? "Included" : "Not included", pro: plans.pro.portfolioLab ? "Included" : "Not included" },
     { label: "Execution quality: slippage per broker account", free: plans.free.executionReport ? "Included" : "Not included", pro: plans.pro.executionReport ? "Included" : "Not included" },
     { label: "Parameter stability map", free: plans.free.stabilityMap ? "Included" : "Not included", pro: plans.pro.stabilityMap ? "Included" : "Not included" },
-    { label: "MetaTrader 4/5 with just your login", free: plans.free.metatraderLogin ? "Included" : "Not included", pro: plans.pro.metatraderLogin ? "Included" : "Not included" },
+    { label: "MetaTrader 4/5 (any broker)", free: plans.free.metatraderLogin ? "Included" : "Not included", pro: plans.pro.metatraderLogin ? "Included" : "Not included" },
     ...(telegramEnabled
       ? [{ label: "Telegram alerts and one-tap approvals", free: plans.free.telegramAlerts ? "Included" : "Not included", pro: plans.pro.telegramAlerts ? "Included" : "Not included" }]
       : []),

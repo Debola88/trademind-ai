@@ -76,6 +76,8 @@ export type StartInput = {
   transactionId?: string;
   /** The broker's company name, which helps MetaApi find the server. */
   brokerName?: string;
+  /** Set by the server from the trader's plan, never from the request. Falls back to the site-wide default. */
+  maxAccounts?: number;
 };
 
 function cleanInput(input: StartInput) {
@@ -181,8 +183,9 @@ export async function startManagedAccount(db: Db, userId: string, input: StartIn
     "SELECT COUNT(*)::text AS count FROM metaapi_managed_accounts WHERE user_id = $1 AND removed_at IS NULL",
     [userId],
   );
-  if (Number(active.rows[0]?.count ?? 0) >= maxAccountsPerUser()) {
-    throw new ManagedAccountError("limit", `You can connect up to ${maxAccountsPerUser()} MetaTrader accounts by login. Disconnect one in Settings to add another.`, 409);
+  const allowed = input.maxAccounts ?? maxAccountsPerUser();
+  if (Number(active.rows[0]?.count ?? 0) >= allowed) {
+    throw new ManagedAccountError("limit", `Your plan includes ${allowed} MetaTrader ${allowed === 1 ? "account" : "accounts"} connected by login. Disconnect one in Settings to add another.`, 409);
   }
 
   // The same details failed recently: refuse without asking MetaApi again.

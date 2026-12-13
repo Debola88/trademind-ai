@@ -720,3 +720,37 @@ test("a payment is kept once, with its user found from the subscription, and a r
   assert.equal(await applyBillingEvent("stripe", stranger, db), "ignored");
   assert.equal(calls.some((call) => call.text.startsWith("INSERT INTO billing_payments")), false);
 });
+
+// ---- yearly Pro ----
+
+test("yearly checkout uses the yearly price or plan, and is refused where none is set up", async () => {
+  const yearlyConfig = () => ({
+    stripe: { secretKey: "sk_live", priceId: "price_1", annualPriceId: "price_year", webhookSecret: "whsec" },
+    paystack: { secretKey: "sk_paystack", planCode: PLAN, amount: 500000, annualPlanCode: "PLN_year", annualAmount: 5000000 },
+  });
+  const { deps, log } = flowDeps({ config: yearlyConfig });
+  assert.equal((await checkoutFlow(free, { provider: "stripe", interval: "year" }, deps)).status, 200);
+  assert.equal(log.checkouts[0].options.priceId, "price_year");
+  assert.equal((await checkoutFlow(free, { provider: "paystack", interval: "year" }, deps)).status, 200);
+  assert.equal(log.checkouts[1].options.planCode, "PLN_year");
+  assert.equal(log.checkouts[1].options.amount, 5000000);
+  // Monthly stays the default, and anything unknown means monthly.
+  await checkoutFlow(free, { provider: "stripe" }, deps);
+  await checkoutFlow(free, { provider: "stripe", interval: "week" }, deps);
+  assert.equal(log.checkouts[2].options.priceId, "price_1");
+  assert.equal(log.checkouts[3].options.priceId, "price_1");
+
+  const monthlyOnly = flowDeps();
+  const refused = await checkoutFlow(free, { provider: "stripe", interval: "year" }, monthlyOnly.deps);
+  assert.equal(refused.status, 503);
+  assert.equal(monthlyOnly.log.checkouts.length, 0, "no checkout is opened at the monthly price by mistake");
+});
+
+test("Paystack events for the yearly plan are ours; other plans still are not", () => {
+  const yearly = subscriptionData({ plan: { plan_code: "PLN_year", name: "Pro yearly" } });
+  const parsed = parsePaystackEvent(paystackBody("subscription.create", yearly), [PLAN, "PLN_year"]);
+  assert.equal(parsed.subscription?.subscriptionId, "SUB_1");
+  assert.equal(parsePaystackEvent(paystackBody("subscription.create", yearly), PLAN).subscription, null, "unknown to a monthly-only setup");
+  const other = subscriptionData({ plan: { plan_code: "PLN_other" } });
+  assert.equal(parsePaystackEvent(paystackBody("subscription.create", other), [PLAN, "PLN_year"]).subscription, null);
+});

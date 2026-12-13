@@ -10,6 +10,7 @@ import { useConfirm } from "../ui/confirm-dialog";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { ago, Pill } from "./admin-format";
 import { PermissionGrid, type Preset } from "./permission-grid";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Staff = { id: string; email: string; username: string | null; role: string; lastSeenAt: string | null; twoFactor: boolean; permissions: string[] };
 
@@ -19,6 +20,7 @@ function AccessDialog({ person, presets, onSavePreset, onClose, onSaved }: { per
   const [permissions, setPermissions] = useState<string[]>(person?.permissions ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const preview = visibleTabs({ role: "staff", permissions });
   async function save() {
     setBusy(true);
@@ -61,7 +63,6 @@ function AccessDialog({ person, presets, onSavePreset, onClose, onSaved }: { per
         <p className="mt-3 text-[11px] text-zinc-400">
           Their sidebar: {preview.length ? preview.map((tab) => tab.label).join(" · ") : <span className="text-zinc-500">nothing yet</span>}
         </p>
-        {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
         <DialogFooter className="mt-4">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button size="sm" onClick={() => void save()} disabled={busy || permissions.length === 0 || (!person && !email.includes("@"))}>{busy ? "Saving…" : "Save access"}</Button>
@@ -76,6 +77,7 @@ export function StaffPage() {
   const [confirm, confirmDialog] = useConfirm();
   const [staff, setStaff] = useState<Staff[] | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [editing, setEditing] = useState<Staff | "new" | null>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [customPresets, setCustomPresets] = useState(false);
@@ -105,7 +107,6 @@ export function StaffPage() {
         description="Who can use the admin console and which tabs each person sees. Only you (the owner) can change this, and every change asks for your authenticator code and is recorded in the audit log."
         actions={<Button size="sm" onClick={() => setEditing("new")}><UserPlus size={13} aria-hidden="true" /> Give access</Button>}
       />
-      {error && <p className="mb-2 text-[12px] text-rose-300" role="alert">{error}</p>}
       {!staff && !error && <div className="h-32 animate-pulse rounded-xl bg-zinc-900/50" />}
       {staff && (
         <ul className="divide-y divide-zinc-900 rounded-xl border border-zinc-800">

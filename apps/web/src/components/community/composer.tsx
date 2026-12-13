@@ -7,6 +7,7 @@ import { communityApi, type MessageView, type ShareableTrade, type TradeRef } fr
 import { signedR } from "@/lib/client/format";
 import { testerApi, type SavedStrategy } from "@/lib/tester/api";
 import { cn } from "../ui/button";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Props = {
   disabled: string | null;
@@ -26,6 +27,7 @@ export function Composer({ disabled, placeholder, replyTo, onCancelReply, onSend
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [picking, setPicking] = useState<"strategy" | "trade" | null>(null);
   const [strategies, setStrategies] = useState<SavedStrategy[] | null>(null);
   const [trades, setTrades] = useState<ShareableTrade[] | null>(null);
@@ -130,7 +132,6 @@ export function Composer({ disabled, placeholder, replyTo, onCancelReply, onSend
           <Send size={15} />
         </button>
       </div>
-      {error && <p className="mt-1.5 text-[11px] text-rose-300" role="alert">{error}</p>}
       <p className="mt-1 text-[10px] text-zinc-600">Enter to send · Shift+Enter for a new line · mention someone with @username</p>
     </div>
   );

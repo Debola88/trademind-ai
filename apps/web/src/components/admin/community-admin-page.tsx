@@ -6,6 +6,7 @@ import { Input } from "../ui/input";
 import { useConfirm } from "../ui/confirm-dialog";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { dateTime, day, Pill, Section, Stat } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Data = {
   reports: Array<{ id: string; reason: string; detail: string | null; status: string; created_at: string; message_id: string | null; body: string | null; message_deleted: boolean; reported_id: string | null; reported: string | null; reporter: string | null; resolved_by: string | null }>;
@@ -20,6 +21,7 @@ export function CommunityAdminPage({ canModerate, canChannels }: { canModerate: 
   const [confirm, confirmDialog] = useConfirm();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [notice, setNotice] = useState("");
   const [newChannel, setNewChannel] = useState({ slug: "", topic: "" });
   const load = useCallback(() => {
@@ -39,7 +41,6 @@ export function CommunityAdminPage({ canModerate, canChannels }: { canModerate: 
     <div className="space-y-4">
       {confirmDialog}
       <AdminHeading title="Community" description="Reports, the moderation log, muted and banned traders, and channels." />
-      {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
       {notice && <p className="rounded-md border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-[12px] text-zinc-200" role="status">{notice}</p>}
       {data && (
         <>

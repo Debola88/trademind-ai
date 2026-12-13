@@ -6,6 +6,7 @@ import { LifeBuoy } from "lucide-react";
 import { apiCall } from "@/lib/client/http";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const KINDS = [
   ["problem", "Something is wrong"],
@@ -22,6 +23,7 @@ export function FeedbackButton() {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [sent, setSent] = useState(false);
 
   async function send() {
@@ -64,7 +66,6 @@ export function FeedbackButton() {
                 ))}
               </div>
               <textarea value={body} onChange={(event) => setBody(event.target.value.slice(0, 4000))} rows={6} placeholder={kind === "problem" ? "What happened, and what did you expect?" : "Tell us…"} className="mt-3 w-full rounded-md border border-zinc-700 bg-zinc-950/80 p-2 text-[13px] text-zinc-100" aria-label="Your message" />
-              {error && <p className="mt-1 text-[11px] text-rose-300" role="alert">{error}</p>}
               <DialogFooter className="mt-3">
                 <Button size="sm" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
                 <Button size="sm" onClick={() => void send()} disabled={busy || !body.trim()}>{busy ? "Sending…" : "Send"}</Button>

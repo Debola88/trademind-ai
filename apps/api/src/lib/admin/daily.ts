@@ -2,10 +2,12 @@
 // its work at most once a day):
 //   - a snapshot of the headline numbers in metrics_daily, so charts have
 //     history that survives deleted accounts;
-//   - a reminder to people whose free Pro ends within 3 days.
+//   - a reminder to people whose free Pro ends within 3 days;
+//   - the reminders around the end of the free trial (mail/trial-reminders.ts).
 
 import type { PoolClient } from "pg";
 import { notify } from "../mail/notifications";
+import { sendTrialReminders } from "../mail/trial-reminders";
 import { getMoney } from "./money";
 import { getOverview } from "./overview";
 import { paidSubscriptionSql } from "../billing/entitlement";
@@ -44,10 +46,11 @@ export async function runDailyAdmin({ db, now }: { db: Db; now: Date }) {
     await notify(row.id, {
       category: "account",
       title: `Your free Pro ends on ${when}`,
-      body: "After that your account moves to the Free plan. Your strategies and results are kept.",
+      body: "After that your account moves to the Free plan. Your strategies and results are kept; any above the Free allowance are locked until you subscribe.",
       link: "/billing",
       dedupeKey: `comp-ending:${row.id}:${row.comp_pro_until.toISOString().slice(0, 10)}`,
     }, db);
   }
-  return { snapshot, compReminders: ending.rowCount ?? 0 };
+  const trialReminders = await sendTrialReminders({ db, now });
+  return { snapshot, compReminders: ending.rowCount ?? 0, trialReminders };
 }

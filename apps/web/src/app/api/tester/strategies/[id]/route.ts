@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteStrategy, getStrategy, updateStrategy } from "@trademind/api/lib/tester-store";
+import { deleteStrategy, getStrategy, lockedStrategyIds, updateStrategy } from "@trademind/api/lib/tester-store";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
 import { readJson, requireUser } from "../../../../../lib/server/http";
+import { planLockMessage } from "../../../../../lib/server/pro-lock";
 import { badId, isUuid, testerErrorResponse } from "../../../../../lib/server/tester-http";
 
 export const runtime = "nodejs";
@@ -19,6 +20,10 @@ export async function GET(request: NextRequest, context: Context) {
   try {
     const strategy = await getStrategy(auth.user.id, id);
     if (!strategy) return notFound();
+    const allowance = getEntitlements(auth.user).limits.savedStrategies;
+    if ((await lockedStrategyIds(auth.user.id, allowance)).has(id)) {
+      return NextResponse.json({ error: planLockMessage(allowance), code: "PLAN_LOCKED" }, { status: 403 });
+    }
     const proOnly = presetPlanBlock(getEntitlements(auth.user).planId, strategy.definition);
     if (proOnly) return NextResponse.json({ error: proOnly, code: "PRO_PRESET" }, { status: 403 });
     return NextResponse.json({ strategy });
@@ -41,6 +46,10 @@ export async function PUT(request: NextRequest, context: Context) {
   const proOnly = presetPlanBlock(getEntitlements(auth.user).planId, body.definition);
   if (proOnly) return NextResponse.json({ error: proOnly, code: "PRO_PRESET" }, { status: 403 });
   try {
+    const allowance = getEntitlements(auth.user).limits.savedStrategies;
+    if ((await lockedStrategyIds(auth.user.id, allowance)).has(id)) {
+      return NextResponse.json({ error: planLockMessage(allowance), code: "PLAN_LOCKED" }, { status: 403 });
+    }
     const strategy = await updateStrategy(auth.user.id, id, body.definition);
     return strategy ? NextResponse.json({ strategy }) : notFound();
   } catch (error) {

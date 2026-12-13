@@ -1,5 +1,6 @@
 import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from "@trademind/shared/brand";
 import type { Metadata, Viewport } from "next";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -37,7 +38,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="bg-[var(--bg)] text-[var(--text)] antialiased">{children}</body>
+      <body className="bg-[var(--bg)] text-[var(--text)] antialiased">
+        {children}
+        <Toaster />
+      </body>
     </html>
   );
 }

@@ -62,7 +62,7 @@ function paystackPrice(plan: Record<string, unknown> | null): NormalizedSubscrip
  * A successful charge, a failed subscription invoice, or a refund, as a ledger
  * entry. Only charges for our Pro plan count (a charge with no plan is ignored).
  */
-function paystackPayment(type: string, data: Record<string, unknown>, planCode: string): NormalizedPayment | null {
+function paystackPayment(type: string, data: Record<string, unknown>, planCodes: string[]): NormalizedPayment | null {
   const customer = isObject(data.customer) ? data.customer : null;
   const email = typeof customer?.email === "string" ? customer.email.trim().toLowerCase() : null;
   const customerId = typeof customer?.customer_code === "string" ? customer.customer_code : null;
@@ -76,7 +76,7 @@ function paystackPayment(type: string, data: Record<string, unknown>, planCode: 
   }
   const plan = isObject(data.plan) ? data.plan : isObject(data.subscription) && isObject(data.subscription.plan) ? data.subscription.plan : null;
   const planOf = typeof plan?.plan_code === "string" ? plan.plan_code : typeof data.plan === "string" ? data.plan : null;
-  if (planOf !== planCode) return null;
+  if (!planOf || !planCodes.includes(planOf)) return null;
   const subscription = isObject(data.subscription) ? data.subscription : null;
   const subscriptionId = typeof subscription?.subscription_code === "string" ? subscription.subscription_code : null;
   if (type === "charge.success") {
@@ -103,7 +103,9 @@ function parseDate(value: unknown): Date | null {
  * `planCode` (the Pro plan) are ours; subscription events for other plans carry
  * no subscription.
  */
-export function parsePaystackEvent(rawBody: string, planCode: string): ParsedBillingEvent | null {
+export function parsePaystackEvent(rawBody: string, planCode: string | string[]): ParsedBillingEvent | null {
+  // Monthly and annual Pro are separate Paystack plans; both are ours.
+  const planCodes = Array.isArray(planCode) ? planCode : [planCode];
   let event: unknown;
   try {
     event = JSON.parse(rawBody);
@@ -118,7 +120,7 @@ export function parsePaystackEvent(rawBody: string, planCode: string): ParsedBil
 
   // Money moving: kept in the payments ledger.
   if (type === "charge.success" || type === "invoice.payment_failed" || type === "refund.processed") {
-    parsed.payment = paystackPayment(type, data, planCode);
+    parsed.payment = paystackPayment(type, data, planCodes);
   }
 
   const isSubscriptionEvent = SUBSCRIPTION_EVENTS.includes(type);
@@ -130,8 +132,8 @@ export function parsePaystackEvent(rawBody: string, planCode: string): ParsedBil
   if (!subscription || typeof subscription.subscription_code !== "string") return parsed;
 
   const plan = isObject(subscription.plan) ? subscription.plan : isObject(data.plan) ? data.plan : null;
-  if (isSubscriptionEvent && plan?.plan_code !== planCode) return parsed;
-  if (plan && typeof plan.plan_code === "string" && plan.plan_code !== planCode) return parsed;
+  if (isSubscriptionEvent && !(typeof plan?.plan_code === "string" && planCodes.includes(plan.plan_code))) return parsed;
+  if (plan && typeof plan.plan_code === "string" && !planCodes.includes(plan.plan_code)) return parsed;
 
   const customer = isObject(subscription.customer) ? subscription.customer : isObject(data.customer) ? data.customer : null;
   const email = typeof customer?.email === "string" ? customer.email.trim().toLowerCase() : null;

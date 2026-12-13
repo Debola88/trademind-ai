@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, Info } from "lucide-react";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { Section, Stat } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Overview = {
   users: { total: number; newToday: number; new7: number; new30: number; pro: number; comp: number; trial: number; staff: number };
@@ -49,6 +50,7 @@ export function OverviewPage() {
   const call = useAdminApi();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   useEffect(() => {
     call<Overview>("/api/admin/overview").then(setData, (cause) => setError(cause instanceof Error ? cause.message : "The overview could not be loaded."));
   }, [call]);
@@ -56,7 +58,6 @@ export function OverviewPage() {
   return (
     <div className="space-y-4">
       <AdminHeading title="Overview" description="What is happening in CorraTrade right now. Active users are people who had the app open on a day." />
-      {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
       {!data && !error && <div className="h-64 animate-pulse rounded-xl bg-zinc-900/50" />}
       {data && (
         <>

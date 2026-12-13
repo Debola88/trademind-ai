@@ -6,6 +6,7 @@ import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { billingApi } from "@/lib/billing/api";
 import { useFeatures } from "@/lib/client/use-features";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 import { comparisonRows, describePlan, formatDate, formatMoney, type BillingView } from "@/lib/billing/format";
 import { PanelTitle } from "./shared";
 import { StackTable } from "../ui/stack-table";
@@ -22,7 +23,9 @@ export function BillingPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"stripe" | "paystack" | "portal" | "cancel" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useErrorToast(error);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [yearly, setYearly] = useState(false);
   const [waitingForPayment, setWaitingForPayment] = useState(false);
   const polls = useRef(0);
 
@@ -69,10 +72,11 @@ export function BillingPage() {
   }, [waitingForPayment]);
 
   async function goTo(kind: "stripe" | "paystack" | "portal") {
+    const chosen = yearly && kind !== "portal" && view?.annual?.[kind] ? "year" : "month";
     setBusy(kind);
     setError(null);
     try {
-      const { url } = kind === "portal" ? await billingApi.portal() : await billingApi.checkout(kind);
+      const { url } = kind === "portal" ? await billingApi.portal() : await billingApi.checkout(kind, chosen);
       window.location.assign(url);
     } catch (cause) {
       setError(messageOf(cause));
@@ -98,17 +102,13 @@ export function BillingPage() {
   const subscription = view?.subscription;
   const paying = view?.source === "subscription" && subscription?.entitled === true;
   const canUpgrade = view?.plan === "free";
+  const yearlyOffered = Boolean(view?.annual?.stripe || view?.annual?.paystack);
   const anyProvider = view ? view.providers.stripe || view.providers.paystack : false;
 
   return (
     <div className="dashboard-stack">
       <section className="panel">
         <PanelTitle title="Plan & billing" subtitle="Your plan decides which markets, charts, history and tests you can use." />
-        {error && (
-          <p role="alert" className="micro-disclaimer red">
-            {error}
-          </p>
-        )}
         {notice && (
           <p role="status" className="micro-disclaimer green">
             {notice}
@@ -136,16 +136,22 @@ export function BillingPage() {
       {view && canUpgrade && (
         <section className="panel">
           <PanelTitle title="Upgrade to Pro" subtitle="Cancel any time. You keep Pro until the period you paid for ends." />
+          {yearlyOffered && (
+            <div className="mb-3 flex gap-2" role="group" aria-label="Billing period">
+              <Button size="sm" variant={yearly ? "outline" : "default"} onClick={() => setYearly(false)}>Monthly</Button>
+              <Button size="sm" variant={yearly ? "default" : "outline"} onClick={() => setYearly(true)}>Yearly (cheaper)</Button>
+            </div>
+          )}
           {anyProvider ? (
             <div className="flex flex-wrap gap-3">
               {view.providers.stripe && (
                 <Button onClick={() => void goTo("stripe")} disabled={busy !== null}>
-                  {busy === "stripe" ? "Opening…" : "Pay by card"}
+                  {busy === "stripe" ? "Opening…" : yearly && view.annual?.stripe ? "Pay by card (yearly)" : "Pay by card"}
                 </Button>
               )}
               {view.providers.paystack && (
                 <Button variant={view.providers.stripe ? "outline" : "default"} onClick={() => void goTo("paystack")} disabled={busy !== null}>
-                  {busy === "paystack" ? "Opening…" : "Pay with Paystack"}
+                  {busy === "paystack" ? "Opening…" : yearly && view.annual?.paystack ? "Pay with Paystack (yearly)" : "Pay with Paystack"}
                 </Button>
               )}
             </div>

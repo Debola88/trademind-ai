@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiCall } from "@/lib/client/http";
 import { AdminHeading } from "./admin-shell";
 import { dateTime } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Entry = { id: string; adminEmail: string; action: string; target: string | null; detail: unknown; createdAt: string };
 
@@ -81,6 +82,7 @@ const hasDetail = (detail: unknown) => detail !== null && detail !== undefined &
 export function AuditLog() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
@@ -106,7 +108,6 @@ export function AuditLog() {
         className="mb-3 h-8 w-full max-w-80 rounded-md border border-zinc-700 bg-zinc-950/80 px-2.5 text-[12px] text-zinc-100"
         aria-label="Search the audit log"
       />
-      {error && <p className="rounded-lg border border-rose-400/30 bg-rose-950/20 px-3 py-2 text-[12px] text-rose-200" role="alert">{error}</p>}
       {entries === null && !error && <div className="h-40 animate-pulse rounded-xl bg-zinc-900/50" />}
       {shown?.length === 0 && <p className="text-[12px] text-zinc-500">{entries?.length ? "Nothing matches that search." : "No admin actions yet."}</p>}
       {shown && shown.length > 0 && (

@@ -1,0 +1,9 @@
+{{headline}}
+
+{{intro}}
+
+{{detail}}
+
+See your plan: {{billingUrl}}
+
+Your strategies are kept. Locked ones open again the moment you subscribe.

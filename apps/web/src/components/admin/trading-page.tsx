@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { AdminTable, TableFilters, useAdminList, type Column } from "./admin-table";
 import { ago, dateTime, num, Pill, Section } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Deployment = { id: string; name: string; mode: string; status: string; instruments: string[]; pausedReason: string | null; createdAt: string; lastRunAt: string | null; owner: { id: string; email: string; username: string | null }; trades: number };
 type Health = {
@@ -21,6 +22,7 @@ export function TradingPage({ canPause, canGlobalPause }: { canPause: boolean; c
   const call = useAdminApi();
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [notice, setNotice] = useState("");
   const list = useAdminList<{ deployments: Deployment[]; total: number; page: number; pageSize: number }>("/api/admin/trading/deployments");
   const load = useCallback(() => {
@@ -64,7 +66,6 @@ export function TradingPage({ canPause, canGlobalPause }: { canPause: boolean; c
   return (
     <div className="space-y-4">
       <AdminHeading title="Trading" description="Every user's running strategies and broker orders. Slippage is how far a fill was from the planned entry, in points; positive means worse than planned." />
-      {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
       {notice && <p className="rounded-md border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-[12px] text-zinc-200" role="status">{notice}</p>}
       {health && (
         <Section title="All broker trading" actions={canGlobalPause && (health.pause.paused

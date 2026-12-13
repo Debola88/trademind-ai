@@ -58,6 +58,7 @@ export async function checkoutFlow(
   if (provider !== "stripe" && provider !== "paystack") {
     return { status: 400, body: { error: "Choose Stripe or Paystack." } };
   }
+  const interval = (body as { interval?: unknown } | null)?.interval === "year" ? "year" : "month";
   // Covers paid subscribers and accounts upgraded by hand: either way there is nothing to buy.
   if (user.plan === "pro") {
     return { status: 409, body: { error: "You already have the Pro plan." } };
@@ -69,6 +70,8 @@ export async function checkoutFlow(
       body: { error: `Payments with ${provider === "stripe" ? "Stripe" : "Paystack"} are not available yet.` },
     };
   }
+  const annualMissing = interval === "year" && (provider === "stripe" ? !config.stripe?.annualPriceId : !config.paystack?.annualPlanCode);
+  if (annualMissing) return { status: 503, body: { error: "The yearly plan is not available yet." } };
   if ((await deps.recordAttempt(rateLimitKey("checkout", user.id))) > 10) {
     return { status: 429, body: { error: "Too many attempts. Wait 15 minutes and try again." } };
   }
@@ -78,7 +81,7 @@ export async function checkoutFlow(
     if (provider === "stripe" && config.stripe) {
       const session = await deps.createStripeCheckout({
         secretKey: config.stripe.secretKey,
-        priceId: config.stripe.priceId,
+        priceId: interval === "year" ? (config.stripe.annualPriceId ?? config.stripe.priceId) : config.stripe.priceId,
         userId: user.id,
         email: user.email,
         customerId: await deps.getStripeCustomerId(user.id),
@@ -90,8 +93,8 @@ export async function checkoutFlow(
     if (config.paystack) {
       const session = await deps.initializePaystackCheckout({
         secretKey: config.paystack.secretKey,
-        planCode: config.paystack.planCode,
-        amount: config.paystack.amount,
+        planCode: interval === "year" ? (config.paystack.annualPlanCode ?? config.paystack.planCode) : config.paystack.planCode,
+        amount: interval === "year" ? (config.paystack.annualAmount ?? config.paystack.amount) : config.paystack.amount,
         userId: user.id,
         email: user.email,
         callbackUrl: `${base}/billing?checkout=success`,

@@ -8,6 +8,7 @@ import { price } from "@/lib/client/format";
 import { Button } from "../ui/button";
 import { StatusPill } from "../ui/status-pill";
 import { PanelTitle } from "../pages/shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const decimals = (symbol: string) => getInstrument(symbol)?.priceDecimals ?? 5;
 
@@ -15,6 +16,7 @@ const decimals = (symbol: string) => getInstrument(symbol)?.priceDecimals ?? 5;
 export function ApprovalsPage() {
   const [orders, setOrders] = useState<OrderView[] | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [busy, setBusy] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -54,7 +56,6 @@ export function ApprovalsPage() {
     <div className="dashboard-stack">
       <section className="panel">
         <PanelTitle title="Approvals" subtitle="Orders your strategies want to place. Nothing is sent until you approve." />
-        {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
         {!orders && !error && <div className="mt-3 h-24 animate-pulse rounded bg-zinc-900/60" aria-label="Loading" />}
         {orders && orders.length === 0 && <p className="mt-4 text-[11px] text-zinc-400">Nothing is waiting. When a strategy set to “ask me each time” signals, the order appears here.</p>}
         <ul className="mt-3 space-y-2">

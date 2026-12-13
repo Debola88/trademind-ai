@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CfdAccess } from "../markets/cfd-access";
 import { InstrumentPicker } from "../markets/instrument-picker";
 import { DEFAULT_BROKER_LIMITS, LimitsFields, type BrokerLimits } from "./limits-fields";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Mode = "signals" | "paper" | "broker";
 
@@ -40,6 +41,7 @@ export function ActivateDialog({
   const [instruments, setInstruments] = useState<string[]>(["EUR/USD"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [connections, setConnections] = useState<ConnectionView[] | null>(null);
   const [connectionId, setConnectionId] = useState("");
   const [limits, setLimits] = useState<BrokerLimits>(DEFAULT_BROKER_LIMITS);
@@ -164,7 +166,6 @@ export function ActivateDialog({
           </p>
         )}
 
-        {error && <p className="mt-3 text-[11px] text-rose-300" role="alert">{error}</p>}
 
         <DialogFooter className="mt-5">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>

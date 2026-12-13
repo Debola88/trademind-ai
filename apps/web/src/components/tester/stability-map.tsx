@@ -9,6 +9,7 @@ import { startStabilityMap } from "@/lib/tester/client";
 import { Button } from "../ui/button";
 import { PanelTitle, cx } from "../pages/shared";
 import type { RobustnessSource } from "./robustness-check";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const VERDICT_STYLE = {
   plateau: "border-emerald-400/30 bg-emerald-950/15 text-emerald-200",
@@ -51,6 +52,7 @@ export function StabilityMap({ source, allowed }: { source: RobustnessSource | n
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [cells, setCells] = useState<StabilityCell[] | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const handle = useRef<{ cancel: () => void } | null>(null);
   const openRun = useRef<string | null>(null);
 
@@ -203,7 +205,6 @@ export function StabilityMap({ source, allowed }: { source: RobustnessSource | n
           </Button>
         </div>
       )}
-      {error && <p className="mt-2 text-[12px] text-rose-300" role="alert">{error}</p>}
 
       {cells && settingA && settingB && (
         <>

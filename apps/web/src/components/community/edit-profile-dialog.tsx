@@ -7,6 +7,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { UsernameField, usernameUsable, type UsernameStatus } from "./username-field";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 /** Changing your username, display name and bio. */
 export function EditProfileDialog({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: (me: Me) => void }) {
@@ -16,6 +17,7 @@ export function EditProfileDialog({ me, onClose, onSaved }: { me: Me; onClose: (
   const [bio, setBio] = useState(me.bio ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const changingName = Boolean(me.username) && username !== me.username;
 
   async function save() {
@@ -71,7 +73,6 @@ export function EditProfileDialog({ me, onClose, onSaved }: { me: Me; onClose: (
               placeholder="What you trade and how."
             />
           </label>
-          {error && <p className="text-[11px] text-rose-300" role="alert">{error}</p>}
         </form>
         <DialogFooter className="mt-4">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>

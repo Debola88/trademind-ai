@@ -6,6 +6,7 @@ import { brokersApi, type DirectoryBroker } from "@/lib/client/brokers-api";
 import { ApiError } from "@/lib/client/http";
 import { Button, cn } from "../ui/button";
 import { Input } from "../ui/input";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Platform = "mt4" | "mt5";
 
@@ -47,6 +48,7 @@ export function MetaTraderLoginForm({
   const [suggested, setSuggested] = useState<string[]>([]);
   const [phase, setPhase] = useState<Phase>({ name: "form" });
   const [error, setError] = useState("");
+  useErrorToast(error);
 
   // The account being connected, for removal if the trader leaves before it finishes.
   const pending = useRef<string | null>(null);
@@ -254,7 +256,6 @@ export function MetaTraderLoginForm({
         <span className="mt-1 block text-[10px] leading-4 text-zinc-500">Shown in your broker&apos;s account area and in MetaTrader&apos;s login window. Start typing to see matching servers.</span>
       </label>
 
-      {error && <p className="text-[11px] leading-5 text-rose-300" role="alert">{error}</p>}
       {suggested.length > 0 && (
         <div>
           <p className="text-[11px] text-zinc-400">Did you mean:</p>

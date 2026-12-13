@@ -18,6 +18,7 @@ import { TradeChart } from "../charts/trade-chart";
 import { LimitsFields, type BrokerLimits } from "./limits-fields";
 import { ChangeAccount } from "./change-account";
 import { storedTimeframe } from "@/lib/charts/trade-window";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 /** Limit edits and account moves are stored as a mode change carrying what changed. */
 const modeDetail = (event: { kind: string; detail: unknown }, key: "limits" | "connection") =>
@@ -58,6 +59,7 @@ const tdNum = `${td} text-right font-mono tabular-nums`;
 export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deploymentId: string; onClose: () => void; onChanged: () => void }) {
   const [detail, setDetail] = useState<DeploymentDetail | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [chartFor, setChartFor] = useState<string | null>(null);
@@ -121,7 +123,6 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
           </DialogDescription>
         </DialogHeader>
 
-        {error && <p className="mt-3 text-[11px] text-rose-300" role="alert">{error}</p>}
         {!detail && !error && <div className="mt-4 h-48 animate-pulse rounded-lg bg-zinc-900/60" aria-label="Loading" />}
 
         {detail && deployment && (

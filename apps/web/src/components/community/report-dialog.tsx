@@ -4,6 +4,7 @@ import { useState } from "react";
 import { communityApi, type MessageView, type ReportReason } from "@/lib/client/community-api";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const REASONS: Array<[ReportReason, string]> = [
   ["spam", "Spam or unwanted promotion"],
@@ -21,6 +22,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
   const [detail, setDetail] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
+  useErrorToast(error);
   const who = target.kind === "message" ? target.message.author.username : target.username;
 
   function send() {
@@ -63,7 +65,6 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
               className="mt-1 w-full rounded-md border border-zinc-700 bg-zinc-950/80 p-2 text-[12px] text-zinc-100"
               rows={target.kind === "user" ? 3 : 2}
             />
-            {error && <p className="text-[11px] text-rose-300" role="alert">{error}</p>}
           </div>
         )}
         <DialogFooter className="mt-4">

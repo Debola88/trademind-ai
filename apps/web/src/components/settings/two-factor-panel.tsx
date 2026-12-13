@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
 import { Copy, Download, KeyRound } from "lucide-react";
 import { PanelTitle } from "../pages/shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Status = { enabled: boolean; enabledAt: string | null; recoveryCodesLeft: number };
 type View =
@@ -34,6 +35,7 @@ export function TwoFactorPanel() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
@@ -120,7 +122,6 @@ export function TwoFactorPanel() {
           <p className="mt-3 text-[11px] leading-5 text-zinc-400">
             Required before you connect a live broker account. Works with Google Authenticator, 1Password, Authy and any app that supports TOTP codes.
           </p>
-          {error && <p className="mt-3 text-xs text-rose-300" role="alert">{error}</p>}
           <button type="button" className="primary-button mt-4" disabled={busy} onClick={() => void startSetup()}>
             <KeyRound size={14} aria-hidden="true" /> {busy ? "Preparing…" : "Set up two-step sign-in"}
           </button>
@@ -153,7 +154,6 @@ export function TwoFactorPanel() {
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
               />
             </div>
-            {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
             <div className="flex gap-2">
               <button type="submit" className="primary-button" disabled={busy || code.length !== 6}>
                 {busy ? "Checking…" : "Turn on"}
@@ -223,7 +223,6 @@ export function TwoFactorPanel() {
               {busy ? "Turning off…" : "Turn off"}
             </button>
           </form>
-          {error && <p className="mt-3 text-xs text-rose-300" role="alert">{error}</p>}
         </>
       )}
     </section>

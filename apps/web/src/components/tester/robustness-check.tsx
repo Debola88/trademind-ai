@@ -11,6 +11,7 @@ import { startStrategyTest } from "@/lib/tester/client";
 import type { TestProgress } from "@/lib/tester/run-test";
 import { Button } from "../ui/button";
 import { PanelTitle, cx } from "../pages/shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 /** What the report was produced from, so the cost check can re-run exactly that test. */
 export type RobustnessSource = { definition: unknown; pairs: string[]; testDays: number; strategyId: string | null };
@@ -33,6 +34,7 @@ export function RobustnessCheck({ report, source, allowed }: { report: StrategyR
   const [progress, setProgress] = useState<TestProgress | null>(null);
   const [result, setResult] = useState<RobustnessResult | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const handle = useRef<{ cancel: () => void } | null>(null);
   const openRun = useRef<string | null>(null);
 
@@ -157,7 +159,6 @@ export function RobustnessCheck({ report, source, allowed }: { report: StrategyR
   return (
     <section className="panel" aria-label="Is it overfit?">
       <PanelTitle title="Is it overfit?" subtitle={intro} action={<ShieldQuestion className="size-4 text-zinc-500" aria-hidden />} />
-      {error && <p className="mt-2 text-[12px] text-rose-300" role="alert">{error}</p>}
       {body}
     </section>
   );

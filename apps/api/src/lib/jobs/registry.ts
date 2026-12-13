@@ -7,6 +7,7 @@ import { pauseDriftedStrategies } from "../strategy-runner/drift-check";
 import { notify } from "../mail/notifications";
 import { runDeployments } from "../strategy-runner/run";
 import { pausePlanBlockedDeployments } from "../strategy-runner/plan-check";
+import { limitAccountsToPlan } from "../strategy-runner/plan-limits";
 import { sendQueuedEmails } from "../mail/outbox";
 import { sendQueuedTelegram } from "../telegram/send";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
@@ -22,6 +23,8 @@ const jobs: JobDefinition[] = [
       const jobStarted = Date.now();
       // First: Pro-only presets whose owner is no longer on Pro open nothing new.
       const planPaused = await pausePlanBlockedDeployments(db);
+      // Then whatever no longer fits the plan (a trial ended, say): locked strategies, extra runs, live accounts, MetaTrader.
+      const planLimited = await limitAccountsToPlan(db);
       const summary = await runDeployments({ db, now });
       for (const error of summary.errors) log(`${error.deploymentId} ${error.symbol}: ${error.error}`);
       // The route allows 60 seconds: verifying tests may use what is left of the first 40.
@@ -29,6 +32,8 @@ const jobs: JobDefinition[] = [
       return {
         pausedForDrift: drift.paused,
         pausedForPlan: planPaused.paused,
+        pausedForPlanLimits: planLimited.pausedDeployments,
+        metatraderRemoved: planLimited.removedConnections,
         testsVerified: drift.verifiedNow,
         testsStillUnverified: drift.unverified,
         deployments: summary.deployments,

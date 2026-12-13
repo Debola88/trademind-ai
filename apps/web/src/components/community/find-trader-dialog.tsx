@@ -6,6 +6,7 @@ import { normalizeUsername } from "@trademind/shared/community/rules";
 import { communityApi, type ConnectionState, type PersonResult } from "@/lib/client/community-api";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 /**
  * Finding a trader by username to message them. Messages need an accepted
@@ -26,6 +27,7 @@ export function FindTraderDialog({
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const term = normalizeUsername(query);
 
   useEffect(() => {
@@ -134,7 +136,6 @@ export function FindTraderDialog({
               ))}
             </ul>
           )}
-          {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
         </div>
       </DialogContent>
     </Dialog>

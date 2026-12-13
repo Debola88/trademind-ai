@@ -9,6 +9,7 @@ import { PanelTitle } from "../pages/shared";
 import { StatusPill } from "../ui/status-pill";
 import { TradeChart, type ChartTrade } from "../charts/trade-chart";
 import { TradeCard } from "../ui/trade-card";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 // The paper trades your own strategies opened while forward testing, next to
 // the broker positions on the Positions page. Read-only: a forward test's
@@ -116,6 +117,7 @@ function TradeList({ trades, empty, chartFor, onChart }: { trades: ForwardTestTr
 export function ForwardTestPositions() {
   const [trades, setTrades] = useState<ForwardTestTrade[] | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [chartFor, setChartFor] = useState<string | null>(null);
   const toggle = (id: string) => setChartFor((current) => (current === id ? null : id));
 
@@ -143,7 +145,6 @@ export function ForwardTestPositions() {
         title="Forward tests (paper)"
         subtitle="Trades your own strategies opened in paper money, by their rules, on live prices. They close by the same rules."
       />
-      {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
       {!trades && !error && <div className="mt-3 h-20 animate-pulse rounded bg-zinc-900/60" aria-label="Loading" />}
       {trades && trades.length === 0 && (
         <p className="mt-3 rounded-lg border border-dashed border-zinc-800 px-4 py-6 text-center text-[12px] leading-5 text-zinc-400">

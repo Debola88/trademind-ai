@@ -9,3 +9,11 @@ export function withProLock<T extends { definition: unknown }>(item: T, planId: 
   const reason = presetPlanBlock(planId, item.definition);
   return reason ? { ...item, definition: null, locked: reason } : item;
 }
+
+export { planLockMessage } from "@trademind/api/lib/tester-store";
+import { planLockMessage } from "@trademind/api/lib/tester-store";
+
+/** The same, for a strategy marked locked in a list: the rules are withheld. */
+export function withPlanLock<T extends { id: string; definition: unknown }>(item: T, locked: Set<string>, allowance: number): T & { locked?: string; planLocked?: true } {
+  return locked.has(item.id) ? { ...item, definition: null, locked: planLockMessage(allowance), planLocked: true } : item;
+}

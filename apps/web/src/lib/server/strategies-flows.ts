@@ -21,7 +21,7 @@ import {
 import { recordConsent } from "@trademind/api/lib/consent/store";
 import { liveTradingBlock } from "@trademind/api/lib/execution/service";
 import { LIVE_TRADING_AGREEMENT_VERSION } from "@trademind/shared/execution/agreement";
-import { getStrategy, hashDefinition, latestTestsByStrategy, listStrategies, type LatestTest } from "@trademind/api/lib/tester-store";
+import { getStrategy, hashDefinition, latestTestsByStrategy, listStrategies, lockedStrategyIds, planLockMessage, type LatestTest } from "@trademind/api/lib/tester-store";
 import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { track } from "@trademind/api/lib/analytics/track";
 import { EVENTS } from "@trademind/shared/analytics/events";
@@ -58,8 +58,10 @@ export type StrategiesDeps = {
   listDeployments: typeof listDeployments;
   latestTests: typeof latestTestsByStrategy;
   performance: typeof deploymentPerformance;
+  /** Saved strategies the plan has locked (optional: older callers and tests leave it out). */
+  lockedIds?: typeof lockedStrategyIds;
   activate: (input: Parameters<typeof activateDeployment>[0]) => ReturnType<typeof activateDeployment>;
-  change: (userId: string, id: string, change: DeploymentAction, limits: { maxActive: number; planId?: string }) => ReturnType<typeof changeDeployment>;
+  change: (userId: string, id: string, change: DeploymentAction, limits: { maxActive: number; planId?: string; allowance?: number | null }) => ReturnType<typeof changeDeployment>;
   getDeployment: typeof getDeployment;
   events: typeof listDeploymentEvents;
   signals: typeof listStrategySignals;
@@ -161,6 +163,7 @@ export const realStrategiesDeps: StrategiesDeps = {
   listDeployments,
   latestTests: latestTestsByStrategy,
   performance: deploymentPerformance,
+  lockedIds: lockedStrategyIds,
   activate: (input) => activateDeployment(input),
   change: (userId, id, change, limits) => changeDeployment(userId, id, change, limits),
   getDeployment,
@@ -251,6 +254,8 @@ export type StrategyRow = {
   testOutdated: boolean;
   deployment: Deployment | null;
   performance: DeploymentPerformance | null;
+  /** Why the strategy is locked by the plan (a trial ended, say); it cannot be opened, tested or run. */
+  locked: string | null;
 };
 
 /** Every paper trade the user's strategies have opened, for the Positions page. */
@@ -280,6 +285,7 @@ export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): P
     deps.latestTests(user.id),
     deps.performance(user.id),
   ]);
+  const locked = (await deps.lockedIds?.(user.id, limits.savedStrategies)) ?? new Set<string>();
   const challenges = (await deps.challengeStates?.(deployments)) ?? {};
   const health = await healthByDeployment(user, deployments, planId === "pro", deps);
   const byStrategy = new Map(deployments.filter((d) => d.strategyId).map((d) => [d.strategyId!, d]));
@@ -298,6 +304,7 @@ export async function overviewFlow(user: AuthUser, deps = realStrategiesDeps): P
       testOutdated: Boolean(latestTest && currentHash && latestTest.versionHash !== currentHash),
       deployment,
       performance: deployment ? performance[deployment.id] ?? null : null,
+      locked: locked.has(strategy.id) ? planLockMessage(limits.savedStrategies) : null,
     };
   });
   // Deployments whose saved strategy was deleted still run and are listed on their own.
@@ -354,6 +361,7 @@ export async function activateFlow(user: AuthUser, body: unknown, deps = realStr
     mode,
     maxActive: limits.activeDeployments,
     planId: getEntitlements(user).planId,
+    allowance: limits.savedStrategies,
     brokerConnectionId: broker?.connectionId,
     limits: broker?.limits,
   });
@@ -411,7 +419,7 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
   } else {
     change = { action: input.action as "resume" | "stop" | "publish" };
   }
-  const deployment = await deps.change(user.id, id, change, { maxActive: limits.activeDeployments, planId: getEntitlements(user).planId });
+  const deployment = await deps.change(user.id, id, change, { maxActive: limits.activeDeployments, planId: getEntitlements(user).planId, allowance: limits.savedStrategies });
   if (change.action === "publish") void track(user.id, EVENTS.strategyPublished, {});
   if (change.action === "pause") void track(user.id, EVENTS.strategyPaused, {});
   return { status: 200, body: { deployment } };

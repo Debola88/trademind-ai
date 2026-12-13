@@ -14,7 +14,10 @@ export async function POST(request: NextRequest) {
   const rawBody = await request.text();
   const result = await handlePaystackWebhook(rawBody, request.headers.get("x-paystack-signature"), {
     secretKey: billingEnabled() ? (process.env.PAYSTACK_SECRET_KEY?.trim() || undefined) : undefined,
-    planCode: billingEnabled() ? (process.env.PAYSTACK_PLAN_PRO?.trim() || undefined) : undefined,
+    // Monthly and annual Pro are separate plans at Paystack.
+    planCode: billingEnabled()
+      ? [process.env.PAYSTACK_PLAN_PRO?.trim(), process.env.PAYSTACK_PLAN_PRO_ANNUAL?.trim()].filter((code): code is string => Boolean(code))
+      : undefined,
   });
   return NextResponse.json(result.body, { status: result.status });
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { ago, dateTime, num, Pill, Section } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type System = {
   jobs: Array<{ job: string; runs: number; failed: number; last_started: string; last_status: string; avg_seconds: number | null }>;
@@ -23,6 +24,7 @@ export function SystemPage() {
   const call = useAdminApi();
   const [data, setData] = useState<System | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   useEffect(() => {
     call<System>("/api/admin/system").then(setData, (cause) => setError(cause instanceof Error ? cause.message : "System health could not be loaded."));
   }, [call]);
@@ -30,7 +32,6 @@ export function SystemPage() {
   return (
     <div className="space-y-4">
       <AdminHeading title="System" description="Background jobs, market data, email, AI usage, the switches in force and security signals. Market data looks behind over the weekend; that is normal." />
-      {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
       {!data && !error && <div className="h-64 animate-pulse rounded-xl bg-zinc-900/50" />}
       {data && (
         <>

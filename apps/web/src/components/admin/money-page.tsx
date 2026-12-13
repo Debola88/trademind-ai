@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { AdminTable, TableFilters, useAdminList, useQueryState, type Column } from "./admin-table";
 import { dateTime, pct, Pill, Section, Stat } from "./admin-format";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Money =
   | { available: false }
@@ -68,6 +69,7 @@ export function MoneyPage({ canExport }: { canExport: boolean }) {
   const { params } = useQueryState();
   const [data, setData] = useState<Money | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [exporting, setExporting] = useState(false);
   const payments = useAdminList<Payments>("/api/admin/money/payments");
   useEffect(() => {
@@ -98,7 +100,6 @@ export function MoneyPage({ canExport }: { canExport: boolean }) {
         description="Every figure is per currency and never added across currencies. MRR counts subscriptions that give Pro now, without trials; free Pro and trials are not revenue. Revenue is cash: paid minus refunded."
         actions={canExport && <Button size="sm" variant="secondary" disabled={exporting} onClick={() => void exportCsv()}>{exporting ? "Exporting…" : "Export payments (CSV)"}</Button>}
       />
-      {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
       {!data && !error && <div className="h-64 animate-pulse rounded-xl bg-zinc-900/50" />}
       {data && !data.available && (
         <Section title="Billing is not set up yet">

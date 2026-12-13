@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { parseRows } from "@/lib/admin/parse-rows";
 import { useAdminApi } from "./admin-shell";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Result = { row: number; email: string; ok: boolean; message: string };
 
@@ -13,6 +14,7 @@ export function BulkCreateDialog({ canGrantPlans, onClose, onDone }: { canGrantP
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [results, setResults] = useState<Result[] | null>(null);
   const rows = useMemo(() => {
     try {
@@ -52,7 +54,6 @@ export function BulkCreateDialog({ canGrantPlans, onClose, onDone }: { canGrantP
             <p className="mt-2 text-[11px] text-zinc-400">{rows.length} row{rows.length === 1 ? "" : "s"} read{rows.length > 0 && `: ${rows.slice(0, 3).map((row) => `${row.email} (@${row.username || "?"}, ${row.plan})`).join("; ")}${rows.length > 3 ? "…" : ""}`}</p>
             {needsPlans && !canGrantPlans && <p className="mt-1 text-[11px] text-amber-300">Some rows give Pro, which needs the "Plans and trials" permission; those rows will be refused.</p>}
             {rows.length > 200 && <p className="mt-1 text-[11px] text-rose-300">At most 200 rows at a time.</p>}
-            {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
             <DialogFooter className="mt-4">
               <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
               <Button size="sm" onClick={() => void create()} disabled={busy || rows.length === 0 || rows.length > 200}>{busy ? "Creating…" : `Create ${rows.length} account${rows.length === 1 ? "" : "s"}`}</Button>

@@ -184,7 +184,11 @@ export function StrategiesPage() {
                       </td>
                       <td className={td}>
                         <span className="flex flex-col items-start gap-1">
-                          <StatusPill tone={status.tone}><span title={status.hint}>{status.label}</span></StatusPill>
+                          {row.locked ? (
+                            <StatusPill tone="warning"><span title={row.locked}>Locked</span></StatusPill>
+                          ) : (
+                            <StatusPill tone={status.tone}><span title={status.hint}>{status.label}</span></StatusPill>
+                          )}
                           {row.deployment?.hasUnpublishedChanges && <span className="text-[10px] text-sky-300">Unpublished edits</span>}
                         </span>
                       </td>
@@ -193,6 +197,9 @@ export function StrategiesPage() {
                       <td className={tdNum}><LiveSummary row={row} /></td>
                       {/* Pinned to the right edge, so the menu stays in reach when the table scrolls sideways on a phone. */}
                       <td className={`${td} sticky right-0 bg-[#0b0c0f] text-right shadow-[-12px_0_12px_-12px_rgba(0,0,0,0.9)] xl:shadow-none`}>
+                        {row.locked ? (
+                          <a href="/billing" className="text-[11px] font-medium text-brand-300 hover:underline" title={row.locked}>Unlock with Pro</a>
+                        ) : (
                         <ActionMenu
                           label="Actions"
                           groups={[
@@ -209,6 +216,7 @@ export function StrategiesPage() {
                             ],
                           ]}
                         />
+                        )}
                       </td>
                     </tr>
                   );

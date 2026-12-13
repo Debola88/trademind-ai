@@ -6,6 +6,7 @@ import { Send } from "lucide-react";
 import { apiCall } from "@/lib/client/http";
 import { Switch } from "../ui/switch";
 import { PanelTitle } from "../pages/shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Preference = { id: string; label: string; description: string; inApp: boolean; email: boolean; emailLocked: boolean; telegram: boolean | null };
 type TelegramStatus = { enabled: false } | { enabled: true; included: boolean; linked: { username: string | null; linkedAt: string } | null };
@@ -15,6 +16,7 @@ function TelegramCard({ status, onChange }: { status: TelegramStatus | null; onC
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(
     () => () => {
@@ -95,7 +97,6 @@ function TelegramCard({ status, onChange }: { status: TelegramStatus | null; onC
         <span>
           <span className="block text-[12px] text-zinc-200">Telegram{linked ? ` · connected${who}` : ""}</span>
           <span className="block text-[11px] leading-4 text-zinc-500">{note}</span>
-          {error && <span className="mt-1 block text-[11px] text-rose-300" role="alert">{error}</span>}
         </span>
       </span>
       {!status.included ? (
@@ -121,6 +122,7 @@ type Settings = { preferences: Preference[]; analytics: boolean };
 export function NotificationsPanel() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [saving, setSaving] = useState<string | null>(null);
   const [telegram, setTelegram] = useState<TelegramStatus | null>(null);
   const loadTelegram = useCallback(async () => {
@@ -164,7 +166,6 @@ export function NotificationsPanel() {
     <section className="panel" id="notifications" aria-labelledby="notifications-title">
       <PanelTitle title="Notifications" subtitle={telegramOn ? "What reaches you in the app, by email and in Telegram" : "What reaches you in the app and by email"} />
       <TelegramCard status={telegram} onChange={loadTelegram} />
-      {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
       {!settings && !error && <div className="mt-3 h-32 animate-pulse rounded-md bg-zinc-800/40" aria-label="Loading" />}
       {settings && (
         <>

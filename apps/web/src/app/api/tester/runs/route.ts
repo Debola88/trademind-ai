@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
-import { listRuns, monthlyRunCount, startRun, versionsTried } from "@trademind/api/lib/tester-store";
+import { listRuns, lockedStrategyIds, monthlyRunCount, startRun, versionsTried } from "@trademind/api/lib/tester-store";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { cannotTrade, describeLintPath, lintStrategy } from "@trademind/shared/strategy-dsl/lint";
 import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
@@ -8,6 +8,7 @@ import { authorizeStrategy } from "@trademind/shared/tester/entitlements";
 import { readJson, requireUser } from "../../../../lib/server/http";
 import { isUuid, testerErrorResponse } from "../../../../lib/server/tester-http";
 import { marketAccessFor } from "../../../../lib/server/market-access";
+import { planLockMessage } from "../../../../lib/server/pro-lock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,6 +86,9 @@ export async function POST(request: NextRequest) {
   if (!allowed.ok) return NextResponse.json({ error: allowed.message }, { status: allowed.status });
 
   try {
+    if (strategyId && (await lockedStrategyIds(auth.user.id, limits.savedStrategies)).has(strategyId)) {
+      return NextResponse.json({ error: planLockMessage(limits.savedStrategies), code: "PLAN_LOCKED" }, { status: 403 });
+    }
     const access = await marketAccessFor(auth.user.id, pairs);
     if (!access.ok) {
       return NextResponse.json({ error: access.message, code: access.code }, { status: access.status });

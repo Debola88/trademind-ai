@@ -45,6 +45,8 @@ export type SavedStrategy = {
   definition: unknown;
   /** Set (with the reason) when its rules are a Pro-only preset and the viewer has no Pro: definition is then null. */
   locked?: string;
+  /** Locked by the plan (a trial ended, say) rather than because it is a Pro-only preset. */
+  planLocked?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -73,6 +75,31 @@ export async function listStrategies(userId: string, db: Db = getPool()) {
     [userId],
   );
   return result.rows.map(toStrategy);
+}
+
+/**
+ * Saved strategies beyond what the plan keeps open (the most recently edited
+ * ones stay open), for accounts that fell back to a smaller plan, such as when
+ * a trial ends. They are locked, not deleted: nothing is stored differently,
+ * so subscribing opens them again at once. `allowance` null means no limit.
+ */
+export async function lockedStrategyIds(userId: string, allowance: number | null, db: Db = getPool()): Promise<Set<string>> {
+  if (allowance === null) return new Set();
+  const result = await db.query<{ id: string }>(
+    "SELECT id FROM tester_strategies WHERE user_id = $1 ORDER BY updated_at DESC, id OFFSET $2",
+    [userId, allowance],
+  );
+  return new Set(result.rows.map((row) => row.id));
+}
+
+/** What a locked saved strategy tells its owner. */
+export const planLockMessage = (allowance: number) =>
+  `This saved strategy is locked because your plan keeps ${allowance} open. Subscribe to Pro to open it again. You can still delete or export it.`;
+
+/** Throws when the saved strategy is locked by the plan (used before running, resuming or publishing it). */
+export async function assertStrategyOpen(userId: string, strategyId: string, allowance: number | null | undefined, db: Db = getPool()) {
+  if (allowance === null || allowance === undefined) return;
+  if ((await lockedStrategyIds(userId, allowance, db)).has(strategyId)) throw new TesterError(planLockMessage(allowance), 403);
 }
 
 export async function getStrategy(userId: string, id: string, db: Db = getPool()) {
@@ -558,8 +585,9 @@ export async function getRun(userId: string, runId: string, db: Db = getPool()) 
     error: string | null;
     created_at: Date;
     definition: unknown;
+    strategy_id: string | null;
   }>(
-    `SELECT r.id, r.status, r.pairs, r.settings, r.report, r.error, r.created_at, v.definition
+    `SELECT r.id, r.status, r.pairs, r.settings, r.report, r.error, r.created_at, v.definition, v.strategy_id
      FROM tester_runs r JOIN tester_strategy_versions v ON v.id = r.version_id
      WHERE r.id = $1 AND r.user_id = $2`,
     [runId, userId],
@@ -575,6 +603,7 @@ export async function getRun(userId: string, runId: string, db: Db = getPool()) 
         error: row.error,
         createdAt: row.created_at.toISOString(),
         definition: row.definition,
+        strategyId: row.strategy_id,
       }
     : null;
 }

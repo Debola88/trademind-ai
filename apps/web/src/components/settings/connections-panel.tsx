@@ -12,6 +12,7 @@ import { Input } from "../ui/input";
 import { StatusPill } from "../ui/status-pill";
 import { PanelTitle } from "../pages/shared";
 import { useConfirm } from "../ui/confirm-dialog";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const RETURN_MESSAGES: Record<string, string> = {
   ctrader_denied: "cTrader access was not granted.",
@@ -30,16 +31,19 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
   const [values, setValues] = useState<Record<string, string>>({});
   // With the one-click sign-in available, the form for a trader's own app is
   // offered as an alternative; without it, the form is the only way in.
-  // For MetaTrader, the same switch means "use my own MetaApi token" instead of the login form.
+  // For MetaTrader, the same switch means "use my own MetaApi token" instead of the login form (Pro only).
   const [ownApp, setOwnApp] = useState(false);
   /** MetaTrader with just the MT login, when the site has its own MetaApi. */
   const loginMode = broker?.id === "metaapi" && Boolean(overview.metatraderLogin) && !ownApp;
+  /** MetaTrader of any kind (login or own token) is Pro: Free accounts see an upgrade prompt instead of a form. */
+  const mtLocked = broker?.id === "metaapi" && overview.metatraderLoginAllowed === false;
   const [loginBusy, setLoginBusy] = useState(false);
   const showForm = Boolean(broker) && !loginMode && (!broker?.oauth || ownApp);
   const [accounts, setAccounts] = useState<BrokerAccountChoice[] | null>(null);
   const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
 
   const liveAllowed = overview.liveEnabled && overview.plan === "pro";
   const adapterFor = (id: string) => overview.brokers.find((item) => item.id === id && item.available) ?? null;
@@ -48,8 +52,8 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
   const steps = named && broker ? named.steps[broker.id] : undefined;
 
   function pickNamed(item: DirectoryBroker) {
-    // With MetaTrader login on, that is the easiest way in, so it comes first.
-    const order = overview.metatraderLogin ? [...item.routes].sort((a, b) => Number(b === "metaapi") - Number(a === "metaapi")) : item.routes;
+    // With MetaTrader login on, that is the easiest way in, so it comes first (not for Free, who cannot use it).
+    const order = overview.metatraderLogin && overview.metatraderLoginAllowed !== false ?[...item.routes].sort((a, b) => Number(b === "metaapi") - Number(a === "metaapi")) : item.routes;
     const first = order.map(adapterFor).find(Boolean) ?? null;
     if (!first) return;
     setNamed(item);
@@ -133,7 +137,12 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
             </fieldset>
             {!liveAllowed && <p className="-mt-2 text-[10px] text-zinc-500">Live accounts need the Pro plan{overview.liveEnabled ? "" : " and are not switched on yet"}.</p>}
 
-            {broker.oauth && !ownApp ? (
+            {mtLocked ? (
+              <div className="rounded-md border border-zinc-800 p-3 text-[11px] leading-5 text-zinc-300">
+                Connecting MetaTrader is part of <strong className="text-zinc-100">Pro</strong>.
+                <a href="/billing" className="primary-button mt-3 inline-flex">Upgrade to Pro</a>
+              </div>
+            ) : broker.oauth && !ownApp ? (
               <div className="rounded-md border border-zinc-800 p-3 text-[11px] leading-5 text-zinc-300">
                 cTrader signs you in on its own site and asks which accounts CorraTrade may trade.
                 <a href={`/api/brokers/ctrader/start?environment=${environment}`} className="primary-button mt-3 inline-flex">
@@ -146,14 +155,7 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
             ) : loginMode ? (
               <>
                 {named?.note && <p className="rounded-md border border-amber-400/20 bg-amber-950/10 p-2.5 text-[11px] leading-5 text-amber-200/90">{named.note}</p>}
-                {overview.metatraderLoginAllowed === false ? (
-                  <div className="rounded-md border border-zinc-800 p-3 text-[11px] leading-5 text-zinc-300">
-                    Connecting MetaTrader with just your login and server is part of <strong className="text-zinc-100">Pro</strong>.
-                    <a href="/billing" className="primary-button mt-3 inline-flex">Upgrade to Pro</a>
-                  </div>
-                ) : (
-                  <MetaTraderLoginForm environment={environment} named={named} onBusyChange={setLoginBusy} onConnected={onConnected} />
-                )}
+                <MetaTraderLoginForm environment={environment} named={named} onBusyChange={setLoginBusy} onConnected={onConnected} />
                 {!loginBusy && (
                   <button type="button" onClick={() => setOwnApp(true)} className="block text-[11px] text-brand-300 hover:underline">
                     I have my own MetaApi account: connect with its token instead
@@ -200,7 +202,6 @@ function ConnectDialog({ overview, onClose, onConnected }: { overview: BrokersOv
                 )}
               </>
             )}
-            {error && <p className="text-[11px] text-rose-300" role="alert">{error}</p>}
           </div>
         )}
 
@@ -222,6 +223,7 @@ export function ConnectionsPanel() {
   const [confirm, confirmDialog] = useConfirm();
   const [overview, setOverview] = useState<BrokersOverview | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [message, setMessage] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -283,7 +285,6 @@ export function ConnectionsPanel() {
         action={overview && <Button size="sm" variant="secondary" onClick={() => setConnecting(true)}><Plug size={13} aria-hidden="true" /> Connect a broker</Button>}
       />
       {message && <p className="mt-2 text-[11px] text-emerald-200" role="status">{message}</p>}
-      {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
       {!overview && !error && <div className="mt-3 h-16 animate-pulse rounded-md bg-zinc-800/40" aria-label="Loading" />}
       {overview && overview.connections.length === 0 && (
         <p className="mt-3 text-[11px] leading-5 text-zinc-400">No broker is connected. Connect a practice (demo) account, or a live account on Pro, to let a tested strategy place orders.</p>

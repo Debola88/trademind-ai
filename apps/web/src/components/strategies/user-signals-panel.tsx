@@ -9,6 +9,7 @@ import { PanelTitle } from "../pages/shared";
 import { StatusPill } from "../ui/status-pill";
 import { StackTable } from "../ui/stack-table";
 import { useFeatures } from "@/lib/client/use-features";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const REFRESH_MS = 60_000;
 const th = "px-3 py-1.5 text-left text-[10px] font-medium text-zinc-500";
@@ -27,6 +28,7 @@ export function UserSignalsPanel() {
   const [signals, setSignals] = useState<StrategySignal[] | null>(null);
   const [deployments, setDeployments] = useState<Map<string, Deployment>>(new Map());
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [reviews, setReviews] = useState<Record<string, SignalReview | { error: string } | "loading">>({});
 
   async function explain(signalId: string) {
@@ -75,7 +77,6 @@ export function UserSignalsPanel() {
         subtitle={running.length > 0 ? `${running.length} running · checked ${relativeTime(running[0]?.lastRunAt ?? null)}` : "Signals from the strategies you run"}
         action={<Link href="/strategies" className="secondary-button">My strategies</Link>}
       />
-      {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
       {!signals && !error && <div className="mt-3 h-16 animate-pulse rounded bg-zinc-900/60" aria-label="Loading" />}
       {signals && running.length === 0 && signals.length === 0 && (
         <p className="mt-3 text-[11px] text-zinc-400">

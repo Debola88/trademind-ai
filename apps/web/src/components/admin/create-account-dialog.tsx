@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "../ui/input";
 import { useAdminApi } from "./admin-shell";
 import { PermissionGrid } from "./permission-grid";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const in30Days = () => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
 
@@ -84,6 +85,7 @@ export function CreateAccountDialog({ canGrantPlans, canMakeStaff, onClose, onCr
   const [permissions, setPermissions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   async function create() {
@@ -156,7 +158,6 @@ export function CreateAccountDialog({ canGrantPlans, canMakeStaff, onClose, onCr
               {staff && <div className="mt-3"><PermissionGrid value={permissions} onChange={setPermissions} /></div>}
             </div>
           )}
-          {error && <p className="text-[11px] text-rose-300" role="alert">{error}</p>}
           <DialogFooter className="mt-2">
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
             <Button type="submit" size="sm" disabled={busy || !emailOk || !usernameOk || (staff && permissions.length === 0)}>{busy ? "Creating…" : "Create account"}</Button>

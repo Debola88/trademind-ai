@@ -27,8 +27,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const billingApi = {
   get: () => call<BillingView>("/api/billing"),
-  checkout: (provider: "stripe" | "paystack") =>
-    call<{ url: string }>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ provider }) }),
+  checkout: (provider: "stripe" | "paystack", interval: "month" | "year" = "month") =>
+    call<{ url: string }>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ provider, interval }) }),
   portal: () => call<{ url: string }>("/api/billing/portal", { method: "POST" }),
   cancel: () => call<{ message?: string }>("/api/billing/cancel", { method: "POST" }),
 };

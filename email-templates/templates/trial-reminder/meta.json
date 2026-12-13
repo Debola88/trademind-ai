@@ -1,0 +1,13 @@
+{
+  "label": "Your trial",
+  "category": "transactional",
+  "description": "Where the free Pro trial stands: ending soon, ended, or still waiting after it ended.",
+  "preheader": "What happens to your saved strategies.",
+  "layout": true,
+  "variables": {
+    "headline": { "required": true, "sample": "Your Pro trial ends in 3 days", "description": "Title and subject." },
+    "intro": { "required": true, "sample": "You have saved 6 strategies and run 14 tests.", "description": "One or two sentences about where they stand." },
+    "detail": { "required": true, "sample": "On the Free plan 2 stay open and 4 are locked until you subscribe.", "description": "What changes, and what does not." },
+    "billingUrl": { "required": true, "sample": "https://corratrade.example/billing", "description": "Link to Plan & billing." }
+  }
+}

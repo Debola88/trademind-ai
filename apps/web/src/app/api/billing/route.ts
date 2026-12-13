@@ -23,6 +23,8 @@ export async function GET(request: NextRequest) {
         source: auth.user.plan === "pro" ? (paid ? "subscription" : "granted") : null,
         subscription,
         providers: { stripe: config.stripe !== null, paystack: config.paystack !== null },
+        // Which providers also have a yearly price set up.
+        annual: { stripe: Boolean(config.stripe?.annualPriceId), paystack: Boolean(config.paystack?.annualPlanCode) },
         plans: currentPlanLimits(),
         payments,
       },

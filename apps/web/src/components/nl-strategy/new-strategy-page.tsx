@@ -13,6 +13,7 @@ import { DescribeForm } from "./describe-form";
 import { GuidedForm } from "./guided-form";
 import { ReviewDraft, type Draft } from "./review-draft";
 import type { Translation } from "./types";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const tabClass =
   "border-b-2 border-transparent px-1 pb-2 text-[12px] text-zinc-400 transition-colors hover:text-zinc-200 data-[state=active]:border-brand-300 data-[state=active]:text-zinc-100";
@@ -57,6 +58,7 @@ export function NewStrategyPage() {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [usage, setUsage] = useState<Translation["usage"] | null>(null);
   // A new translation or guided build replaces the review screen's state.
   const [draftVersion, setDraftVersion] = useState(0);
@@ -105,7 +107,6 @@ export function NewStrategyPage() {
     if (draft) {
       return (
         <div className="mt-4">
-          {error && <p className="mb-3 text-[11px] text-rose-300" role="alert">{error}</p>}
           <ReviewDraft
             key={draftVersion}
             draft={draft}

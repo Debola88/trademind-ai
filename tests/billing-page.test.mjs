@@ -99,7 +99,7 @@ test("the billing client sends the right requests and reports server messages", 
       calls.map((call) => `${call.init.method ?? "GET"} ${call.url}`),
       ["POST /api/billing/checkout", "POST /api/billing/portal", "POST /api/billing/cancel", "GET /api/billing"],
     );
-    assert.deepEqual(JSON.parse(calls[0].init.body), { provider: "paystack" });
+    assert.deepEqual(JSON.parse(calls[0].init.body), { provider: "paystack", interval: "month" });
 
     reply = new Response(JSON.stringify({ error: "You already have the Pro plan." }), { status: 409, headers: { "content-type": "application/json" } });
     await assert.rejects(billingApi.checkout("stripe"), /You already have the Pro plan\./);

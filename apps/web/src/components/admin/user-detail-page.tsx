@@ -11,6 +11,7 @@ import { useConfirm } from "../ui/confirm-dialog";
 import { AdminHeading, useAdminApi } from "./admin-shell";
 import { ago, dateTime, day, Pill, planLabel, rValue, Section, STATUS_TONE } from "./admin-format";
 import { AdminUsernameField } from "./create-account-dialog";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Detail = {
   user: AdminUserRow;
@@ -39,6 +40,7 @@ function PlanDialog({ user, onClose, onSave }: { user: AdminUserRow; onClose: ()
   const [noEnd, setNoEnd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   async function save() {
     setBusy(true);
     setError("");
@@ -69,7 +71,6 @@ function PlanDialog({ user, onClose, onSave }: { user: AdminUserRow; onClose: ()
             {kind === "comp" && <label className="flex items-center gap-1.5"><input type="checkbox" checked={noEnd} onChange={(event) => setNoEnd(event.target.checked)} /> No end date</label>}
           </div>
         )}
-        {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
         <DialogFooter className="mt-4">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
@@ -116,12 +117,12 @@ function UsernameDialog({ user, onClose, onSave }: { user: AdminUserRow; onClose
   const [usable, setUsable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-100">
         <DialogHeader><DialogTitle className="text-sm font-semibold">{user.username ? "Change username" : "Give a username"}</DialogTitle></DialogHeader>
         <div className="mt-3"><AdminUsernameField value={value} onChange={setValue} forUser={user.id} onUsable={setUsable} /></div>
-        {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
         <DialogFooter className="mt-4">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button size="sm" disabled={busy || !usable} onClick={() => { setBusy(true); onSave(value).then(onClose, (cause) => { setError(cause instanceof Error ? cause.message : "Not saved."); setBusy(false); }); }}>Save</Button>
@@ -290,6 +291,7 @@ function DeleteAccount({ id, email }: { id: string; email: string }) {
   const [downloaded, setDownloaded] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [busy, setBusy] = useState(false);
 
   async function download() {
@@ -330,7 +332,6 @@ function DeleteAccount({ id, email }: { id: string; email: string }) {
         <Button size="sm" className="bg-rose-600 text-white hover:bg-rose-500" disabled={busy || !downloaded || typed.trim().toLowerCase() !== email.toLowerCase()} onClick={() => void remove()}>{busy ? "Deleting…" : "3. Delete for good"}</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
-      {error && <p className="mt-2 text-rose-300" role="alert">{error}</p>}
     </div>
   );
 }
@@ -344,6 +345,7 @@ function PasswordLink({ id, disabled }: { id: string; disabled: boolean }) {
   const call = useAdminApi();
   const [link, setLink] = useState<string | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -377,7 +379,6 @@ function PasswordLink({ id, disabled }: { id: string; disabled: boolean }) {
         <Button size="sm" variant="secondary" onClick={() => void create()} disabled={busy || disabled} title={disabled ? "Enable the account first" : undefined}>
           {busy ? "Creating…" : "Get password link"}
         </Button>
-        {error && <span className="mt-1 text-[11px] text-rose-300" role="alert">{error}</span>}
       </span>
     );
   }
@@ -389,7 +390,6 @@ function PasswordLink({ id, disabled }: { id: string; disabled: boolean }) {
         <Button size="sm" onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</Button>
         <Button size="sm" variant="ghost" onClick={() => setLink(null)}>Done</Button>
       </div>
-      {error && <p className="mt-2 text-rose-300" role="alert">{error}</p>}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { ApiError, apiCall } from "@/lib/client/http";
 import { Button, cn } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const ICONS: Record<string, typeof Gauge> = {
   overview: Gauge,
@@ -37,6 +38,7 @@ function StepUpDialog({ onDone, onCancel }: { onDone: () => void; onCancel: () =
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   async function confirm() {
     setBusy(true);
     setError("");
@@ -57,7 +59,6 @@ function StepUpDialog({ onDone, onCancel }: { onDone: () => void; onCancel: () =
         </DialogHeader>
         <form className="mt-3" onSubmit={(event) => { event.preventDefault(); void confirm(); }}>
           <Input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.slice(0, 40))} className="h-9 font-mono text-sm" placeholder="123456" />
-          {error && <p className="mt-2 text-[11px] text-rose-300" role="alert">{error}</p>}
           <DialogFooter className="mt-4">
             <Button variant="ghost" size="sm" type="button" onClick={onCancel} disabled={busy}>Cancel</Button>
             <Button size="sm" type="submit" disabled={busy || code.trim().length < 6}>{busy ? "Checking…" : "Confirm"}</Button>

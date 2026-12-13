@@ -9,6 +9,7 @@ import { apiCall } from "@/lib/client/http";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { ChoiceSwitch, PanelTitle, cx } from "../pages/shared";
+import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type JournalData = { trades: JournalTrade[]; reviewed: number; closed: number; insights: JournalInsight[]; lockedInsights: number };
 type Filter = "todo" | "reviewed" | "all";
@@ -42,6 +43,7 @@ function ReviewDialog({ trade, onClose, onSaved }: { trade: JournalTrade; onClos
   const [lesson, setLesson] = useState(trade.review?.lesson ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const toggle = (list: string[], set: (next: string[]) => void, id: string) => set(list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
   const empty = followedPlan === null && moods.length === 0 && tags.length === 0 && !lesson.trim();
 
@@ -117,7 +119,6 @@ function ReviewDialog({ trade, onClose, onSaved }: { trade: JournalTrade; onClos
             />
             <span className="mt-0.5 block text-right text-[10px] text-zinc-500">{lesson.length}/{LESSON_MAX}</span>
           </label>
-          {error && <p className="text-[12px] text-rose-300" role="alert">{error}</p>}
         </div>
         <DialogFooter className="mt-4 flex-wrap gap-2">
           {trade.review && <Button variant="ghost" size="sm" onClick={() => void remove()} disabled={busy}>Remove review</Button>}
@@ -139,6 +140,7 @@ const TONE_CLASS = { warn: "text-amber-400", good: "text-emerald-400", info: "te
 export function TradeJournal() {
   const [data, setData] = useState<JournalData | null>(null);
   const [error, setError] = useState("");
+  useErrorToast(error);
   const [filter, setFilter] = useState<Filter>("todo");
   const [editing, setEditing] = useState<JournalTrade | null>(null);
 
@@ -175,7 +177,6 @@ export function TradeJournal() {
           />
         }
       />
-      {error && <p className="mt-2 text-[12px] text-rose-300" role="alert">{error}</p>}
       {!data && !error && <div className="mt-3 h-24 animate-pulse rounded-md bg-zinc-800/40" aria-label="Loading" />}
 
       {data && (data.insights.length > 0 || data.lockedInsights > 0) && (
