@@ -8,6 +8,8 @@ import { formatPrice, PRO_PRICE, yearlySavingMonths, type Currency, type Interva
 import styles from "./landing.module.css";
 
 type Props = {
+  /** Currencies offered to this visitor: naira only in Nigeria (Paystack), dollars elsewhere. */
+  currencies: Currency[];
   signupOpen: boolean;
   /** Paid plans are live; otherwise the page says subscriptions open soon. */
   billingOn: boolean;
@@ -49,8 +51,8 @@ function Bullets({ items }: { items: string[] }) {
   );
 }
 
-export function PricingView({ signupOpen, billingOn, trialDays, rows, freeHighlights, proHighlights }: Props) {
-  const [currency, setCurrency] = useState<Currency>("usd");
+export function PricingView({ currencies, signupOpen, billingOn, trialDays, rows, freeHighlights, proHighlights }: Props) {
+  const [currency, setCurrency] = useState<Currency>(currencies[0]);
   const [interval, setInterval] = useState<Interval>("month");
   const price = PRO_PRICE[currency][interval];
   const saving = yearlySavingMonths(currency);
@@ -70,7 +72,7 @@ export function PricingView({ signupOpen, billingOn, trialDays, rows, freeHighli
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Choice label="Billing period" value={interval} onChange={setInterval} options={[["month", "Monthly"], ["year", "Yearly"]]} />
-          <Choice label="Currency" value={currency} onChange={setCurrency} options={[["usd", "USD"], ["ngn", "NGN"]]} />
+          {currencies.length > 1 ? <Choice label="Currency" value={currency} onChange={setCurrency} options={[["usd", "USD"], ["ngn", "NGN"]]} /> : null}
         </div>
       </section>
 
@@ -105,7 +107,7 @@ export function PricingView({ signupOpen, billingOn, trialDays, rows, freeHighli
       </section>
 
       <p className="mx-auto mt-6 max-w-[920px] px-5 text-center text-[12.5px] text-[var(--dim)] sm:px-8">
-        {billingOn ? "Cancel any time. You keep Pro until the period you paid for ends." : "Subscriptions open soon. Until then every new account gets the Pro trial."} Card payments by Stripe, and Paystack in naira.
+        {billingOn ? "Cancel any time. You keep Pro until the period you paid for ends." : "Subscriptions open soon. Until then every new account gets the Pro trial."} {currency === "ngn" ? "Pay by card or bank transfer through Paystack." : "Card payments by Stripe."}
       </p>
 
       <section className="mx-auto mt-20 max-w-[920px] px-5 sm:px-8" aria-labelledby="compare">

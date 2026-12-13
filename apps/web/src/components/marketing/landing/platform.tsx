@@ -18,7 +18,12 @@ const GENERATED = [
   ["Target", "2 × the risk (2R)"],
 ];
 
-const BROKERS = ["OANDA", "MetaTrader", "cTrader", "IG", "Capital.com"];
+// A sample of the brokers on the connect screen (OANDA, IG, Capital.com and cTrader directly; the rest through MetaTrader 4/5 or cTrader).
+const BROKER_ROWS: string[][] = [
+  ["OANDA", "IG", "Capital.com", "Exness", "IC Markets", "Pepperstone", "XM", "HFM", "Vantage", "FP Markets", "Octa", "FBS", "Tickmill", "Eightcap", "Deriv", "Admirals", "Alpari", "FXTM"],
+  ["cTrader", "MetaTrader 4", "MetaTrader 5", "AvaTrade", "FxPro", "RoboForex", "JustMarkets", "ThinkMarkets", "Fusion Markets", "BlackBull", "GO Markets", "Swissquote", "Dukascopy", "FTMO", "FundedNext", "The5ers", "FundingPips", "Blue Guardian"],
+];
+const BROKER_COUNT = "45+";
 
 function DescribeCard() {
   const [ref, visible] = useInView<HTMLDivElement>();
@@ -152,29 +157,24 @@ function BrokersCard() {
     <SpotlightCard className="h-full overflow-hidden rounded-2xl p-6">
       <div className="flex items-center justify-between">
         <p className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[var(--dim)]">Connections</p>
-        <span className="font-mono text-[11px] text-[var(--lime)]">{BROKERS.length} brokers</span>
+        <span className="font-mono text-[11px] text-[var(--lime)]">{BROKER_COUNT} brokers</span>
       </div>
-      <div className="relative mx-auto my-4 h-44 w-44" aria-hidden="true">
-        <span className="absolute inset-4 rounded-full border border-dashed border-white/10" />
-        <span className="absolute inset-0 grid place-items-center"><CorraMark size={46} /></span>
-        <div className={`${styles.orbit} absolute inset-0`}>
-          {BROKERS.map((broker, index) => {
-            const angle = (index / BROKERS.length) * Math.PI * 2 - Math.PI / 2;
-            return (
-              <span
-                key={broker}
-                className="absolute grid h-9 min-w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg border border-[var(--line-strong)] bg-[var(--panel-2)] px-1.5 font-mono text-[8.5px] text-[var(--muted)]"
-                style={{ left: `${50 + Math.cos(angle) * 44}%`, top: `${50 + Math.sin(angle) * 44}%` }}
-              >
-                {broker}
-              </span>
-            );
-          })}
-        </div>
+      <div className="relative -mx-6 my-5 space-y-2.5 py-1" aria-hidden="true">
+        {BROKER_ROWS.map((row, rowIndex) => (
+          <div key={rowIndex} className={`${styles.marquee} overflow-hidden`}>
+            <div className={styles.marqueeTrack} data-reverse={rowIndex % 2 === 1} style={{ "--duration": `${46 + rowIndex * 8}s` } as CSSProperties}>
+              {[...row, ...row].map((broker, index) => (
+                <span key={`${broker}-${index}`} className="mr-2.5 whitespace-nowrap rounded-lg border border-[var(--line-strong)] bg-[var(--panel-2)] px-3 py-2 font-mono text-[11px] text-[var(--muted)]">
+                  {broker}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
       <h3 className="text-[16px] font-semibold tracking-tight">Trade through your broker</h3>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-        OANDA, cTrader, IG and Capital.com, plus MetaTrader 4/5 for most other brokers. Practice accounts are free; live accounts and MetaTrader are part of Pro. Logins are encrypted.
+        OANDA, cTrader, IG and Capital.com, plus MetaTrader 4/5 for Exness, IC Markets, XM, HFM and dozens more, prop firms included. Practice accounts are free; live accounts and MetaTrader are part of Pro. Logins are encrypted.
       </p>
     </SpotlightCard>
   );

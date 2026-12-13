@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { currentPlanLimits, ensurePlanSettings } from "@trademind/api/lib/plan-settings";
 import { TRIAL_DAYS } from "@trademind/api/lib/signup-guard";
 import { billingEnabled } from "@trademind/api/lib/billing/config";
@@ -13,6 +14,10 @@ export const dynamic = "force-dynamic";
 
 export default async function PricingPage() {
   await ensurePlanSettings();
+  // Naira only where Paystack can take it (Nigeria); dollars everywhere else. Unknown (local dev): both.
+  const h = await headers();
+  const country = (h.get("x-vercel-ip-country") ?? h.get("cf-ipcountry") ?? "").toUpperCase();
+  const currencies = country === "NG" ? (["ngn"] as const) : country && country !== "XX" && country !== "T1" ? (["usd"] as const) : (["usd", "ngn"] as const);
   const plans = currentPlanLimits();
   const rows = comparisonRows(plans, { cfdEnabled: isEnabled("cfd"), nlStrategyEnabled: isEnabled("nlStrategy") });
   const signupOpen = process.env.PUBLIC_SIGNUP_ENABLED === "true";
@@ -34,7 +39,7 @@ export default async function PricingPage() {
   ];
   return (
     <PublicShell signupOpen={signupOpen}>
-      <PricingView signupOpen={signupOpen} billingOn={billingEnabled()} trialDays={TRIAL_DAYS} rows={rows} freeHighlights={freeHighlights} proHighlights={proHighlights} />
+      <PricingView currencies={[...currencies]} signupOpen={signupOpen} billingOn={billingEnabled()} trialDays={TRIAL_DAYS} rows={rows} freeHighlights={freeHighlights} proHighlights={proHighlights} />
     </PublicShell>
   );
 }
