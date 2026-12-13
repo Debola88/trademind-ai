@@ -42,7 +42,7 @@ function withEnv(changes, body) {
   }
 }
 
-test("the landing page leads with the honest results and offers sign-up only when it is open", () => {
+test("the landing page shows one labelled example and offers sign-up only when it is open", () => {
   const closed = render(createElement(Landing, { signupOpen: false }));
   for (const text of [
     "CorraTrade",
@@ -50,8 +50,8 @@ test("the landing page leads with the honest results and offers sign-up only whe
     "Strategy testing for forex",
     "Prove",
     "real money.",
-    "None passed, and every report said so plainly",
-    "Did not pass",
+    "not a real result",
+    "Made-up numbers",
     "not financial advice",
     "Registration opens soon",
     'href="/login"',
@@ -61,7 +61,8 @@ test("the landing page leads with the honest results and offers sign-up only whe
     assert.ok(closed.includes(text), text);
   }
   assert.equal(closed.includes('href="/signup"'), false);
-  for (const row of EXAMPLE_RESULTS) assert.ok(closed.includes(row.name), row.name);
+  // The real failed validation runs are no longer shown on the home page.
+  for (const row of EXAMPLE_RESULTS) assert.equal(closed.includes(row.name), false, row.name);
 
   const open = render(createElement(Landing, { signupOpen: true }));
   assert.ok(open.includes('href="/signup"'));
@@ -69,9 +70,9 @@ test("the landing page leads with the honest results and offers sign-up only whe
   assert.equal(open.includes("Registration opens soon"), false);
 });
 
-test("the landing page says nothing about prices or plans while paid plans are off", () => {
+test("the landing page quotes no prices (they live on the pricing page)", () => {
   const html = render(createElement(Landing, { signupOpen: true }));
-  assert.doesNotMatch(html, /\bPro\b|pricing|per month|\$\d|upgrade|subscribe/i);
+  assert.doesNotMatch(html, /per month|\$\d|₦\d|subscribe/i);
   assert.doesNotMatch(html, /TradeMind/i);
 });
 
@@ -160,12 +161,12 @@ test("visitors see the landing page and legal pages; signed-in users are sent to
 test("search engines may read only the public pages", () => {
   withEnv({ NEXT_PUBLIC_SITE_URL: "https://corratrade.example/" }, () => {
     const rules = robots();
-    assert.deepEqual(rules.rules[0].allow, ["/", "/terms", "/privacy", "/status"]);
+    assert.deepEqual(rules.rules[0].allow, ["/", "/pricing", "/terms", "/privacy", "/status"]);
     assert.deepEqual(rules.rules[0].disallow, ["/api/"]);
     assert.equal(rules.sitemap, "https://corratrade.example/sitemap.xml");
     assert.deepEqual(
       sitemap().map((entry) => entry.url),
-      ["https://corratrade.example/", "https://corratrade.example/terms", "https://corratrade.example/privacy", "https://corratrade.example/status"],
+      ["https://corratrade.example/", "https://corratrade.example/pricing", "https://corratrade.example/terms", "https://corratrade.example/privacy", "https://corratrade.example/status"],
     );
   });
 });

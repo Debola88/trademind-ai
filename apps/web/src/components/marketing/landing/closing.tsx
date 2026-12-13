@@ -16,7 +16,7 @@ const BROKER_COUNT = 5;
 export function Facts() {
   const facts = [
     { value: INSTRUMENTS.length, label: "markets: forex and CFDs" },
-    { value: BROKER_COUNT, label: "brokers to trade through" },
+    { value: BROKER_COUNT, label: "ways to connect a broker" },
     { value: Array.isArray(SERIES_TYPES) ? SERIES_TYPES.length : Object.keys(SERIES_TYPES).length, label: "indicator building blocks" },
     { value: 0, label: "lines of code to write" },
   ];
@@ -124,7 +124,7 @@ export function FinalCall({ signupOpen }: { signupOpen: boolean }) {
 
 export function LandingFooter({ signupOpen }: { signupOpen: boolean }) {
   const columns = [
-    { title: "Product", links: [["How it works", "#how-it-works"], ["Platform", "#platform"], ["Testing", "#testing"], ["Examples", "#examples"]] },
+    { title: "Product", links: [["How it works", "/#how-it-works"], ["Platform", "/#platform"], ["Example result", "/#example"], ["Ideas to start from", "/#examples"], ["Pricing", "/pricing"]] },
     { title: "Account", links: [["Sign in", "/login"], ...(signupOpen ? [["Create account", "/signup"]] : []), ["Forgot password", "/forgot-password"]] },
     { title: "Legal", links: [["Terms", "/terms"], ["Privacy", "/privacy"]] },
   ];

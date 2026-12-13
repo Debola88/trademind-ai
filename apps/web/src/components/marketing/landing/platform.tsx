@@ -174,7 +174,7 @@ function BrokersCard() {
       </div>
       <h3 className="text-[16px] font-semibold tracking-tight">Trade through your broker</h3>
       <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--muted)]">
-        OANDA, MetaTrader through MetaApi, cTrader, IG and Capital.com. Practice or live accounts; logins are encrypted.
+        OANDA, cTrader, IG and Capital.com, plus MetaTrader 4/5 for most other brokers. Practice accounts are free; live accounts and MetaTrader are part of Pro. Logins are encrypted.
       </p>
     </SpotlightCard>
   );
@@ -190,7 +190,7 @@ function PaperToLiveCard() {
       <div className="mt-6 rounded-xl border border-[var(--line)] bg-black/40 p-4" aria-hidden="true">
         <div className="flex items-center justify-between gap-3">
           <span>
-            <span className="block text-[13px] font-medium">Trend pullback v3</span>
+            <span className="block text-[13px] font-medium">Hourly RSI pullback</span>
             <span className="block font-mono text-[10px] text-[var(--dim)]">EUR/USD · H1</span>
           </span>
           {/* Pixel sizes throughout: the knob's 20px travel must match the track exactly. */}

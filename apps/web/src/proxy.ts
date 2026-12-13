@@ -10,6 +10,7 @@ const publicPages = new Set([
   "/reset-password",
   "/terms",
   "/privacy",
+  "/pricing",
   // Whether the service is working, for anyone, signed in or not.
   "/status",
   // Reached from email footers, often on a device that is not signed in.

@@ -497,40 +497,6 @@
   line-height: 0.8;
 }
 
-/* ------------------------------------------------------------ nav */
-
-/* A floating glass pill; more solid once the page scrolls under it. */
-.navPill {
-  background: rgba(12, 14, 18, 0.45);
-  backdrop-filter: blur(16px) saturate(160%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.navPill[data-scrolled="true"] {
-  background: rgba(12, 14, 18, 0.78);
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 20px 60px -20px rgba(0, 0, 0, 0.8);
-}
-
-.menuPanel {
-  background: rgba(12, 14, 18, 0.92);
-  backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
-  animation: menuIn 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
-  transform-origin: top;
-}
-
-@keyframes menuIn {
-  from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.98); }
-  to { opacity: 1; transform: none; }
-}
-
-.menuItem {
-  opacity: 0;
-  animation: wordIn 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
-  animation-delay: var(--delay, 0ms);
-}
-
 /* ------------------------------------------------------------ reduced motion */
 
 @media (prefers-reduced-motion: reduce) {
@@ -546,7 +512,6 @@
   .reveal,
   .word,
   .enter,
-  .menuItem,
   .node,
   .ruleBlock,
   .toast,

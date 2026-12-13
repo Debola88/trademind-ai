@@ -30,10 +30,10 @@ const BLOCKS: Block[] = [
 ];
 
 const CHECKS = [
-  { label: "Tested on unseen data", value: "5 windows" },
-  { label: "Costs taken out", value: "spread · slippage" },
-  { label: "Enough trades", value: "216" },
-  { label: "Range of outcomes", value: "2,000 runs" },
+  { label: "Unseen data", value: "5 windows" },
+  { label: "Costs", value: "included" },
+  { label: "Trade count", value: "142" },
+  { label: "Outcomes", value: "2,000 runs" },
 ];
 
 const pct = (value: number, of: number) => `${(value / of) * 100}%`;
@@ -54,7 +54,7 @@ export function StrategyCanvas() {
             <i className="h-2.5 w-2.5 rounded-full bg-white/10" />
           </span>
           <span className="truncate rounded-md border border-[var(--line)] bg-white/[0.03] px-2 py-1 font-mono text-[10px] text-[var(--muted)]">
-            <span className="text-[var(--lime)]">◆</span> Trend pullback v3 · EUR/USD · H1
+            <span className="text-[var(--lime)]">◆</span> Example · Hourly RSI pullback · EUR/USD · H1
           </span>
           <span className="ml-auto flex items-center gap-2 text-[10px] text-[var(--muted)]">
             <span className="hidden items-center gap-1.5 sm:flex"><i className="h-1.5 w-1.5 rounded-full bg-[var(--lime)]" /> Paper</span>
@@ -124,7 +124,7 @@ export function StrategyCanvas() {
           <div className="hidden border-l border-[var(--line)] p-4 lg:block">
             <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-[var(--dim)]">Go-live check</p>
             <p className="mt-2 text-[22px] font-semibold tracking-tight">Walk-forward</p>
-            <p className="text-[10px] text-[var(--dim)]">EUR/USD · GBP/USD · USD/JPY · AUD/USD</p>
+            <p className="text-[10px] text-[var(--dim)]">EUR/USD · 1-hour chart</p>
             <ul className="mt-4 space-y-2">
               {CHECKS.map((check, index) => (
                 <li key={check.label} className={`${styles.check} flex items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-white/[0.02] px-2.5 py-2`} style={{ "--delay": `${index * 700}ms` } as CSSProperties}>
@@ -132,7 +132,7 @@ export function StrategyCanvas() {
                     <span className="grid h-3.5 w-3.5 place-items-center rounded-full bg-[var(--lime)] text-[#0b0d07]"><Check size={9} strokeWidth={3} /></span>
                     {check.label}
                   </span>
-                  <span className="font-mono text-[9.5px] text-[var(--text)]">{check.value}</span>
+                  <span className="whitespace-nowrap font-mono text-[9.5px] text-[var(--text)]">{check.value}</span>
                 </li>
               ))}
             </ul>
@@ -143,13 +143,13 @@ export function StrategyCanvas() {
 
       {/* Moments that follow, floating over the frame */}
       <div
-        className={`${styles.toast} absolute -left-4 top-[34%] xl:-left-10 hidden items-center gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[#0f1216]/95 px-3 py-2.5 shadow-2xl backdrop-blur lg:flex`}
+        className={`${styles.toast} absolute -bottom-10 -left-4 hidden xl:-left-10 items-center gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[#0f1216]/95 px-3 py-2.5 shadow-2xl backdrop-blur lg:flex`}
         style={{ "--delay": "1600ms" } as CSSProperties}
       >
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-[var(--lime-soft)] text-[var(--lime)]"><Check size={14} strokeWidth={3} /></span>
         <span>
           <span className="block text-[11.5px] font-medium">Test complete</span>
-          <span className="block font-mono text-[9.5px] text-[var(--dim)]">216 trades · 4 pairs · costs in</span>
+          <span className="block font-mono text-[9.5px] text-[var(--dim)]">142 trades · costs in</span>
         </span>
       </div>
       <div
