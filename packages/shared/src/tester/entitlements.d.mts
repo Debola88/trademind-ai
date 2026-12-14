@@ -26,6 +26,8 @@ export type PlanLimits = {
   /** MetaTrader connected by login on CorraTrade's own MetaApi account. */
   metatraderLogin: boolean;
   metatraderAccounts: number;
+  /** People who can be invited to share the plan. */
+  teamSeats: number;
   /** Trade journal insights shown; null for all. */
   journalInsights: number | null;
 };
@@ -51,7 +53,7 @@ export declare function authorizeStrategy(
   pairs: string[],
 ): { ok: true } | { ok: false; status: number; message: string };
 
-export type EditableLimitKey = "historyDays" | "testsPerMonth" | "savedStrategies" | "activeDeployments" | "translationsPerDay" | "metatraderAccounts";
+export type EditableLimitKey = "historyDays" | "testsPerMonth" | "savedStrategies" | "activeDeployments" | "translationsPerDay" | "metatraderAccounts" | "teamSeats";
 export type EditableSwitchKey = "metatraderLogin";
 export type LimitOverrides = Partial<Record<"free" | "pro", Partial<Record<EditableLimitKey, number | null> & Record<EditableSwitchKey, boolean>>>>;
 export declare const EDITABLE_SWITCHES: ReadonlyArray<{ key: EditableSwitchKey; label: string; note: string }>;

@@ -29,6 +29,11 @@ import type { ReportPdfDetails } from "@/lib/tester/export-report";
 import type { TestOutcome, TestProgress } from "@/lib/tester/run-test";
 import { StrategyBuilder, isBuildable } from "../builder/strategy-builder";
 import { ReportView } from "../tester/report-view";
+import { decodeTradeLog } from "@trademind/shared/prop/simulate";
+import { ExportStrategy } from "../tester/export-strategy";
+import { LuckCheck } from "../tester/luck-check";
+import { ShareReportButton } from "../tester/share-report-button";
+import { SharedReportsList } from "../tester/shared-reports-list";
 import { ReportDownload } from "../tester/report-download";
 import { RunHistory } from "../tester/run-history";
 import { SavedStrategies } from "../tester/saved-strategies";
@@ -36,6 +41,7 @@ import { InstrumentPicker } from "../markets/instrument-picker";
 import { CfdAccess } from "../markets/cfd-access";
 import { PanelTitle, cx } from "./shared";
 import { useErrorToast } from "@/lib/client/use-error-toast";
+import { useOwnCosts } from "@/lib/client/use-own-costs";
 
 /** Every preset card: the free ones with their rules, the Pro ones without (fetched on choosing). */
 const PRESET_CARDS: Array<StrategyPreset | ProPresetListing> = [...STRATEGY_PRESETS, ...PRO_PRESET_LISTING];
@@ -102,6 +108,10 @@ export function TesterPage() {
   const [syntaxError, setSyntaxError] = useState<string | null>(null);
   const [tab, setTab] = useState<"builder" | "json">("builder");
   const [pairs, setPairs] = useState<string[]>(["EUR/USD"]);
+  // Slippage the user's own broker fills showed; offered when the chosen markets have enough fills.
+  const ownCosts = useOwnCosts();
+  const [useOwnCostsOn, setUseOwnCostsOn] = useState(false);
+  const ownForPairs = ownCosts.filter((market) => pairs.includes(market.symbol));
   const [testDays, setTestDays] = useState("60");
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<TestProgress | null>(null);
@@ -118,6 +128,10 @@ export function TesterPage() {
     createdAt: string;
     /** The saved strategy that was tested, if any (the selection can change afterwards). */
     strategyId: string | null;
+    /** Markets whose slippage came from the user's own fills. */
+    ownCosts: string[];
+    /** The stored run, which a verified public link is made from. */
+    runId: string;
   } | null>(null);
   // A stable object for the stability map, which starts over whenever its source changes.
   const stabilitySource = useMemo(
@@ -144,6 +158,8 @@ export function TesterPage() {
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<StoredRun | null>(null);
+  // The trade log of the past test whose rules were just loaded, for the export check.
+  const [reusedLog, setReusedLog] = useState<{ rules: string; log: NonNullable<StoredRun["report"]>["tradeLog"] } | null>(null);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -191,6 +207,14 @@ export function TesterPage() {
   const ruleCheck = useMemo(() => (validation.valid ? lintStrategy(definition) : null), [definition, validation.valid]);
   const neverTrades = ruleCheck !== null && cannotTrade(ruleCheck);
   const currentRules = useMemo(() => JSON.stringify(definition), [definition]);
+  // Entry times of a test on the rules now on screen: the fresh result, or the past report being viewed.
+  const testerEntries = useMemo(() => {
+    const fresh = outcome && "report" in outcome && reportRules === currentRules ? outcome.report.tradeLog : null;
+    const past = viewing?.report && JSON.stringify(viewing.definition) === currentRules ? viewing.report.tradeLog : null;
+    const reused = reusedLog && reusedLog.rules === currentRules ? reusedLog.log : null;
+    const trades = decodeTradeLog(fresh ?? past ?? reused);
+    return trades.length > 0 ? trades.map((trade) => trade.entryMs) : null;
+  }, [outcome, reportRules, currentRules, viewing, reusedLog]);
   const days = Number(testDays);
   const daysValid = Number.isInteger(days) && days >= 7 && days <= 365;
   const markets = useMarkets();
@@ -302,10 +326,12 @@ export function TesterPage() {
       testDays: days,
       createdAt: new Date().toISOString(),
       strategyId: currentStrategyId,
+      ownCosts: useOwnCostsOn ? ownForPairs.map((market) => market.symbol) : [],
+      runId: started.runId,
     });
 
     handle.current = startStrategyTest(
-      { definition, pairs, testDays: days },
+      { definition, pairs, testDays: days, slippageBySymbol: useOwnCostsOn && ownForPairs.length > 0 ? Object.fromEntries(ownForPairs.map((market) => [market.symbol, market.slippagePips])) : undefined },
       {
         onProgress: setProgress,
         onResult: (result) => {
@@ -429,6 +455,7 @@ export function TesterPage() {
       applyDefinition(structuredClone(stored.definition));
       setOutcome(null);
       setViewing(null);
+      setReusedLog(stored.report?.tradeLog ? { rules: JSON.stringify(stored.definition), log: stored.report.tradeLog } : null);
     } catch (cause) {
       setHistoryError(messageOf(cause));
     } finally {
@@ -530,6 +557,7 @@ export function TesterPage() {
               <Button size="sm" variant="outline" onClick={startBlank}>
                 Start blank
               </Button>
+              <ExportStrategy definition={definition} valid={validation.valid} testerEntries={testerEntries} />
               <Button
                 size="sm"
                 variant={tab === "builder" ? "default" : "outline"}
@@ -604,6 +632,17 @@ export function TesterPage() {
               aria-invalid={!daysValid}
             />
           </label>
+          {ownForPairs.length > 0 && (
+            <label className="flex max-w-md items-start gap-2 text-xs text-zinc-300">
+              <input type="checkbox" checked={useOwnCostsOn} onChange={(event) => setUseOwnCostsOn(event.target.checked)} disabled={running} className="mt-0.5 accent-brand-300" />
+              <span>
+                Use my broker&apos;s real costs
+                <span className="block text-[11px] leading-4 text-zinc-500">
+                  {ownForPairs.map((market) => `${market.symbol}: ${market.measuredPips.toFixed(1)} pip per entry vs ${market.defaultSlippagePips} assumed (${market.fills} fills)`).join(" · ")}
+                </span>
+              </span>
+            </label>
+          )}
           {!running ? (
             <Button onClick={() => void run()} disabled={!canRun}>
               Run test
@@ -686,6 +725,7 @@ export function TesterPage() {
                 {startingForward ? "Saving…" : "Save and forward test"}
               </button>
             )}
+            {!running && <ShareReportButton runId={outcomeDetails.runId} />}
             <ReportDownload
               report={outcome.report}
               details={reportPdfDetails(
@@ -697,6 +737,11 @@ export function TesterPage() {
               curve={cumulativeR(outcome.results)}
             />
           </div>
+          {outcomeDetails.ownCosts.length > 0 && (
+            <p role="note" className="micro-disclaimer green">
+              This test used your own broker&apos;s slippage for {outcomeDetails.ownCosts.join(", ")}, measured from your real fills, instead of the typical figure.
+            </p>
+          )}
           <ReportView
             report={outcome.report}
             results={outcome.results}
@@ -707,6 +752,7 @@ export function TesterPage() {
               source: outcomeDetails ? { definition: outcomeDetails.definition, pairs: outcomeDetails.pairs, testDays: outcomeDetails.testDays, strategyId: outcomeDetails.strategyId } : null,
             }}
           />
+          <LuckCheck pooled={outcome.report.pooled} strategyId={outcomeDetails.strategyId} />
           <StabilityMap allowed={propAccess === "full"} source={stabilitySource} />
         </>
       )}
@@ -748,6 +794,7 @@ export function TesterPage() {
         </>
       )}
 
+      <SharedReportsList />
       <RunHistory
         runs={runs}
         viewingId={viewing?.id ?? null}

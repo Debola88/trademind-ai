@@ -162,7 +162,7 @@ test("search engines may read only the public pages", () => {
   withEnv({ NEXT_PUBLIC_SITE_URL: "https://corratrade.example/" }, () => {
     const rules = robots();
     assert.deepEqual(rules.rules[0].allow, ["/", "/pricing", "/terms", "/privacy", "/status"]);
-    assert.deepEqual(rules.rules[0].disallow, ["/api/"]);
+    assert.deepEqual(rules.rules[0].disallow, ["/api/", "/r/"]);
     assert.equal(rules.sitemap, "https://corratrade.example/sitemap.xml");
     assert.deepEqual(
       sitemap().map((entry) => entry.url),

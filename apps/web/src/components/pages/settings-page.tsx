@@ -5,6 +5,8 @@ import { ShieldCheck, Trash2 } from "lucide-react";
 import { MarketsPanel } from "../settings/markets-panel";
 import { NotificationsPanel } from "../settings/notifications-panel";
 import { ConnectionsPanel } from "../settings/connections-panel";
+import { RiskCapsPanel } from "../settings/risk-caps-panel";
+import { TeamPanel } from "../settings/team-panel";
 import { TwoFactorPanel } from "../settings/two-factor-panel";
 import { PanelTitle } from "./shared";
 import { useErrorToast } from "@/lib/client/use-error-toast";
@@ -72,6 +74,8 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
       </section>
       <NotificationsPanel />
       <ConnectionsPanel />
+      <RiskCapsPanel />
+      <TeamPanel />
       <TwoFactorPanel />
       <MarketsPanel />
       <section className="panel">
@@ -89,6 +93,20 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
             Download everything we hold about you (JSON)
           </a>
         </div>
+        <div className="settings-info">
+          <span>Activity log</span>
+          <span className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            <a href="/api/account/activity-log?days=365" download className="text-brand-300 hover:underline">
+              Last 12 months (CSV)
+            </a>
+            <a href="/api/account/activity-log?days=90" download className="text-brand-300 hover:underline">
+              Last 90 days (CSV)
+            </a>
+          </span>
+        </div>
+        <p className="micro-disclaimer">
+          The activity log lists every order step and every change to a running strategy, in time order, for your own records or a review. It is not a broker statement.
+        </p>
         <div className="notice-box">
           <Trash2 size={17} />
           <p>

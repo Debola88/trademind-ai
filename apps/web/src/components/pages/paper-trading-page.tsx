@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { OverrideNotice } from "@/components/journal/override-notice";
+import { useOverrideWarnings } from "@/lib/client/use-override-warnings";
 import { Activity, Check, ShieldCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { ExperimentalNotice, MetricCard, PanelTitle, PositionsTable, estimateFxRiskUsd, money } from "./shared";
 import type { PaperRiskPolicy, Position } from "@trademind/shared/trademind-types";
@@ -49,6 +52,8 @@ export function PaperTrading({
   onJournal: (id: string, journal: string) => void;
 }) {
   const entryValue = Number(entry);
+  const warnings = useOverrideWarnings();
+  const [confirmPlace, setConfirmPlace] = useState(false);
   const stopValue = Number(stop);
   const targetValue = Number(target);
   const sizeValue = Number(size);
@@ -244,10 +249,13 @@ export function PaperTrading({
           <Button
             variant="default"
             className="button primary-button full-width h-auto px-3 py-2.25 text-[11px]"
-            onClick={onPlace}
+            onClick={() => (warnings.manual ? setConfirmPlace(true) : onPlace())}
           >
             <Check size={15} /> Place paper trade
           </Button>
+          {confirmPlace && warnings.manual && (
+            <OverrideNotice warning={warnings.manual} stopLabel="Don't place it" goLabel="Place it anyway" onStop={() => setConfirmPlace(false)} onGo={() => { setConfirmPlace(false); onPlace(); }} />
+          )}
           <p className="micro-disclaimer centered">
             This places a practice trade on paper. Nothing is sent to your
             broker.

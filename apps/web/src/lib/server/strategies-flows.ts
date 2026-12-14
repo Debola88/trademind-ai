@@ -7,6 +7,7 @@ import {
   changeDeployment,
   deploymentPerformance,
   getDeployment,
+  forwardEvidence,
   forwardTestInputs,
   getVersionDefinition,
   listMarketChecks,
@@ -31,6 +32,7 @@ import { normalizeRuleset, propRuleset } from "@trademind/shared/prop/rulesets";
 import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
 import type { ChallengeState } from "@trademind/shared/prop/guard";
 import { loadChallengeState } from "@trademind/api/lib/prop/guard-store";
+import { graduationStatus } from "@trademind/shared/strategy-runner/graduation";
 import { healthCurve, strategyHealth, type HealthPoint, type StrategyHealth } from "@trademind/shared/strategy-runner/health";
 
 // My strategies: saved strategies, what is running, and the changes users make
@@ -469,4 +471,15 @@ export async function deploymentDetailFlow(user: AuthUser, id: string, deps = re
 export async function signalsFlow(user: AuthUser, deploymentId: string | null, deps = realStrategiesDeps): Promise<FlowResult> {
   const signals = await deps.signals(user.id, { deploymentId: deploymentId ?? undefined, limit: 100 });
   return { status: 200, body: { signals } };
+}
+
+/** Where a strategy's current rules stand on the way to live trading, for the run dialog. */
+export async function graduationFlow(user: AuthUser, strategyId: string | null): Promise<FlowResult> {
+  if (!strategyId) return { status: 400, body: { error: "Choose a strategy." } };
+  const strategy = await getStrategy(user.id, strategyId);
+  if (!strategy) return { status: 404, body: { error: "That saved strategy was not found." } };
+  const pool = getPool();
+  const version = await pool.query<{ id: string }>("SELECT id FROM tester_strategy_versions WHERE user_id = $1 AND definition_hash = $2", [user.id, hashDefinition(strategy.definition)]);
+  const evidence = version.rows[0] ? await forwardEvidence(pool, user.id, version.rows[0].id) : { backtest: null, forwardR: [] };
+  return { status: 200, body: { graduation: graduationStatus(evidence), exempt: user.role === "superadmin" } };
 }

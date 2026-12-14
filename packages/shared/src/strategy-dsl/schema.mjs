@@ -19,7 +19,7 @@
 //       (level: longSeries / shortSeries = the price level to aim for)
 //     exits?: { long?: [<condition>], short?: [<condition>] },
 //     timeStopCandles?: number,
-//     filters?: { sessions?, days?, minRewardRisk?, avoidWeekendHold?, avoidOpenGapMinutes?, confirmCandles? },
+//     filters?: { sessions?, days?, minRewardRisk?, avoidWeekendHold?, avoidOpenGapMinutes?, avoidNews?, confirmCandles? },
 //     risk?: { riskPercent?, maxDailyLosses? }
 //   }
 //
@@ -27,6 +27,8 @@
 // or a comparison { op, left, right }. An operand is a number, a series name,
 // or { series, offset } where offset 0 is the signal candle and 1 the one
 // before it.
+
+import { NEWS_EVENTS, NEWS_MAX_MINUTES } from "./news-windows.mjs";
 
 export const TIMEFRAMES = Object.freeze(["M15", "H1", "H4", "D1", "W1"]);
 export const ENTRY_TIMEFRAMES = Object.freeze(["M15", "H1", "H4", "D1"]);
@@ -362,12 +364,27 @@ function validateTarget(target, series, entry, errors) {
   }
 }
 
+function validateNewsFilter(news, errors) {
+  if (!isObject(news)) {
+    errors.push({ path: "filters.avoidNews", message: "avoidNews must be an object." });
+    return;
+  }
+  unknownKeys(news, ["events", "minutesBefore", "minutesAfter"], "filters.avoidNews", errors);
+  const ids = Object.keys(NEWS_EVENTS);
+  if (!Array.isArray(news.events) || news.events.length === 0 || news.events.length > ids.length || new Set(news.events).size !== news.events.length || !news.events.every((id) => ids.includes(id))) {
+    errors.push({ path: "filters.avoidNews.events", message: `events needs one or more different releases from: ${ids.join(", ")}.` });
+  }
+  checkNumber(news.minutesBefore, [0, NEWS_MAX_MINUTES], "filters.avoidNews.minutesBefore", errors, { integer: true });
+  checkNumber(news.minutesAfter, [0, NEWS_MAX_MINUTES], "filters.avoidNews.minutesAfter", errors, { integer: true });
+}
+
 function validateFilters(filters, errors) {
   if (!isObject(filters)) {
     errors.push({ path: "filters", message: "filters must be an object." });
     return;
   }
-  unknownKeys(filters, ["sessions", "days", "minRewardRisk", "avoidWeekendHold", "avoidOpenGapMinutes", "confirmCandles"], "filters", errors);
+  unknownKeys(filters, ["sessions", "days", "minRewardRisk", "avoidWeekendHold", "avoidOpenGapMinutes", "avoidNews", "confirmCandles"], "filters", errors);
+  if (filters.avoidNews !== undefined) validateNewsFilter(filters.avoidNews, errors);
   if (filters.confirmCandles !== undefined) {
     checkNumber(filters.confirmCandles, [1, 10], "filters.confirmCandles", errors, { integer: true });
   }
@@ -491,6 +508,7 @@ export function validateStrategy(input) {
   if (entryTimeframe === "D1" && isObject(input.filters)) {
     if (input.filters.sessions !== undefined) errors.push({ path: "filters.sessions", message: "Trading hours do not apply to a strategy that enters on daily candles." });
     if (input.filters.avoidOpenGapMinutes !== undefined) errors.push({ path: "filters.avoidOpenGapMinutes", message: "Waiting after the open does not apply to a strategy that enters on daily candles." });
+    if (input.filters.avoidNews !== undefined) errors.push({ path: "filters.avoidNews", message: "Staying out around releases does not apply to a strategy that enters on daily candles." });
   }
   if (input.risk !== undefined) validateRisk(input.risk, errors);
 

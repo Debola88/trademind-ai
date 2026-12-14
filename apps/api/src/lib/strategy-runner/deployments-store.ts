@@ -15,6 +15,7 @@ import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
 import { DEFAULT_BUFFER_PCT, normalizeChallengeSetup, type ChallengeSetup } from "@trademind/shared/prop/guard";
 import type { PropRuleset } from "@trademind/shared/prop/rulesets";
+import { graduationStatus, probationRefusal } from "@trademind/shared/strategy-runner/graduation";
 import { getPool } from "../market-data-store";
 import { assertStrategyOpen, hashDefinition, TesterError, upsertVersion } from "../tester-store";
 
@@ -60,6 +61,50 @@ async function requireCompletedTest(db: Db, versionId: string, environment: "pra
   if ((tested.rowCount ?? 0) === 0) {
     throw new TesterError("Test these exact rules in the Strategy Tester before trading them through a broker.", 409);
   }
+}
+
+/**
+ * What a version of rules has shown so far: its latest completed test, and the
+ * R of every closed paper trade and practice-account trade of it (live trades
+ * do not count towards graduating to live).
+ */
+export async function forwardEvidence(db: Db, userId: string, versionId: string) {
+  const result = await db.query<{ pooled: Record<string, number | null> | null; forward_r: string[] | null }>(
+    `SELECT (SELECT report->'pooled' FROM tester_runs WHERE version_id = $2 AND status = 'completed' ORDER BY created_at DESC LIMIT 1) AS pooled,
+            ARRAY(
+              SELECT r::text FROM (
+                SELECT t.pnl_usd / NULLIF(t.risk_usd, 0) AS r, t.closed_at
+                  FROM paper_trades AS t
+                  JOIN strategy_deployments AS d ON d.id = t.deployment_id AND d.user_id = $1
+                 WHERE t.version_id = $2 AND t.status = 'CLOSED'
+                UNION ALL
+                SELECT o.realized_pnl / NULLIF(o.risk_amount, 0), o.closed_at
+                  FROM order_intents AS o
+                  JOIN broker_connections AS c ON c.id = o.connection_id AND c.environment = 'practice'
+                 WHERE o.user_id = $1 AND o.version_id = $2 AND o.state = 'closed' AND o.realized_pnl IS NOT NULL
+              ) AS trades WHERE r IS NOT NULL ORDER BY closed_at
+            ) AS forward_r`,
+    [userId, versionId],
+  );
+  const row = result.rows[0];
+  const pooled = row?.pooled ?? null;
+  const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  return {
+    backtest: pooled ? { avgR: number(pooled.avgR), stdR: number(pooled.stdR), ciLowR: number(pooled.ciLowR) } : null,
+    forwardR: (row?.forward_r ?? []).map(Number).filter(Number.isFinite),
+  };
+}
+
+/** Where rules stand on the way to live trading (see shared/strategy-runner/graduation). */
+export async function graduationOf(db: Db, userId: string, versionId: string) {
+  return graduationStatus(await forwardEvidence(db, userId, versionId));
+}
+
+/** A live account only takes rules that have not graduated at a small size. The owner and practice accounts are exempt. */
+async function requireGraduatedSize(db: Db, userId: string, versionId: string, environment: "practice" | "live", maxRiskPercent: number, skip?: boolean) {
+  if (skip || environment !== "live") return;
+  const refusal = probationRefusal(maxRiskPercent, await graduationOf(db, userId, versionId));
+  if (refusal) throw new TesterError(refusal, 409);
 }
 
 async function requireConnection(db: Db, userId: string, connectionId: string | undefined) {
@@ -321,6 +366,7 @@ export async function activateDeployment(
     if (input.mode === "broker") {
       const environment = await requireConnection(db, input.userId, input.brokerConnectionId);
       await requireCompletedTest(db, versionId, environment, input.skipTest);
+      await requireGraduatedSize(db, input.userId, versionId, environment, (input.limits ?? DEFAULT_EXECUTION_LIMITS).maxRiskPercent, input.skipTest);
     }
     const inserted = await db.query<{ id: string }>(
       `INSERT INTO strategy_deployments (user_id, strategy_id, version_id, name, instruments, mode, broker_connection_id)
@@ -409,7 +455,10 @@ export async function changeDeployment(
         const versionId = await upsertVersion(db, userId, row.strategy_id, definition);
         if (row.mode === "broker" && versionId !== row.version_id) {
           const account = await db.query<{ environment: "practice" | "live" }>("SELECT environment FROM broker_connections WHERE id = $1", [row.broker_connection_id]);
-          await requireCompletedTest(db, versionId, account.rows[0]?.environment ?? "live", limits.skipTest);
+          const environment = account.rows[0]?.environment ?? "live";
+          await requireCompletedTest(db, versionId, environment, limits.skipTest);
+          // New rules start again at the small live size: they have not been forward tested.
+          await requireGraduatedSize(db, userId, versionId, environment, Number(row.max_risk_percent ?? 0), limits.skipTest);
         }
         if (versionId !== row.version_id) {
           await db.query(
@@ -436,6 +485,7 @@ export async function changeDeployment(
           checkLimits(change.limits ?? DEFAULT_EXECUTION_LIMITS);
           const environment = await requireConnection(db, userId, change.brokerConnectionId);
           await requireCompletedTest(db, row.version_id, environment, limits.skipTest);
+          await requireGraduatedSize(db, userId, row.version_id, environment, (change.limits ?? DEFAULT_EXECUTION_LIMITS).maxRiskPercent, limits.skipTest);
           await savePermissions(db, userId, id, change.limits ?? DEFAULT_EXECUTION_LIMITS);
         }
         const moved = await conflictingMarkets(db, userId, row.instruments, id, { mode: change.mode, connectionId: change.mode === "broker" ? change.brokerConnectionId ?? null : null });
@@ -462,6 +512,8 @@ export async function changeDeployment(
       case "set_limits": {
         if (row.mode !== "broker") throw new TesterError("Limits apply to strategies trading through a broker.", 409);
         checkLimits(change.limits);
+        const account = await db.query<{ environment: "practice" | "live" }>("SELECT environment FROM broker_connections WHERE id = $1", [row.broker_connection_id]);
+        await requireGraduatedSize(db, userId, row.version_id, account.rows[0]?.environment ?? "live", change.limits.maxRiskPercent, limits.skipTest);
         await savePermissions(db, userId, id, change.limits);
         await recordEvent(db, { deploymentId: id, userId, kind: "mode_changed", detail: { limits: change.limits } });
         break;

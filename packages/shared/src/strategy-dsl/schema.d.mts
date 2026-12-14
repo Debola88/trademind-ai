@@ -63,6 +63,8 @@ export type StrategyDefinition = {
     avoidWeekendHold?: boolean;
     /** No entries this many minutes after a market reopens (gaps are common then). */
     avoidOpenGapMinutes?: number;
+    /** No entries around the usual release times of major data (see news-windows.mjs). */
+    avoidNews?: { events: Array<"us_morning" | "us_afternoon" | "uk_morning" | "euro_morning">; minutesBefore: number; minutesAfter: number };
     /**
      * Optional confirmation: enter only if the entry rules still hold this
      * many candles after the setup appeared (on every candle in between).

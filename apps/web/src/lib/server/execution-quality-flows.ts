@@ -2,6 +2,7 @@ import type { AuthUser } from "@trademind/api/lib/auth";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { getPool } from "@trademind/api/lib/market-data-store";
 import { executionQuality, type Fill, type Outcome } from "@trademind/shared/execution/quality";
+import { measuredCosts, MIN_FILLS_FOR_OWN_COSTS } from "@trademind/shared/execution/costs";
 import type { FlowResult } from "./account-flows";
 
 /** Most recent fills the report reads (plenty for stable averages, quick to compute). */
@@ -61,4 +62,16 @@ export async function executionQualityFlow(user: AuthUser, deps: QualityDeps = r
   }
   const [fills, outcomes] = await Promise.all([deps.fills(user.id), deps.outcomes(user.id)]);
   return { status: 200, body: { report: executionQuality({ fills, outcomes }) } };
+}
+
+/**
+ * The costs the user's own fills show, per market, for the tester to use in
+ * place of its typical ones. Pro only, like the report it comes from.
+ */
+export async function ownCostsFlow(user: AuthUser, deps: QualityDeps = realDeps): Promise<FlowResult> {
+  if (!getEntitlements(user).limits.executionReport) {
+    return { status: 403, body: { error: "Testing with your own costs is part of the Pro plan.", code: "PRO_FEATURE" } };
+  }
+  const fills = await deps.fills(user.id);
+  return { status: 200, body: { minFills: MIN_FILLS_FOR_OWN_COSTS, markets: measuredCosts(fills) } };
 }

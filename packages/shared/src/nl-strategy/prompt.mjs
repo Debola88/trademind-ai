@@ -104,7 +104,7 @@ ${seriesReference()}
 - target (required): { type: "rr", r } | { type: "atr", multiple } | { type: "level", longSeries, shortSeries } | { type: "none" } (then give exits or timeStopCandles).
 - exits?: { long?: [conditions], short?: [conditions] }: close the trade at a candle close when a condition is true (max ${LIMITS.maxExits} each).
 - timeStopCandles?: close after N entry candles.
-- filters?: { sessions?: [{ startHour 0-23, endHour 1-24 }] (UTC), days?: [0-6] (0 = Sunday), minRewardRisk?, avoidWeekendHold?: boolean, avoidOpenGapMinutes? 15-240, confirmCandles? 1-10 (only when the user asks to wait for confirmation: the entry rules must still hold that many candles after the setup) }
+- filters?: { sessions?: [{ startHour 0-23, endHour 1-24 }] (UTC), days?: [0-6] (0 = Sunday), minRewardRisk?, avoidWeekendHold?: boolean, avoidOpenGapMinutes? 15-240, avoidNews? { events: ["us_morning" 08:30 New York | "us_afternoon" 14:00 New York | "uk_morning" | "euro_morning"], minutesBefore 0-120, minutesAfter 0-120 } (no entries near the usual release times of major data; there is no real calendar, so describe it that way), confirmCandles? 1-10 (only when the user asks to wait for confirmation: the entry rules must still hold that many candles after the setup) }
   Common sessions in UTC: London 7-16, New York 12-21, Asia 0-8.
 - risk?: { riskPercent? (default 1), maxDailyLosses? }`;
 }

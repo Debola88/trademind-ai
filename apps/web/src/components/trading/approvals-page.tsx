@@ -8,6 +8,8 @@ import { price } from "@/lib/client/format";
 import { Button } from "../ui/button";
 import { StatusPill } from "../ui/status-pill";
 import { PanelTitle } from "../pages/shared";
+import { OverrideNotice } from "../journal/override-notice";
+import { useOverrideWarnings } from "@/lib/client/use-override-warnings";
 import { useErrorToast } from "@/lib/client/use-error-toast";
 
 const decimals = (symbol: string) => getInstrument(symbol)?.priceDecimals ?? 5;
@@ -18,6 +20,8 @@ export function ApprovalsPage() {
   const [error, setError] = useState("");
   useErrorToast(error);
   const [busy, setBusy] = useState<string | null>(null);
+  const warnings = useOverrideWarnings();
+  const [confirmReject, setConfirmReject] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   const load = useCallback(async () => {
@@ -87,8 +91,11 @@ export function ApprovalsPage() {
                 </dl>
                 <div className="mt-3 flex gap-2">
                   <Button size="sm" disabled={busy !== null} onClick={() => void decide(order.id, "approve")}>{busy === order.id ? "Placing…" : "Approve and place"}</Button>
-                  <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void decide(order.id, "reject")}>Reject</Button>
+                  <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => (warnings.reject ? setConfirmReject(order.id) : void decide(order.id, "reject"))}>Reject</Button>
                 </div>
+                {confirmReject === order.id && warnings.reject && (
+                  <OverrideNotice warning={warnings.reject} stopLabel="Keep the order" goLabel="Reject anyway" onStop={() => setConfirmReject(null)} onGo={() => { setConfirmReject(null); void decide(order.id, "reject"); }} />
+                )}
                 <p className="mt-2 text-[10px] text-zinc-500">The price and size are checked again when you approve; if the levels no longer hold, the order is not placed.</p>
               </li>
             );

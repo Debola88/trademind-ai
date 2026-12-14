@@ -1,5 +1,6 @@
 "use client";
 
+import { NEWS_EVENTS, NEWS_MAX_MINUTES, type NewsEventId } from "@trademind/shared/strategy-dsl/news-windows";
 import { useMemo } from "react";
 import type { StrategyDefinition } from "@trademind/shared/strategy-dsl/schema";
 import { describeStrategy, TIMEFRAME_LABELS } from "@/lib/builder/definition";
@@ -174,6 +175,7 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
     if (!cleaned.avoidWeekendHold) delete cleaned.avoidWeekendHold;
     if (cleaned.avoidOpenGapMinutes === undefined) delete cleaned.avoidOpenGapMinutes;
     if (!cleaned.confirmCandles) delete cleaned.confirmCandles;
+    if (!cleaned.avoidNews?.events.length) delete cleaned.avoidNews;
     onChange({ ...definition, filters: cleaned });
   };
   const sessions = filters.sessions ?? [];
@@ -249,6 +251,39 @@ function FiltersEditor({ definition, onChange }: { definition: StrategyDefinitio
           <NumberInput ariaLabel="Candles to confirm for" value={filters.confirmCandles} min={1} max={10} integer onChange={(n) => set({ ...filters, confirmCandles: n ?? 1 })} />
         </Field>
       )}
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-medium text-zinc-300">Stay out around data releases</legend>
+        <p className="text-[11px] leading-4 text-zinc-500">
+          Uses the usual release times on every weekday, not a calendar of real events (none is connected), so it also skips days with no release and cannot see surprise news.
+        </p>
+        {(Object.keys(NEWS_EVENTS) as NewsEventId[]).map((id) => {
+          const news = filters.avoidNews;
+          const on = news?.events.includes(id) ?? false;
+          return (
+            <label key={id} className="flex items-center gap-2 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                checked={on}
+                onChange={(event) => {
+                  const events = event.target.checked ? [...(news?.events ?? []), id] : (news?.events ?? []).filter((item) => item !== id);
+                  set({ ...filters, avoidNews: { events, minutesBefore: news?.minutesBefore ?? 30, minutesAfter: news?.minutesAfter ?? 30 } });
+                }}
+              />
+              {NEWS_EVENTS[id].label}
+            </label>
+          );
+        })}
+        {filters.avoidNews && filters.avoidNews.events.length > 0 && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Field label="Minutes before">
+              <NumberInput ariaLabel="Minutes to stay out before a release" value={filters.avoidNews.minutesBefore} min={0} max={NEWS_MAX_MINUTES} integer onChange={(n) => set({ ...filters, avoidNews: { ...filters.avoidNews!, minutesBefore: n ?? 0 } })} />
+            </Field>
+            <Field label="Minutes after">
+              <NumberInput ariaLabel="Minutes to stay out after a release" value={filters.avoidNews.minutesAfter} min={0} max={NEWS_MAX_MINUTES} integer onChange={(n) => set({ ...filters, avoidNews: { ...filters.avoidNews!, minutesAfter: n ?? 0 } })} />
+            </Field>
+          </div>
+        )}
+      </fieldset>
       <Field label="Wait after the market opens (minutes)" hint="Skips the often gappy first candles of a session">
         <NumberInput ariaLabel="Minutes to wait after the open" value={filters.avoidOpenGapMinutes} min={15} max={240} integer optional placeholder="no wait" onChange={(n) => set({ ...filters, avoidOpenGapMinutes: n })} />
       </Field>

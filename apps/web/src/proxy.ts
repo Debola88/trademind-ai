@@ -25,7 +25,8 @@ export function proxy(request: NextRequest) {
   if (pathname.startsWith("/api/")) {
     return NextResponse.next();
   }
-  if (publicPages.has(pathname)) {
+  // A verified report shared by link: anyone with the link can read it.
+  if (publicPages.has(pathname) || pathname.startsWith("/r/")) {
     return NextResponse.next();
   }
   // The landing page is for visitors; people with a session go straight to the app.

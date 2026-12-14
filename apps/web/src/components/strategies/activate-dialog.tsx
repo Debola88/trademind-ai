@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CfdAccess } from "../markets/cfd-access";
 import { InstrumentPicker } from "../markets/instrument-picker";
 import { DEFAULT_BROKER_LIMITS, LimitsFields, type BrokerLimits } from "./limits-fields";
+import { GraduationPanel } from "./graduation-panel";
 import { useErrorToast } from "@/lib/client/use-error-toast";
 
 type Mode = "signals" | "paper" | "broker";
@@ -46,6 +47,8 @@ export function ActivateDialog({
   const [connectionId, setConnectionId] = useState("");
   const [limits, setLimits] = useState<BrokerLimits>(DEFAULT_BROKER_LIMITS);
   const [agreed, setAgreed] = useState(false);
+  // Rules that have not graduated can only risk a small amount per trade on a live account.
+  const [probationBlocked, setProbationBlocked] = useState(false);
 
   useEffect(() => {
     brokersApi.overview().then((result) => {
@@ -141,6 +144,7 @@ export function ActivateDialog({
                     ))}
                   </select>
                 </label>
+                {live && <GraduationPanel strategyId={strategy.id} maxRiskPercent={limits.maxRiskPercent} onStatus={(blocked) => setProbationBlocked(blocked)} />}
                 <LimitsFields value={limits} onChange={setLimits} disabled={busy} />
                 <p className="text-[10px] leading-4 text-zinc-500">
                   Every order carries the strategy&apos;s stop loss. The strategy&apos;s own risk applies, never more than your maximum. Live accounts need a completed test of these exact rules; practice accounts do not.
@@ -172,7 +176,7 @@ export function ActivateDialog({
           <Button
             size="sm"
             onClick={() => void start()}
-            disabled={busy || instruments.length === 0 || cfdBlocked || (mode === "broker" && (!connectionId || (live && !agreed)))}
+            disabled={busy || instruments.length === 0 || cfdBlocked || (mode === "broker" && (!connectionId || (live && (!agreed || probationBlocked))))}
           >
             {busy ? "Starting…" : mode === "paper" ? "Start forward test" : mode === "broker" ? (limits.approval === "auto" ? "Start trading" : "Start with approvals") : "Start signals"}
           </Button>

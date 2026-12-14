@@ -31,9 +31,9 @@ export const pathToPage: Record<string, PageId> = Object.fromEntries(
   Object.entries(pageRouteMap).map(([key, value]) => [value, key as PageId]),
 );
 
-/** The page an address belongs to; profiles (/u/<name>) belong to the community. */
+/** The page an address belongs to; profiles (/u/<name>) belong to the community, team invites to settings. */
 export function pageForPath(pathname: string): PageId {
-  return pathToPage[pathname] ?? (pathname.startsWith("/u/") ? "community" : "overview");
+  return pathToPage[pathname] ?? (pathname.startsWith("/u/") ? "community" : pathname.startsWith("/team/") ? "settings" : "overview");
 }
 
 export const navGroups = [

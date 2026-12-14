@@ -8,7 +8,7 @@ const USER = "11111111-1111-1111-1111-111111111111";
 const NOW = new Date("2026-11-25T12:00:30Z"); // a Wednesday
 
 /** Just enough of the database for the execution service. */
-function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1 } = {}) {
+function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1, caps = null, totals = { openRisk: 0, lossToday: 0 } } = {}) {
   // The strategy each order belongs to, as it is now (tests change it to simulate a pause or an account move).
   const deployments = { "dep-1": { status: "active", mode: "broker", broker_connection_id: "conn-1" }, "dep-2": { status: "active", mode: "broker", broker_connection_id: "conn-1" } };
   const state = { intents: [], audit: [], failures: 0, paused: [], halted, deployments };
@@ -29,6 +29,11 @@ function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1 } 
       }
       if (text.startsWith("SELECT name FROM strategy_deployments WHERE id = $1")) return { rows: [{ name: params[0] === "dep-1" ? "Trend pullback" : "Other strategy" }] };
       if (text.startsWith("UPDATE auth_users SET trading_halted_at = COALESCE")) { state.halted = true; return { rows: [] }; }
+      // The account-wide caps (none unless a test sets them) and what all strategies together have on the account.
+      if (text.startsWith("SELECT max_daily_loss_percent::text AS d")) return { rows: caps ? [{ d: caps.maxDailyLossPercent === null ? null : String(caps.maxDailyLossPercent), o: caps.maxOpenRiskPercent === null ? null : String(caps.maxOpenRiskPercent), cl: caps.cooldownLosses ?? null, ch: caps.cooldownHours ?? null }] : [] };
+      if (text.startsWith("SELECT COALESCE(SUM(risk_amount), 0)::text AS risk")) return { rows: [{ risk: String(totals.openRisk) }] };
+      if (text.startsWith("SELECT COALESCE(-SUM(LEAST(realized_pnl, 0)), 0)::text AS loss")) return { rows: [{ loss: String(totals.lossToday) }] };
+      if (text.startsWith("SELECT realized_pnl::text AS pnl, closed_at")) return { rows: (totals.recent ?? []).map(([pnl, hoursAgo]) => ({ pnl: String(pnl), closed_at: new Date(NOW.getTime() - hoursAgo * 3_600_000) })) };
       if (text.startsWith("SELECT approval")) {
         return { rows: [{ approval, max_risk_percent: "1", max_daily_loss_percent: "3", max_open_positions: 2, max_per_market: maxPerMarket, max_leverage: "30" }] };
       }
@@ -97,6 +102,7 @@ function fakeDb({ approval = "approve_each", halted = false, maxPerMarket = 1 } 
       throw new Error(`Unexpected query: ${text.slice(0, 90)}`);
     },
   };
+  db.setCaps = (nextCaps, nextTotals) => { caps = nextCaps; totals = nextTotals; };
   return db;
 }
 
@@ -320,4 +326,49 @@ test("the daily loss limit converts losses made on another account's currency be
   const refused = await handleBrokerSignal(unknown, signal(), withRates(fakeBroker(), {}));
   assert.equal(refused.status, "SKIPPED");
   assert.match(refused.reason, /cannot be converted to USD/);
+});
+
+test("account-wide caps: a trade is skipped, with the reason, once all strategies together reach the daily loss cap", async () => {
+  const db = fakeDb({ approval: "auto", caps: { maxDailyLossPercent: 3, maxOpenRiskPercent: null }, totals: { openRisk: 0, lossToday: 300 } }); // 3% of 10,000
+  const broker = fakeBroker();
+  const outcome = await handleBrokerSignal(db, signal(), deps(broker));
+  assert.equal(outcome.status, "SKIPPED");
+  assert.match(outcome.reason, /account-wide daily loss cap of 3%/);
+  assert.equal(broker.calls.length, 0);
+});
+
+test("account-wide caps: the open-risk cap counts what other strategies already have at risk", async () => {
+  // A 1% trade risks about 100 on 10,000; 150 is already at risk elsewhere and the cap is 2% (200).
+  const blocked = await handleBrokerSignal(fakeDb({ approval: "auto", caps: { maxDailyLossPercent: null, maxOpenRiskPercent: 2 }, totals: { openRisk: 150, lossToday: 0 } }), signal(), deps(fakeBroker()));
+  assert.equal(blocked.status, "SKIPPED");
+  assert.match(blocked.reason, /over your 2% cap/);
+  const allowed = await handleBrokerSignal(fakeDb({ approval: "auto", caps: { maxDailyLossPercent: null, maxOpenRiskPercent: 2 }, totals: { openRisk: 50, lossToday: 0 } }), signal(), deps(fakeBroker()));
+  assert.equal(allowed.status, "FILLED");
+});
+
+test("account-wide caps: an approved order is checked again when it is sent", async () => {
+  const db = fakeDb({ approval: "approve_each" });
+  const broker = fakeBroker();
+  const first = await handleBrokerSignal(db, signal(), deps(broker));
+  assert.equal(first.status, "NEW");
+  // Other strategies lose money while the order waits, and the user then sets a cap.
+  db.setCaps({ maxDailyLossPercent: 3, maxOpenRiskPercent: null }, { openRisk: 0, lossToday: 400 });
+  const decided = await decideIntent(db, USER, first.intentId, "approve", deps(broker));
+  assert.equal(broker.calls.length, 0);
+  assert.match(JSON.stringify(decided), /account-wide daily loss cap/);
+});
+
+test("cool-down: after the chosen number of losses in a row, no new trades until the hours have passed", async () => {
+  const caps = { maxDailyLossPercent: null, maxOpenRiskPercent: null, cooldownLosses: 3, cooldownHours: 6 };
+  // Three losses in a row, the latest 2 hours ago, then an older win.
+  const recent = [[-50, 2], [-30, 5], [-20, 9], [40, 20]];
+  const blocked = await handleBrokerSignal(fakeDb({ approval: "auto", caps, totals: { openRisk: 0, lossToday: 0, recent } }), signal(), deps(fakeBroker()));
+  assert.equal(blocked.status, "SKIPPED");
+  assert.match(blocked.reason, /Cool-down: 3 losing trades in a row.*about 4 more hours/);
+  // The same streak, but the last loss was 7 hours ago: the cool-down is over.
+  const over = await handleBrokerSignal(fakeDb({ approval: "auto", caps, totals: { openRisk: 0, lossToday: 0, recent: [[-50, 7], [-30, 9], [-20, 12]] } }), signal(), deps(fakeBroker()));
+  assert.equal(over.status, "FILLED");
+  // A win in between breaks the streak.
+  const broken = await handleBrokerSignal(fakeDb({ approval: "auto", caps, totals: { openRisk: 0, lossToday: 0, recent: [[-50, 1], [30, 2], [-20, 3], [-10, 4]] } }), signal(), deps(fakeBroker()));
+  assert.equal(broken.status, "FILLED");
 });

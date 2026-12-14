@@ -112,12 +112,20 @@ export function sessionUserSql(billingOn: boolean) {
  * The owner is always Pro, whatever the plan column says.
  */
 export function livePlanSql(billingOn: boolean) {
+  // A team member has Pro while the team's owner pays for it (or has it free from the admin). A trial does not carry over.
+  const teamPro = `EXISTS (
+              SELECT 1 FROM team_members AS tm JOIN auth_users AS owners ON owners.id = tm.owner_id
+              WHERE tm.member_id = users.id AND tm.status = 'active' AND owners.is_active = true
+                AND (owners.role = 'superadmin' OR owners.plan = 'pro' OR owners.comp_pro_until > now()${
+                  billingOn ? ` OR EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = owners.id AND ${ENTITLED_SQL})` : ""
+                })
+            )`;
   return billingOn
     ? `CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR EXISTS (
               SELECT 1 FROM billing_subscriptions AS s
               WHERE s.user_id = users.id AND ${ENTITLED_SQL}
-            ) THEN 'pro' ELSE 'free' END`
-    : "CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() THEN 'pro' ELSE users.plan END";
+            ) OR ${teamPro} THEN 'pro' ELSE 'free' END`
+    : `CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR ${teamPro} THEN 'pro' ELSE users.plan END`;
 }
 
 function sessionUserSelect(plan: string) {

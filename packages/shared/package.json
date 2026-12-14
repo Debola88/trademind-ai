@@ -58,6 +58,54 @@
       "types": "./src/execution/quality.d.mts",
       "import": "./src/execution/quality.mjs"
     },
+    "./backtest/crisis-replay": {
+      "types": "./src/backtest/crisis-replay.d.mts",
+      "import": "./src/backtest/crisis-replay.mjs"
+    },
+    "./team/team": {
+      "types": "./src/team/team.d.mts",
+      "import": "./src/team/team.mjs"
+    },
+    "./export/csv": {
+      "types": "./src/export/csv.d.mts",
+      "import": "./src/export/csv.mjs"
+    },
+    "./export/parity": {
+      "types": "./src/export/parity.d.mts",
+      "import": "./src/export/parity.mjs"
+    },
+    "./export": {
+      "types": "./src/export/index.d.mts",
+      "import": "./src/export/index.mjs"
+    },
+    "./tester/luck-check": {
+      "types": "./src/tester/luck-check.d.mts",
+      "import": "./src/tester/luck-check.mjs"
+    },
+    "./tester/account-sim": {
+      "types": "./src/tester/account-sim.d.mts",
+      "import": "./src/tester/account-sim.mjs"
+    },
+    "./execution/account-caps": {
+      "types": "./src/execution/account-caps.d.mts",
+      "import": "./src/execution/account-caps.mjs"
+    },
+    "./strategy-dsl/news-windows": {
+      "types": "./src/strategy-dsl/news-windows.d.mts",
+      "import": "./src/strategy-dsl/news-windows.mjs"
+    },
+    "./strategy-runner/explain-trade": {
+      "types": "./src/strategy-runner/explain-trade.d.mts",
+      "import": "./src/strategy-runner/explain-trade.mjs"
+    },
+    "./strategy-runner/graduation": {
+      "types": "./src/strategy-runner/graduation.d.mts",
+      "import": "./src/strategy-runner/graduation.mjs"
+    },
+    "./execution/costs": {
+      "types": "./src/execution/costs.d.mts",
+      "import": "./src/execution/costs.mjs"
+    },
     "./csv": {
       "types": "./src/csv.d.mts",
       "import": "./src/csv.mjs"
@@ -109,6 +157,10 @@
     "./backtest/report": {
       "types": "./src/backtest/report.d.mts",
       "import": "./src/backtest/report.mjs"
+    },
+    "./journal/override": {
+      "types": "./src/journal/override.d.mts",
+      "import": "./src/journal/override.mjs"
     },
     "./journal/journal": {
       "types": "./src/journal/journal.d.mts",

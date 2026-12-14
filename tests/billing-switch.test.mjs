@@ -66,7 +66,7 @@ test("with the switch off, no provider is offered even if every key is set", () 
 test("with the switch off, the sign-in query never reads the billing table", () => {
   const off = sessionUserSql(false);
   assert.doesNotMatch(off, /billing_subscriptions/);
-  assert.match(off, /users\.role = 'superadmin' OR users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR users\.comp_pro_until > now\(\) THEN 'pro' ELSE users\.plan END AS plan/);
+  assert.match(off, /users\.role = 'superadmin' OR users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR users\.comp_pro_until > now\(\) OR EXISTS \(\s+SELECT 1 FROM team_members[\s\S]*THEN 'pro' ELSE users\.plan END AS plan/);
 
   const on = sessionUserSql(true);
   assert.match(on, /billing_subscriptions/);

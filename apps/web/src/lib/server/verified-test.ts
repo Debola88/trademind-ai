@@ -95,8 +95,8 @@ async function latestRun(userId: string, strategyId: string): Promise<Row | null
   return result.rows[0] ?? null;
 }
 
-/** The same test on the server, with the candles the author's plan allows. */
-export async function runServerTest(user: Pick<AuthUser, "plan" | "role" | "permissions">, row: Row, signal: AbortSignal) {
+/** The same test on the server, with the candles the author's plan allows: its report and its trades. */
+export async function runServerTestFull(user: Pick<AuthUser, "plan" | "role" | "permissions">, row: Row, signal: AbortSignal) {
   const { limits } = getEntitlements(user);
   const loadCandles: CandleLoader = async (symbol, timeframe) => {
     const decision = authorizeCandleRequest(limits, { symbol, timeframe, purpose: row.pairs.includes(symbol) ? "market" : "conversion" });
@@ -105,8 +105,12 @@ export async function runServerTest(user: Pick<AuthUser, "plan" | "role" | "perm
     // Through the same encoding the browser receives, so prices are rounded identically.
     return decodeCandles(encodeCandles(candles));
   };
-  const { report } = await runStrategyTest({ request: { definition: row.definition, pairs: row.pairs, testDays: row.settings?.testDays ?? 60 }, loadCandles, signal });
-  return report;
+  return runStrategyTest({ request: { definition: row.definition, pairs: row.pairs, testDays: row.settings?.testDays ?? 60 }, loadCandles, signal });
+}
+
+/** The same test on the server, with the candles the author's plan allows. Returns the report only. */
+export async function runServerTest(user: Pick<AuthUser, "plan" | "role" | "permissions">, row: Row, signal: AbortSignal) {
+  return (await runServerTestFull(user, row, signal)).report;
 }
 
 type Db = Pick<PoolClient, "query">;

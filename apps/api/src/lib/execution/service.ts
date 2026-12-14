@@ -15,6 +15,8 @@ import type { PoolClient } from "pg";
 import { brokerTradingPause } from "../admin/platform";
 import { isEnabled } from "@trademind/shared/flags";
 import { planBrokerOrder } from "@trademind/shared/execution/plan";
+import { accountCapBlock } from "@trademind/shared/execution/account-caps";
+import { accountTotals, getAccountCaps } from "./account-caps";
 import { convert } from "@trademind/shared/instruments/sizing";
 import { getInstrument, type Instrument } from "@trademind/shared/instruments/registry";
 import { consentCovers, currentConsents } from "../consent/store";
@@ -195,6 +197,18 @@ async function marketFull(db: Db, deploymentId: string, symbol: string, maxPerMa
   return Number(result.rows[0]?.count ?? 0) >= Math.max(1, maxPerMarket);
 }
 
+/**
+ * The reason a new trade would break the user's account-wide caps (daily loss
+ * and open risk across every strategy on the account), or null. `balance` is
+ * the account's balance as the broker just reported it.
+ */
+async function accountCapReason(db: Db, userId: string, connectionId: string, currency: string, newRisk: number, now: Date, balance: number, exceptId: string | null = null) {
+  const caps = await getAccountCaps(userId, db);
+  if (caps.maxDailyLossPercent === null && caps.maxOpenRiskPercent === null && caps.cooldownLosses == null) return null;
+  const totals = await accountTotals(db, connectionId, currency, now, exceptId);
+  return accountCapBlock({ caps, balance, newRisk, ...totals });
+}
+
 async function isHalted(db: Db, userId: string) {
   const result = await db.query<{ halted: boolean }>("SELECT trading_halted_at IS NOT NULL AS halted FROM auth_users WHERE id = $1", [userId]);
   return Boolean(result.rows[0]?.halted);
@@ -236,6 +250,7 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
   if (!brokerSymbol) return { status: "SKIPPED", reason: `${signal.instrument.symbol} is not mapped to a symbol on this broker account.` };
 
   let plan;
+  let accountBalance = 0;
   try {
     const [account, quote, rates, held] = await Promise.all([
       live.adapter.account(live.connection),
@@ -243,6 +258,7 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
       deps.rates(pairsForAccount(signal.instrument.symbol, live.view.accountCurrency), db),
       exposure(db, signal.deploymentId, deps.now()),
     ]);
+    accountBalance = account.balance;
     const lossToday = await lossTodayIn(db, account.currency, held.losses, rates, deps);
     if (!lossToday.ok) return { status: "SKIPPED", reason: lossToday.reason };
     plan = planBrokerOrder({
@@ -262,6 +278,9 @@ export async function handleBrokerSignal(db: Db, signal: SignalForExecution, dep
     return { status: "SKIPPED", reason: error instanceof Error ? error.message : "The broker could not be reached." };
   }
   if (!plan.ok) return { status: "SKIPPED", reason: plan.reason };
+  // The caps across all of the user's strategies on this account.
+  const capBlock = await accountCapReason(db, signal.userId, signal.connectionId, live.view.accountCurrency, plan.riskAmount, deps.now(), accountBalance);
+  if (capBlock) return { status: "SKIPPED", reason: capBlock };
 
   const state = permissions.approval === "auto" ? "approved" : "pending_approval";
   const inserted = await db.query<{ id: string }>(
@@ -431,6 +450,8 @@ export async function submitIntent(db: Db, intentId: string, deps: ExecutionDeps
       lossToday: lossToday.amount,
     });
     if (!plan.ok) return refuse(plan.reason);
+    const capBlock = await accountCapReason(db, intent.user_id, intent.connection_id, account.currency, plan.riskAmount, now, account.balance, intent.id);
+    if (capBlock) return refuse(capBlock);
 
     await audit(db, { userId: intent.user_id, intentId: intent.id, connectionId: intent.connection_id, action: "submitting", detail: { quote, units: plan.units } });
     const fill = await live.adapter.placeMarketOrder(live.connection, {

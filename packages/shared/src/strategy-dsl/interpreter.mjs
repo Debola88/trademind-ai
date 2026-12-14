@@ -11,6 +11,7 @@ import { assertValidStrategy } from "./schema.mjs";
 import { describeCondition } from "./describe.mjs";
 import { atrSeries, computeSeries } from "./indicators.mjs";
 import { getInstrument } from "../instruments/registry.mjs";
+import { newsBlackout } from "./news-windows.mjs";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -251,6 +252,8 @@ export function compileStrategy(input) {
       }
     }
 
+    const inNews = definition.filters.avoidNews ? newsBlackout(definition.filters.avoidNews) : null;
+
     function passesFilters(i) {
       const { sessions, days } = definition.filters;
       const date = new Date(timeOf(entryCandles[i]));
@@ -261,6 +264,7 @@ export function compileStrategy(input) {
         const minutesSinceOpen = (timeOf(entryCandles[i]) + entryMs - sessionStart[i]) / MINUTE;
         if (sessionStart[i] !== timeOf(entryCandles[0]) && minutesSinceOpen <= openGapMinutes) return false;
       }
+      if (inNews && inNews(timeOf(entryCandles[i]) + entryMs)) return false;
       return true;
     }
 
@@ -356,6 +360,7 @@ export function compileStrategy(input) {
         const minutesSinceOpen = (timeOf(entryCandles[i]) + entryMs - sessionStart[i]) / MINUTE;
         if (sessionStart[i] !== timeOf(entryCandles[0]) && minutesSinceOpen <= openGapMinutes) return "Too soon after the market opened.";
       }
+      if (inNews && inNews(timeOf(entryCandles[i]) + entryMs)) return "Too close to the usual time of a major data release.";
       return null;
     }
 

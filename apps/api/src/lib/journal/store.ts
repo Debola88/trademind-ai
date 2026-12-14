@@ -15,6 +15,8 @@ export type JournalTrade = {
   symbol: string;
   side: "Long" | "Short";
   strategy: string | null;
+  /** Placed by a strategy (true) or by hand (false), even if the strategy was deleted since. */
+  fromStrategy: boolean;
   openedAt: string;
   closedAt: string;
   pnl: number;
@@ -32,6 +34,7 @@ type Row = {
   symbol: string;
   side: "Long" | "Short";
   strategy: string | null;
+  from_strategy: boolean;
   opened_at: Date;
   closed_at: Date;
   pnl: string;
@@ -73,7 +76,7 @@ export async function listJournal(userId: string, { limit = 200 }: { limit?: num
          SELECT 'paper'::text AS kind, p.id, p.symbol, p.side, d.name AS strategy, p.opened_at, p.closed_at,
                 p.pnl_usd::text AS pnl, 'USD'::text AS currency,
                 (p.pnl_usd / NULLIF(p.risk_usd, 0))::text AS r, p.journal AS note,
-                p.size_lots::text, p.entry_price::text, p.stop_price::text
+                p.size_lots::text, p.entry_price::text, p.stop_price::text, (p.version_id IS NOT NULL) AS from_strategy
            FROM paper_trades AS p
            LEFT JOIN strategy_deployments AS d ON d.id = p.deployment_id
           WHERE p.session_id = $1 AND p.status = 'CLOSED' AND p.closed_at IS NOT NULL
@@ -82,7 +85,7 @@ export async function listJournal(userId: string, { limit = 200 }: { limit?: num
                 COALESCE(o.filled_at, o.created_at), o.closed_at,
                 o.realized_pnl::text, o.account_currency,
                 (o.realized_pnl / NULLIF(o.risk_amount, 0))::text, NULL,
-                NULL, NULL, NULL
+                NULL, NULL, NULL, (o.version_id IS NOT NULL)
            FROM order_intents AS o
            LEFT JOIN strategy_deployments AS d ON d.id = o.deployment_id
           WHERE o.user_id = $1 AND o.state = 'closed' AND o.closed_at IS NOT NULL AND o.realized_pnl IS NOT NULL
@@ -98,6 +101,7 @@ export async function listJournal(userId: string, { limit = 200 }: { limit?: num
     symbol: row.symbol,
     side: row.side,
     strategy: row.strategy,
+    fromStrategy: row.from_strategy,
     openedAt: row.opened_at.toISOString(),
     closedAt: row.closed_at.toISOString(),
     pnl: Number(row.pnl),
@@ -126,6 +130,17 @@ export async function journalCounts(userId: string, db: Db = getPool()) {
     [userId],
   );
   return { closed: Number(result.rows[0]?.closed ?? 0), reviewed: Number(result.rows[0]?.reviewed ?? 0) };
+}
+
+/** Orders the user rejected, and every order they approved or rejected, in the last 90 days (expired ones are not decisions). */
+export async function approvalCounts(userId: string, db: Db = getPool()) {
+  const result = await db.query<{ skipped: string; decided: string }>(
+    `SELECT COUNT(*) FILTER (WHERE action = 'rejected')::text AS skipped, COUNT(*)::text AS decided
+       FROM execution_audit_log
+      WHERE user_id = $1 AND action IN ('approved', 'rejected') AND created_at > now() - interval '90 days'`,
+    [userId],
+  );
+  return { skipped: Number(result.rows[0]?.skipped ?? 0), decided: Number(result.rows[0]?.decided ?? 0) };
 }
 
 export class JournalError extends Error {

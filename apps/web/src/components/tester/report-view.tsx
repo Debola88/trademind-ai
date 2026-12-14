@@ -8,6 +8,8 @@ import type { RSummary } from "@trademind/shared/strategy-validation";
 import { cumulativeR, formatR, type CurvePoint } from "@/lib/tester/format";
 import { MetricCard, PanelTitle, cx } from "../pages/shared";
 import { StackTable } from "../ui/stack-table";
+import { AccountSimulator } from "./account-simulator";
+import { CrisisReplay } from "./crisis-replay";
 import { PropChallenge } from "./prop-challenge";
 import { RobustnessCheck, type RobustnessSource } from "./robustness-check";
 import { ReportFindings } from "./report-findings";
@@ -216,6 +218,10 @@ export function ReportView({
           </div>
         </section>
       )}
+
+      <CrisisReplay tradeLog={report.tradeLog} />
+
+      <AccountSimulator tradeLog={report.tradeLog} full={propAccess === "full"} />
 
       {propAccess && <PropChallenge tradeLog={report.tradeLog} access={propAccess} />}
 

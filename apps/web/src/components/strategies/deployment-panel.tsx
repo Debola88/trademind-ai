@@ -15,6 +15,7 @@ import { StatusPill } from "../ui/status-pill";
 import { EVENT_LABEL } from "./status";
 import { RulesDiff, RulesList } from "./rules-diff";
 import { TradeChart } from "../charts/trade-chart";
+import { TradeExplanation } from "./trade-explanation";
 import { LimitsFields, type BrokerLimits } from "./limits-fields";
 import { ChangeAccount } from "./change-account";
 import { storedTimeframe } from "@/lib/charts/trade-window";
@@ -337,6 +338,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                                 decimals: decimalsFor(trade.symbol),
                               }}
                             />
+                            <TradeExplanation trade={trade} />
                           </div>
                         )}
                       </li>
@@ -385,6 +387,7 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
                                     decimals: decimalsFor(trade.symbol),
                                   }}
                                 />
+                                <TradeExplanation trade={trade} />
                               </td>
                             </tr>
                           )}

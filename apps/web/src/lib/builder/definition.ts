@@ -4,6 +4,7 @@ import type {
   SeriesDefinition,
   StrategyDefinition,
 } from "@trademind/shared/strategy-dsl/schema";
+import { describeNewsFilter } from "@trademind/shared/strategy-dsl/news-windows";
 
 // Pure editing helpers for the visual strategy builder. The builder keeps a
 // plain strategy definition as its only state; every change goes through these
@@ -383,6 +384,7 @@ export function describeStrategy(definition: StrategyDefinition): string[] {
   if (filters.confirmCandles) {
     lines.push(`Wait for confirmation: enter only if the entry rules still hold ${filters.confirmCandles} candle${filters.confirmCandles === 1 ? "" : "s"} after the setup appears.`);
   }
+  if (filters.avoidNews) lines.push(describeNewsFilter(filters.avoidNews));
   if (filters.avoidOpenGapMinutes) lines.push(`Do not enter in the first ${filters.avoidOpenGapMinutes} minutes after the market opens.`);
 
   const risk = definition.risk ?? {};
