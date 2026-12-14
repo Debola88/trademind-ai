@@ -70,7 +70,8 @@ export async function executionQualityFlow(user: AuthUser, deps: QualityDeps = r
  */
 export async function ownCostsFlow(user: AuthUser, deps: QualityDeps = realDeps): Promise<FlowResult> {
   if (!getEntitlements(user).limits.executionReport) {
-    return { status: 403, body: { error: "Testing with your own costs is part of the Pro plan.", code: "PRO_FEATURE" } };
+    // The tester asks on every load: answer "none" rather than an error that shows in the console of every Free user.
+    return { status: 200, body: { locked: true, minFills: MIN_FILLS_FOR_OWN_COSTS, markets: [] } };
   }
   const fills = await deps.fills(user.id);
   return { status: 200, body: { minFills: MIN_FILLS_FOR_OWN_COSTS, markets: measuredCosts(fills) } };
