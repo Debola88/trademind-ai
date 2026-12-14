@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sessionUserSql } from "../apps/api/src/lib/auth.ts";
@@ -88,7 +89,10 @@ test("with the switch off, the sign-in query never reads the billing table", () 
 
 test("with the switch off, the billing page, endpoint, webhooks and actions are all closed", async () => {
   await withEnv({ ...FULL_BILLING_ENV, NEXT_PUBLIC_BILLING_ENABLED: undefined }, async () => {
-    assert.throws(() => BillingRoute(), (error) => /NEXT_HTTP_ERROR_FALLBACK|NEXT_NOT_FOUND/.test(String(error.digest ?? error.message)));
+    // The page itself says paid plans are not open (Upgrade buttons point here), instead of a 404; it holds no billing actions.
+    const closedPage = renderToStaticMarkup(BillingRoute());
+    assert.match(closedPage, /Pro subscriptions open soon/);
+    assert.doesNotMatch(closedPage, /Pay with|Upgrade to Pro<\/h/);
 
     const api = await billingGet(new Request("http://localhost/api/billing"));
     assert.equal(api.status, 404);

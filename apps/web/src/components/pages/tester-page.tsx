@@ -406,6 +406,8 @@ export function TesterPage() {
     try {
       const { run: stored } = await testerApi.getRun(summary.id);
       if (!stored.report) throw new Error("This test has no stored report.");
+      // A report missing its go-live results would crash the report view; say so instead.
+      if (!stored.report.gate) throw new Error("This test's stored report is incomplete, so it cannot be shown. Use its rules to run the test again.");
       setOutcome(null);
       setViewing(stored);
     } catch (cause) {
