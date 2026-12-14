@@ -65,11 +65,11 @@ test("with the switch off, no provider is offered even if every key is set", () 
 test("with the switch off, the sign-in query never reads the billing table", () => {
   const off = sessionUserSql(false);
   assert.doesNotMatch(off, /billing_subscriptions/);
-  assert.match(off, /users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR users\.comp_pro_until > now\(\) THEN 'pro' ELSE users\.plan END AS plan/);
+  assert.match(off, /users\.role = 'superadmin' OR users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR users\.comp_pro_until > now\(\) THEN 'pro' ELSE users\.plan END AS plan/);
 
   const on = sessionUserSql(true);
   assert.match(on, /billing_subscriptions/);
-  assert.match(on, /CASE WHEN users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR users\.comp_pro_until > now\(\) OR EXISTS/);
+  assert.match(on, /CASE WHEN users\.role = 'superadmin' OR users\.plan = 'pro' OR users\.trial_ends_at > now\(\) OR users\.comp_pro_until > now\(\) OR EXISTS/);
 
   // Free Pro given until a date counts in both, and staff permissions are loaded with the session.
   for (const sql of [off, on]) {

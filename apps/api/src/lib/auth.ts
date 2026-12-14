@@ -109,14 +109,15 @@ export function sessionUserSql(billingOn: boolean) {
 /**
  * The plan a user has right now, as a SQL expression over `users` (auth_users).
  * A running free trial, or free Pro given until a date, counts as Pro either way.
+ * The owner is always Pro, whatever the plan column says.
  */
 export function livePlanSql(billingOn: boolean) {
   return billingOn
-    ? `CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR EXISTS (
+    ? `CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR EXISTS (
               SELECT 1 FROM billing_subscriptions AS s
               WHERE s.user_id = users.id AND ${ENTITLED_SQL}
             ) THEN 'pro' ELSE 'free' END`
-    : "CASE WHEN users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() THEN 'pro' ELSE users.plan END";
+    : "CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() THEN 'pro' ELSE users.plan END";
 }
 
 function sessionUserSelect(plan: string) {

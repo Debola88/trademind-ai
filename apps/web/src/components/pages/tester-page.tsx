@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { LoaderCircle } from "lucide-react";
 import { PRO_PRESET_LISTING, STRATEGY_PRESETS, type PresetMarket, type ProPresetListing, type StrategyPreset } from "@trademind/shared/strategy-dsl/presets";
 import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
@@ -132,6 +133,7 @@ export function TesterPage() {
   const [currentStrategyId, setCurrentStrategyId] = useState<string | null>(null);
   const [strategyBusy, setStrategyBusy] = useState(false);
   const [strategyError, setStrategyError] = useState<string | null>(null);
+  const [startingForward, setStartingForward] = useState(false);
 
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
@@ -352,6 +354,21 @@ export function TesterPage() {
       setStrategies((current) => [strategy, ...(current ?? [])]);
       setCurrentStrategyId(strategy.id);
     });
+
+  // A test run from unsaved rules has no strategy to forward test yet: save it first, then open the run dialog.
+  async function saveThenForwardTest() {
+    if (startingForward) return;
+    setStartingForward(true);
+    try {
+      const { strategy } = await testerApi.saveStrategy(definition);
+      setStrategies((current) => [strategy, ...(current ?? [])]);
+      setCurrentStrategyId(strategy.id);
+      window.location.assign(`/strategies?run=${strategy.id}`);
+    } catch (cause) {
+      toast.error(messageOf(cause));
+      setStartingForward(false);
+    }
+  }
 
   const saveChanges = () =>
     withStrategyBusy(async () => {
@@ -649,14 +666,23 @@ export function TesterPage() {
       {outcome && outcomeDetails && (
         <>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {currentStrategyId && (
-              // Testing leads into forward testing: the same saved rules, run on live prices in paper money.
+            {/* Testing leads into forward testing: the same saved rules, run on live prices in paper money. */}
+            {currentStrategyId ? (
               <Link
                 href={`/strategies?run=${currentStrategyId}`}
                 className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand-300 px-3.5 text-[12px] font-medium text-zinc-950 hover:bg-brand-200"
               >
                 Forward test this strategy
               </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void saveThenForwardTest()}
+                disabled={startingForward}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand-300 px-3.5 text-[12px] font-medium text-zinc-950 hover:bg-brand-200 disabled:opacity-60"
+              >
+                {startingForward ? "Saving…" : "Save and forward test"}
+              </button>
             )}
             <ReportDownload
               report={outcome.report}
