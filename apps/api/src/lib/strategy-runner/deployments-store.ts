@@ -3,8 +3,10 @@
 // Rules enforced here:
 //   - A deployment always runs one fixed version of the rules. Editing the
 //     saved strategy never changes what is running until the user publishes.
-//   - A market can be in only one of a user's running deployments at a time,
-//     so two strategies never trade the same market against each other.
+//   - A market can be in only one of a user's running deployments on the same
+//     account at a time (the same broker account, or paper, or signals), so two
+//     strategies never trade the same market against each other. Different
+//     broker accounts are separate: the same pair may run on each.
 //   - Every change is written to deployment_events.
 
 import { presetPlanBlock } from "@trademind/shared/strategy-dsl/pro-presets";
@@ -205,14 +207,17 @@ function checkInstruments(instruments: string[]) {
   }
 }
 
-/** Markets already used by another of this user's running deployments. */
-async function conflictingMarkets(db: Db, userId: string, instruments: string[], exceptId: string | null) {
+type Venue = { mode: string; connectionId: string | null };
+
+/** Markets already used by another of this user's deployments on the same account (broker account, paper or signals). */
+async function conflictingMarkets(db: Db, userId: string, instruments: string[], exceptId: string | null, venue: Venue) {
   const result = await db.query<{ name: string; overlap: string[] }>(
     `SELECT name, ARRAY(SELECT unnest(instruments) INTERSECT SELECT unnest($2::text[])) AS overlap
        FROM strategy_deployments
       WHERE user_id = $1 AND status <> 'stopped' AND instruments && $2::text[]
-        AND ($3::uuid IS NULL OR id <> $3::uuid)`,
-    [userId, instruments, exceptId],
+        AND ($3::uuid IS NULL OR id <> $3::uuid)
+        AND mode = $4 AND COALESCE(broker_connection_id::text, '') = $5`,
+    [userId, instruments, exceptId, venue.mode, venue.mode === "broker" ? (venue.connectionId ?? "") : ""],
   );
   return result.rows;
 }
@@ -300,10 +305,10 @@ export async function activateDeployment(
         403,
       );
     }
-    const conflicts = await conflictingMarkets(db, input.userId, input.instruments, null);
+    const conflicts = await conflictingMarkets(db, input.userId, input.instruments, null, { mode: input.mode, connectionId: input.mode === "broker" ? input.brokerConnectionId ?? null : null });
     if (conflicts.length > 0) {
       const detail = conflicts.map((row) => `${row.overlap.join(", ")} (in "${row.name}")`).join("; ");
-      throw new TesterError(`These markets are already used by another running strategy: ${detail}.`, 409);
+      throw new TesterError(`These markets are already used by another strategy on the same ${input.mode === "broker" ? "broker account" : input.mode === "paper" ? "paper account" : "signals list"}: ${detail}. Pick another market or another broker account.`, 409);
     }
 
     const versionId = await upsertVersion(db, input.userId, input.strategyId, definition);
@@ -408,9 +413,9 @@ export async function changeDeployment(
       }
       case "set_instruments": {
         checkInstruments(change.instruments);
-        const conflicts = await conflictingMarkets(db, userId, change.instruments, id);
+        const conflicts = await conflictingMarkets(db, userId, change.instruments, id, { mode: row.mode, connectionId: row.broker_connection_id });
         if (conflicts.length > 0) {
-          throw new TesterError(`Already used by another running strategy: ${conflicts.map((c) => c.overlap.join(", ")).join(", ")}.`, 409);
+          throw new TesterError(`Already used by another strategy on the same account: ${conflicts.map((c) => c.overlap.join(", ")).join(", ")}.`, 409);
         }
         await db.query("UPDATE strategy_deployments SET instruments = $2, updated_at = now() WHERE id = $1", [id, change.instruments]);
         await recordEvent(db, { deploymentId: id, userId, kind: "instruments_changed", detail: { from: row.instruments, to: change.instruments } });
@@ -423,6 +428,10 @@ export async function changeDeployment(
           await requireConnection(db, userId, change.brokerConnectionId);
           await requireCompletedTest(db, row.version_id);
           await savePermissions(db, userId, id, change.limits ?? DEFAULT_EXECUTION_LIMITS);
+        }
+        const moved = await conflictingMarkets(db, userId, row.instruments, id, { mode: change.mode, connectionId: change.mode === "broker" ? change.brokerConnectionId ?? null : null });
+        if (moved.length > 0) {
+          throw new TesterError(`Already used by another strategy on that account: ${moved.map((c) => c.overlap.join(", ")).join(", ")}.`, 409);
         }
         await db.query("UPDATE strategy_deployments SET mode = $2, broker_connection_id = $3, updated_at = now() WHERE id = $1", [
           id,
