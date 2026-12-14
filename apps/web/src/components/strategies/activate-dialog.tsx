@@ -143,7 +143,7 @@ export function ActivateDialog({
                 </label>
                 <LimitsFields value={limits} onChange={setLimits} disabled={busy} />
                 <p className="text-[10px] leading-4 text-zinc-500">
-                  Every order carries the strategy&apos;s stop loss. The strategy&apos;s own risk applies, never more than your maximum. Requires a completed test of these exact rules.
+                  Every order carries the strategy&apos;s stop loss. The strategy&apos;s own risk applies, never more than your maximum. Live accounts need a completed test of these exact rules; practice accounts do not.
                 </p>
                 {unmapped.length > 0 && <p className="text-[11px] text-amber-200">Not available on this account: {unmapped.join(", ")}. Signals on these markets will be skipped.</p>}
                 {live && (

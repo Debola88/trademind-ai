@@ -61,7 +61,7 @@ export type StrategiesDeps = {
   /** Saved strategies the plan has locked (optional: older callers and tests leave it out). */
   lockedIds?: typeof lockedStrategyIds;
   activate: (input: Parameters<typeof activateDeployment>[0]) => ReturnType<typeof activateDeployment>;
-  change: (userId: string, id: string, change: DeploymentAction, limits: { maxActive: number; planId?: string; allowance?: number | null }) => ReturnType<typeof changeDeployment>;
+  change: (userId: string, id: string, change: DeploymentAction, limits: { maxActive: number; planId?: string; allowance?: number | null; skipTest?: boolean }) => ReturnType<typeof changeDeployment>;
   getDeployment: typeof getDeployment;
   events: typeof listDeploymentEvents;
   signals: typeof listStrategySignals;
@@ -362,6 +362,7 @@ export async function activateFlow(user: AuthUser, body: unknown, deps = realStr
     maxActive: limits.activeDeployments,
     planId: getEntitlements(user).planId,
     allowance: limits.savedStrategies,
+    skipTest: user.role === "superadmin",
     brokerConnectionId: broker?.connectionId,
     limits: broker?.limits,
   });
@@ -419,7 +420,7 @@ export async function changeFlow(user: AuthUser, id: string, body: unknown, deps
   } else {
     change = { action: input.action as "resume" | "stop" | "publish" };
   }
-  const deployment = await deps.change(user.id, id, change, { maxActive: limits.activeDeployments, planId: getEntitlements(user).planId, allowance: limits.savedStrategies });
+  const deployment = await deps.change(user.id, id, change, { maxActive: limits.activeDeployments, planId: getEntitlements(user).planId, allowance: limits.savedStrategies, skipTest: user.role === "superadmin" });
   if (change.action === "publish") void track(user.id, EVENTS.strategyPublished, {});
   if (change.action === "pause") void track(user.id, EVENTS.strategyPaused, {});
   return { status: 200, body: { deployment } };

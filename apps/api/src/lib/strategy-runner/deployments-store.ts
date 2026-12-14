@@ -50,8 +50,12 @@ function checkLimits(limits: ExecutionLimits) {
   }
 }
 
-/** Real money only follows rules that have a completed test. */
-async function requireCompletedTest(db: Db, versionId: string) {
+/**
+ * Live (real-money) trading only follows rules that have a completed test.
+ * Practice accounts and the owner are exempt: nothing is at risk on a practice account.
+ */
+async function requireCompletedTest(db: Db, versionId: string, environment: "practice" | "live", skipTest?: boolean) {
+  if (skipTest || environment === "practice") return;
   const tested = await db.query("SELECT 1 FROM tester_runs WHERE version_id = $1 AND status = 'completed' LIMIT 1", [versionId]);
   if ((tested.rowCount ?? 0) === 0) {
     throw new TesterError("Test these exact rules in the Strategy Tester before trading them through a broker.", 409);
@@ -277,6 +281,8 @@ export async function activateDeployment(
     planId?: string;
     /** Saved strategies the plan keeps open; a locked strategy cannot be started. */
     allowance?: number | null;
+    /** The owner trades any rules without a completed test. */
+    skipTest?: boolean;
   },
   client?: PoolClient,
 ) {
@@ -313,8 +319,8 @@ export async function activateDeployment(
 
     const versionId = await upsertVersion(db, input.userId, input.strategyId, definition);
     if (input.mode === "broker") {
-      await requireConnection(db, input.userId, input.brokerConnectionId);
-      await requireCompletedTest(db, versionId);
+      const environment = await requireConnection(db, input.userId, input.brokerConnectionId);
+      await requireCompletedTest(db, versionId, environment, input.skipTest);
     }
     const inserted = await db.query<{ id: string }>(
       `INSERT INTO strategy_deployments (user_id, strategy_id, version_id, name, instruments, mode, broker_connection_id)
@@ -349,7 +355,7 @@ export async function changeDeployment(
   userId: string,
   id: string,
   change: DeploymentAction,
-  limits: { maxActive: number; planId?: string; allowance?: number | null },
+  limits: { maxActive: number; planId?: string; allowance?: number | null; skipTest?: boolean },
   client?: PoolClient,
 ) {
   // Resuming or publishing a Pro-only preset needs Pro (a trial may have ended).
@@ -401,7 +407,10 @@ export async function changeDeployment(
         const definition = assertValidStrategy(row.strategy_definition);
         proBlock(definition);
         const versionId = await upsertVersion(db, userId, row.strategy_id, definition);
-        if (row.mode === "broker" && versionId !== row.version_id) await requireCompletedTest(db, versionId);
+        if (row.mode === "broker" && versionId !== row.version_id) {
+          const account = await db.query<{ environment: "practice" | "live" }>("SELECT environment FROM broker_connections WHERE id = $1", [row.broker_connection_id]);
+          await requireCompletedTest(db, versionId, account.rows[0]?.environment ?? "live", limits.skipTest);
+        }
         if (versionId !== row.version_id) {
           await db.query(
             "UPDATE strategy_deployments SET version_id = $2, name = $3, updated_at = now() WHERE id = $1",
@@ -425,8 +434,8 @@ export async function changeDeployment(
         if (!["signals", "paper", "broker"].includes(change.mode)) throw new TesterError("Choose signals only, paper trading or a broker account.", 400);
         if (change.mode === "broker") {
           checkLimits(change.limits ?? DEFAULT_EXECUTION_LIMITS);
-          await requireConnection(db, userId, change.brokerConnectionId);
-          await requireCompletedTest(db, row.version_id);
+          const environment = await requireConnection(db, userId, change.brokerConnectionId);
+          await requireCompletedTest(db, row.version_id, environment, limits.skipTest);
           await savePermissions(db, userId, id, change.limits ?? DEFAULT_EXECUTION_LIMITS);
         }
         const moved = await conflictingMarkets(db, userId, row.instruments, id, { mode: change.mode, connectionId: change.mode === "broker" ? change.brokerConnectionId ?? null : null });
