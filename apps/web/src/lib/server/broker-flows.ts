@@ -6,6 +6,7 @@ import { BrokerError, type BrokerAdapter, type Connection, type Environment } fr
 import { decideIntent, closeIntent, haltTrading, resumeTrading, tradingHalted } from "@trademind/api/lib/execution/service";
 import { getPool } from "@trademind/api/lib/market-data-store";
 import { isEnabled } from "@trademind/shared/flags";
+import { proOnlyThroughTeam } from "@trademind/api/lib/team/store";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { isStaff } from "@trademind/shared/permissions";
 import { isInstrumentSymbol } from "@trademind/shared/instruments/registry";
@@ -188,6 +189,13 @@ function environmentGate(user: AuthUser, value: unknown): Environment | FlowResu
   return environment;
 }
 
+/** How many logins by credentials the person may have: the plan's, or the smaller per-member one when their Pro comes only from a team. */
+async function managedAccountCap(user: AuthUser) {
+  const { limits } = getEntitlements(user);
+  if (limits.metatraderAccounts <= limits.teamMemberMetatraderAccounts) return limits.metatraderAccounts;
+  return (await proOnlyThroughTeam(user.id)) ? limits.teamMemberMetatraderAccounts : limits.metatraderAccounts;
+}
+
 const namedMetaTraderBroker = (id: unknown) => BROKER_DIRECTORY.find((broker) => broker.id === id && broker.routes.some((route) => route === "metaapi")) ?? null;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -213,7 +221,7 @@ export async function startMetaTraderFlow(user: AuthUser, body: unknown): Promis
       environment,
       transactionId: text(input.transactionId) || undefined,
       brokerName: namedMetaTraderBroker(input.directoryId)?.name,
-      maxAccounts: getEntitlements(user).limits.metatraderAccounts,
+      maxAccounts: await managedAccountCap(user),
     });
     return { status: result.status === "pending" ? 202 : 201, body: result };
   } catch (error) {

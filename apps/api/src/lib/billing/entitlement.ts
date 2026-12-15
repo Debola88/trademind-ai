@@ -42,6 +42,9 @@ export const ENTITLED_SQL = `(
   OR (s.status = 'canceled' AND s.current_period_end > now())
 )`;
 
+/** Entitled AND a Pro subscription (a seat purchase is entitled too, but is not Pro). */
+export const PRO_ENTITLED_SQL = `(s.plan = 'pro' AND ${ENTITLED_SQL})`;
+
 /**
  * True when the user (`userColumn`, e.g. "u.id") holds a paid subscription
  * that currently gives Pro. Paying never changes auth_users.plan, so any
@@ -49,5 +52,5 @@ export const ENTITLED_SQL = `(
  */
 export function paidSubscriptionSql(userColumn: string) {
   if (!/^[a-z_]+(\.[a-z_]+)?$/.test(userColumn)) throw new Error("Bad column name.");
-  return `EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = ${userColumn} AND ${ENTITLED_SQL})`;
+  return `EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = ${userColumn} AND ${PRO_ENTITLED_SQL})`;
 }

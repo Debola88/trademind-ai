@@ -11,6 +11,7 @@ import {
 } from "@trademind/api/lib/billing/store";
 import { createStripeCheckout, createStripePortal } from "@trademind/api/lib/billing/stripe";
 import { siteUrl } from "@trademind/api/lib/email";
+import { membershipOf, proOnlyThroughTeam } from "@trademind/api/lib/team/store";
 import type { FlowResult } from "./account-flows";
 
 // The signed-in billing actions as plain functions of (user, input,
@@ -27,6 +28,9 @@ export type BillingDeps = {
   createStripePortal: typeof createStripePortal;
   initializePaystackCheckout: typeof initializePaystackCheckout;
   disablePaystackSubscription: typeof disablePaystackSubscription;
+  isTeamMember: (userId: string) => Promise<boolean>;
+  /** True when the person's Pro is only the team's, so they may still buy Pro of their own. */
+  proOnlyThroughTeam?: (userId: string) => Promise<boolean>;
   recordAttempt: (key: string) => Promise<number>;
   logError: (message: string, error: unknown) => void;
 };
@@ -40,6 +44,8 @@ export const realBillingDeps: BillingDeps = {
   createStripePortal,
   initializePaystackCheckout,
   disablePaystackSubscription,
+  isTeamMember: async (userId) => (await membershipOf(userId)) !== null,
+  proOnlyThroughTeam,
   recordAttempt: recordLoginAttempt,
   logError: (message, error) => console.error(message, error),
 };
@@ -58,9 +64,11 @@ export async function checkoutFlow(
   if (provider !== "stripe" && provider !== "paystack") {
     return { status: 400, body: { error: "Choose Stripe or Paystack." } };
   }
+  const wantsSeats = (body as { kind?: unknown } | null)?.kind === "seats";
+  if (wantsSeats) return seatsCheckout(user, provider, (body as { seats?: unknown }).seats, deps);
   const interval = (body as { interval?: unknown } | null)?.interval === "year" ? "year" : "month";
   // Covers paid subscribers and accounts upgraded by hand: either way there is nothing to buy.
-  if (user.plan === "pro") {
+  if (user.plan === "pro" && !(deps.proOnlyThroughTeam && (await deps.proOnlyThroughTeam(user.id)))) {
     return { status: 409, body: { error: "You already have the Pro plan." } };
   }
   const config = deps.config();
@@ -108,6 +116,61 @@ export async function checkoutFlow(
   return providerFailure("start checkout");
 }
 
+/** Most seats one purchase can be for. */
+export const MAX_SEATS_PER_PURCHASE = 20;
+
+/** Buying team seats: a monthly subscription of its own, a number of seats at the per-seat price. */
+async function seatsCheckout(user: BillingUser, provider: "stripe" | "paystack", seatsInput: unknown, deps: BillingDeps): Promise<FlowResult> {
+  const seats = typeof seatsInput === "number" && Number.isInteger(seatsInput) ? seatsInput : NaN;
+  if (!(seats >= 1 && seats <= MAX_SEATS_PER_PURCHASE)) {
+    return { status: 400, body: { error: `Choose between 1 and ${MAX_SEATS_PER_PURCHASE} seats.` } };
+  }
+  // Members share an owner's plan; only someone with Pro of their own can run a team.
+  if (user.plan !== "pro") return { status: 403, body: { error: "Team seats are for accounts on Pro. Subscribe to Pro first.", code: "PRO_FEATURE" } };
+  if (await deps.isTeamMember(user.id)) return { status: 409, body: { error: "You are a member of another team, so you cannot buy seats of your own." } };
+  const config = deps.config();
+  const stripeReady = Boolean(config.stripe?.seatPriceId);
+  const paystackReady = Boolean(config.paystack?.seatPlanCode && config.paystack.seatAmount);
+  if (provider === "stripe" ? !stripeReady : !paystackReady) {
+    return { status: 503, body: { error: "Team seats cannot be bought with that provider yet." } };
+  }
+  if ((await deps.recordAttempt(rateLimitKey("checkout", user.id))) > 10) {
+    return { status: 429, body: { error: "Too many attempts. Wait 15 minutes and try again." } };
+  }
+  try {
+    const base = deps.siteUrl();
+    if (provider === "stripe" && config.stripe?.seatPriceId) {
+      const session = await deps.createStripeCheckout({
+        secretKey: config.stripe.secretKey,
+        priceId: config.stripe.seatPriceId,
+        seats,
+        userId: user.id,
+        email: user.email,
+        customerId: await deps.getStripeCustomerId(user.id),
+        successUrl: `${base}/settings?seats=success`,
+        cancelUrl: `${base}/settings?seats=cancelled`,
+      });
+      return { status: 200, body: { url: session.url } };
+    }
+    if (config.paystack?.seatPlanCode && config.paystack.seatAmount) {
+      const session = await deps.initializePaystackCheckout({
+        secretKey: config.paystack.secretKey,
+        planCode: config.paystack.seatPlanCode,
+        amount: config.paystack.seatAmount,
+        seats,
+        userId: user.id,
+        email: user.email,
+        callbackUrl: `${base}/settings?seats=success`,
+      });
+      return { status: 200, body: { url: session.url } };
+    }
+  } catch (error) {
+    deps.logError("Could not start a seats checkout.", error);
+    return providerFailure("start checkout");
+  }
+  return providerFailure("start checkout");
+}
+
 export async function portalFlow(user: BillingUser, deps: BillingDeps = realBillingDeps): Promise<FlowResult> {
   const config = deps.config();
   if (!config.stripe) return { status: 503, body: { error: "The billing portal is not available yet." } };
@@ -128,13 +191,14 @@ export async function portalFlow(user: BillingUser, deps: BillingDeps = realBill
   }
 }
 
-export async function cancelFlow(user: BillingUser, deps: BillingDeps = realBillingDeps): Promise<FlowResult> {
+export async function cancelFlow(user: BillingUser, deps: BillingDeps = realBillingDeps, body: unknown = null): Promise<FlowResult> {
   const config = deps.config();
   if (!config.paystack) return { status: 503, body: { error: "Cancelling is not available yet." } };
+  const seats = (body as { kind?: unknown } | null)?.kind === "seats";
   try {
-    const subscription = await deps.getCancellablePaystackSubscription(user.id);
+    const subscription = await deps.getCancellablePaystackSubscription(user.id, undefined, seats ? "seats" : "pro");
     if (!subscription) {
-      return { status: 404, body: { error: "There is no active Paystack subscription to cancel." } };
+      return { status: 404, body: { error: seats ? "There is no active Paystack seats subscription to cancel." : "There is no active Paystack subscription to cancel." } };
     }
     await deps.disablePaystackSubscription({
       secretKey: config.paystack.secretKey,
@@ -145,7 +209,7 @@ export async function cancelFlow(user: BillingUser, deps: BillingDeps = realBill
       status: 200,
       body: {
         success: true,
-        message: "Your subscription will not renew. You keep Pro until the period you paid for ends.",
+        message: seats ? "Your seats will not renew. Members keep them until the period you paid for ends." : "Your subscription will not renew. You keep Pro until the period you paid for ends.",
       },
     };
   } catch (error) {

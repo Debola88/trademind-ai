@@ -28,6 +28,8 @@ export type PlanLimits = {
   metatraderAccounts: number;
   /** People who can be invited to share the plan. */
   teamSeats: number;
+  /** MetaTrader logins a team member may add while their Pro comes only from the team. */
+  teamMemberMetatraderAccounts: number;
   /** Trade journal insights shown; null for all. */
   journalInsights: number | null;
 };
@@ -53,7 +55,7 @@ export declare function authorizeStrategy(
   pairs: string[],
 ): { ok: true } | { ok: false; status: number; message: string };
 
-export type EditableLimitKey = "historyDays" | "testsPerMonth" | "savedStrategies" | "activeDeployments" | "translationsPerDay" | "metatraderAccounts" | "teamSeats";
+export type EditableLimitKey = "historyDays" | "testsPerMonth" | "savedStrategies" | "activeDeployments" | "translationsPerDay" | "metatraderAccounts" | "teamSeats" | "teamMemberMetatraderAccounts";
 export type EditableSwitchKey = "metatraderLogin";
 export type LimitOverrides = Partial<Record<"free" | "pro", Partial<Record<EditableLimitKey, number | null> & Record<EditableSwitchKey, boolean>>>>;
 export declare const EDITABLE_SWITCHES: ReadonlyArray<{ key: EditableSwitchKey; label: string; note: string }>;

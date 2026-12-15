@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { getPool } from "../market-data-store";
-import { ENTITLED_SQL, isEntitled } from "./entitlement";
+import { ENTITLED_SQL, PRO_ENTITLED_SQL, isEntitled } from "./entitlement";
 import type { NormalizedPayment, ParsedBillingEvent, Provider, SubscriptionStatus } from "./types";
 
 type Db = Pick<PoolClient, "query">;
@@ -137,13 +137,14 @@ export async function applyBillingEvent(
       `INSERT INTO billing_subscriptions
          (user_id, provider, provider_customer_id, provider_subscription_id, status,
           current_period_end, cancel_at_period_end, provider_data, last_event_at,
-          price_amount, currency, billing_interval)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)
+          price_amount, currency, billing_interval, plan, quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14)
        ON CONFLICT (provider, provider_subscription_id) DO UPDATE SET
          provider_customer_id = COALESCE(EXCLUDED.provider_customer_id, billing_subscriptions.provider_customer_id),
          price_amount = COALESCE(EXCLUDED.price_amount, billing_subscriptions.price_amount),
          currency = COALESCE(EXCLUDED.currency, billing_subscriptions.currency),
          billing_interval = COALESCE(EXCLUDED.billing_interval, billing_subscriptions.billing_interval),
+         quantity = EXCLUDED.quantity,
          status = EXCLUDED.status,
          current_period_end = COALESCE(EXCLUDED.current_period_end, billing_subscriptions.current_period_end),
          cancel_at_period_end = EXCLUDED.cancel_at_period_end,
@@ -165,6 +166,8 @@ export async function applyBillingEvent(
         subscription.price?.amount ?? null,
         subscription.price?.currency ?? null,
         subscription.price?.interval ?? null,
+        subscription.kind === "seats" ? "seats" : "pro",
+        subscription.kind === "seats" ? Math.min(100, Math.max(1, subscription.quantity ?? 1)) : 1,
       ],
     );
     await owned.query("COMMIT");
@@ -204,7 +207,7 @@ export async function getSubscriptionSummary(
 ): Promise<SubscriptionSummary | null> {
   const result = await db.query<SubscriptionRow>(
     `SELECT provider, status, current_period_end, cancel_at_period_end
-     FROM billing_subscriptions WHERE user_id = $1
+     FROM billing_subscriptions WHERE user_id = $1 AND plan = 'pro'
      ORDER BY updated_at DESC LIMIT 10`,
     [userId],
   );
@@ -229,14 +232,14 @@ export async function getStripeCustomerId(userId: string, db: Db = getPool()) {
 }
 
 /** The Paystack subscription that can be cancelled, with the token Paystack needs for it. */
-export async function getCancellablePaystackSubscription(userId: string, db: Db = getPool()) {
+export async function getCancellablePaystackSubscription(userId: string, db: Db = getPool(), plan: "pro" | "seats" = "pro") {
   const result = await db.query<{ provider_subscription_id: string; provider_data: { emailToken?: string } }>(
     `SELECT s.provider_subscription_id, s.provider_data
      FROM billing_subscriptions s
-     WHERE s.user_id = $1 AND s.provider = 'paystack' AND ${ENTITLED_SQL}
+     WHERE s.user_id = $1 AND s.provider = 'paystack' AND s.plan = $2 AND ${ENTITLED_SQL}
        AND s.cancel_at_period_end = false
      ORDER BY s.updated_at DESC LIMIT 1`,
-    [userId],
+    [userId, plan],
   );
   const row = result.rows[0];
   if (!row?.provider_data?.emailToken) return null;
@@ -246,7 +249,7 @@ export async function getCancellablePaystackSubscription(userId: string, db: Db 
 /** Whether the user already has paid access through a subscription (not a hand-granted plan). */
 export async function hasEntitledSubscription(userId: string, db: Db = getPool()) {
   const result = await db.query(
-    `SELECT 1 FROM billing_subscriptions s WHERE s.user_id = $1 AND ${ENTITLED_SQL} LIMIT 1`,
+    `SELECT 1 FROM billing_subscriptions s WHERE s.user_id = $1 AND ${PRO_ENTITLED_SQL} LIMIT 1`,
     [userId],
   );
   return (result.rowCount ?? 0) > 0;
@@ -265,4 +268,33 @@ export async function listMyPayments(userId: string, db: Db = getPool()) {
       throw error;
     });
   return result.rows.map((row) => ({ id: row.id, provider: row.provider, amount: Number(row.amount), currency: row.currency, status: row.status, occurredAt: row.occurred_at.toISOString() }));
+}
+
+/** Seats the user has bought and is still entitled to (a seat subscription is its own subscription). */
+export async function purchasedSeats(userId: string, db: Db = getPool()) {
+  try {
+    const result = await db.query<{ seats: string | null }>(
+      `SELECT SUM(s.quantity)::text AS seats FROM billing_subscriptions AS s WHERE s.user_id = $1 AND s.plan = 'seats' AND ${ENTITLED_SQL}`,
+      [userId],
+    );
+    return Number(result.rows[0]?.seats ?? 0);
+  } catch (error) {
+    // Billing is off, or its tables are not there yet: nothing is bought.
+    if ((error as { code?: string }).code === "42P01" || (error as { code?: string }).code === "42703") return 0;
+    throw error;
+  }
+}
+
+/** Which providers the user's current seat subscriptions are with (so the panel offers the right way to change or stop them). */
+export async function seatProviders(userId: string, db: Db = getPool()) {
+  try {
+    const result = await db.query<{ provider: string }>(
+      `SELECT DISTINCT s.provider FROM billing_subscriptions AS s WHERE s.user_id = $1 AND s.plan = 'seats' AND ${ENTITLED_SQL}`,
+      [userId],
+    );
+    return result.rows.map((row) => row.provider);
+  } catch (error) {
+    if ((error as { code?: string }).code === "42P01" || (error as { code?: string }).code === "42703") return [];
+    throw error;
+  }
 }

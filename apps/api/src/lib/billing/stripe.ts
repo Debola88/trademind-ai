@@ -174,6 +174,8 @@ export function parseStripeEvent(event: unknown): ParsedBillingEvent | null {
     currentPeriodEnd: periodEnd,
     cancelAtPeriodEnd: object.cancel_at_period_end === true,
     providerData: {},
+    kind: metadata.kind === "seats" ? "seats" : "pro",
+    quantity: typeof firstItem?.quantity === "number" && firstItem.quantity >= 1 ? Math.min(100, Math.floor(firstItem.quantity)) : 1,
     price: stripePrice(firstItem),
   } satisfies NormalizedSubscription;
   return parsed;
@@ -207,6 +209,8 @@ export async function createStripeCheckout(
     userId: string;
     email: string;
     customerId?: string | null;
+    /** Team seats: how many, bought as their own subscription. Without it this is Pro. */
+    seats?: number;
     successUrl: string;
     cancelUrl: string;
   },
@@ -215,7 +219,7 @@ export async function createStripeCheckout(
   const params = new URLSearchParams({
     mode: "subscription",
     "line_items[0][price]": options.priceId,
-    "line_items[0][quantity]": "1",
+    "line_items[0][quantity]": String(options.seats ?? 1),
     success_url: options.successUrl,
     cancel_url: options.cancelUrl,
     client_reference_id: options.userId,
@@ -223,6 +227,10 @@ export async function createStripeCheckout(
     "metadata[user_id]": options.userId,
     "subscription_data[metadata][user_id]": options.userId,
   });
+  if (options.seats) {
+    params.set("metadata[kind]", "seats");
+    params.set("subscription_data[metadata][kind]", "seats");
+  }
   if (options.customerId) params.set("customer", options.customerId);
   else params.set("customer_email", options.email);
   const session = await stripePost("/checkout/sessions", options.secretKey, params, "start checkout", fetchImpl);

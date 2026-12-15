@@ -103,9 +103,9 @@ function parseDate(value: unknown): Date | null {
  * `planCode` (the Pro plan) are ours; subscription events for other plans carry
  * no subscription.
  */
-export function parsePaystackEvent(rawBody: string, planCode: string | string[]): ParsedBillingEvent | null {
+export function parsePaystackEvent(rawBody: string, planCode: string | string[], seatPlanCode?: string): ParsedBillingEvent | null {
   // Monthly and annual Pro are separate Paystack plans; both are ours.
-  const planCodes = Array.isArray(planCode) ? planCode : [planCode];
+  const planCodes = [...(Array.isArray(planCode) ? planCode : [planCode]), ...(seatPlanCode ? [seatPlanCode] : [])];
   let event: unknown;
   try {
     event = JSON.parse(rawBody);
@@ -147,6 +147,17 @@ export function parsePaystackEvent(rawBody: string, planCode: string | string[])
   if (type === "invoice.update" && data.paid === true && status === "past_due") status = "active";
 
   const emailToken = typeof subscription.email_token === "string" ? subscription.email_token : null;
+  const isSeats = Boolean(seatPlanCode) && plan?.plan_code === seatPlanCode;
+  // The number of seats is what was charged divided by the plan's price for one.
+  let quantity = 1;
+  if (isSeats) {
+    const total = typeof subscription.amount === "number" ? subscription.amount : null;
+    const each = typeof plan?.amount === "number" && plan.amount > 0 ? plan.amount : null;
+    if (typeof subscription.quantity === "number" && subscription.quantity >= 1) quantity = subscription.quantity;
+    else if (total !== null && each !== null) quantity = Math.round(total / each);
+    quantity = Math.min(100, Math.max(1, Math.floor(quantity)));
+  }
+  const price = paystackPrice(plan);
   parsed.subscription = {
     provider: "paystack",
     subscriptionId: subscription.subscription_code,
@@ -157,7 +168,9 @@ export function parsePaystackEvent(rawBody: string, planCode: string | string[])
     currentPeriodEnd: parseDate(subscription.next_payment_date),
     cancelAtPeriodEnd,
     providerData: emailToken ? { emailToken } : {},
-    price: paystackPrice(plan),
+    kind: isSeats ? "seats" : "pro",
+    quantity,
+    price: price && isSeats ? { ...price, amount: price.amount * quantity } : price,
   } satisfies NormalizedSubscription;
   return parsed;
 }
@@ -192,6 +205,8 @@ export async function initializePaystackCheckout(
     userId: string;
     email: string;
     callbackUrl: string;
+    /** Team seats: how many, charged as a multiple of the plan's price. Without it this is Pro. */
+    seats?: number;
   },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ url: string; reference: string }> {
@@ -200,10 +215,12 @@ export async function initializePaystackCheckout(
     options.secretKey,
     {
       email: options.email,
+      // The plan fixes the price; for seats `quantity` multiplies it, so the amount stays that of one.
       amount: options.amount,
       plan: options.planCode,
+      ...(options.seats ? { quantity: options.seats } : {}),
       callback_url: options.callbackUrl,
-      metadata: { user_id: options.userId },
+      metadata: { user_id: options.userId, ...(options.seats ? { kind: "seats" } : {}) },
     },
     "start checkout",
     fetchImpl,

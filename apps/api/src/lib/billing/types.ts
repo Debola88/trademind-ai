@@ -17,6 +17,10 @@ export type NormalizedSubscription = {
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
   providerData: Record<string, unknown>;
+  /** "pro" (default) or "seats": a bought number of team seats, which is not Pro. */
+  kind?: "pro" | "seats";
+  /** How many seats a "seats" subscription is for. */
+  quantity?: number;
   /** What it renews at, when the event says (amount in the smallest unit: cents, kobo). */
   price?: { amount: number; currency: string; interval: BillingInterval } | null;
 };

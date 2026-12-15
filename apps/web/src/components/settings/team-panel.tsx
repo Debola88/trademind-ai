@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { PanelTitle } from "../pages/shared";
 import type { TeamMemberView } from "@trademind/api/lib/team/store";
 
-type TeamState = { seats: number; members: TeamMemberView[]; membership: { ownerEmail: string; since: string } | null };
+type TeamState = { seats: number; included: number; purchased: number; paidFor: number; idleSeats: boolean; providers: string[]; buy: { stripe: boolean; paystack: boolean }; members: TeamMemberView[]; membership: { ownerEmail: string; since: string } | null };
 
 const date = (iso: string) => iso.slice(0, 10);
 const r = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(1)}R`;
@@ -19,6 +19,9 @@ export function TeamPanel() {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [seatCount, setSeatCount] = useState("1");
+  // Seats paid for when the page opened, so a return from checkout can tell when the new ones arrive.
+  const baseline = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -31,6 +34,46 @@ export function TeamPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Coming back from payment: the provider tells us a moment later, so look again until the seats show up.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("seats");
+    if (!result) return;
+    params.delete("seats");
+    const rest = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+    if (result === "cancelled") return void toast.info("Checkout cancelled. You were not charged.");
+    if (result !== "success") return;
+    let tries = 0;
+    let stopped = false;
+    const toastId = toast.loading("Payment received. Waiting for the provider to confirm your seats…");
+    const poll = async () => {
+      let paid = -1;
+      try {
+        const response = await fetch("/api/team", { cache: "no-store" });
+        if (response.ok) {
+          const next = (await response.json()) as TeamState;
+          setState(next);
+          paid = next.paidFor;
+        }
+      } catch {
+        /* try again */
+      }
+      if (stopped) return;
+      const known = baseline.current;
+      if (baseline.current === null && paid >= 0) baseline.current = paid;
+      if (known !== null && paid > known) return void toast.success("Your seats are ready. Invite people below.", { id: toastId });
+      if (++tries >= 12) return void toast.info("Still waiting on the provider. Your seats will appear here once it confirms, usually within a few minutes. Reload to check.", { id: toastId });
+      timer = setTimeout(poll, 4000);
+    };
+    let timer = setTimeout(poll, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      toast.dismiss(toastId);
+    };
+  }, []);
 
   async function call(request: () => Promise<Response>, done: string) {
     setBusy(true);
@@ -53,9 +96,22 @@ export function TeamPanel() {
     }
   }
 
+  async function buySeats(provider: "stripe" | "paystack") {
+    const seats = Number(seatCount);
+    if (!Number.isInteger(seats) || seats < 1 || seats > 20) return void toast.error("Choose between 1 and 20 seats.");
+    const body = (await call(() => fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, kind: "seats", seats }) }), "Taking you to payment…")) as { url?: string } | null;
+    if (body?.url) window.location.assign(body.url);
+  }
+
+  async function manageSeats(action: "portal" | "cancel") {
+    const body = (await call(() => fetch(action === "portal" ? "/api/billing/portal" : "/api/billing/cancel-seats", { method: "POST" }), action === "portal" ? "Opening billing…" : "Seats will not renew.")) as { url?: string } | null;
+    if (body?.url) window.location.assign(body.url);
+  }
+
   if (!state) return null;
-  const { seats, members, membership } = state;
-  if (seats <= 0 && members.length === 0 && !membership) return null;
+  const { seats, members, membership, included, purchased } = state;
+  const canBuy = state.buy.stripe || state.buy.paystack;
+  if (seats <= 0 && members.length === 0 && !membership && !canBuy && state.paidFor <= 0) return null;
 
   if (membership) {
     return (
@@ -80,10 +136,36 @@ export function TeamPanel() {
   const used = members.length;
   return (
     <section className="panel">
-      <PanelTitle title="Team" subtitle={`${used} of ${seats > 100 ? "unlimited" : seats} seats used. Members get your plan's features.`} />
+      <PanelTitle title="Team" subtitle={`${used} of ${seats > 100 ? "unlimited" : seats} seats used${seats <= 100 && (included > 0 || purchased > 0) ? ` (${included} included, ${purchased} bought)` : ""}. Members get your plan's features.`} />
       <p className="text-[12px] leading-5 text-zinc-400">
         Each member keeps their own strategies and broker accounts. You can see which strategies they run, and their orders and activity from the day they join, read only. You cannot trade for them, edit their strategies, or see their broker passwords or balances, and they are told this before they join.
       </p>
+      {state.idleSeats && (
+        <div role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] leading-5 text-amber-100">
+          <p className="font-medium">Your seats are not working, and you are still being charged for them.</p>
+          <p>Seats only work while you have Pro of your own, and yours has ended. Your members are not sharing the plan right now. Renew Pro to bring them back, or stop the seats so they stop billing.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {state.providers.includes("stripe") && <Button size="sm" variant="outline" disabled={busy} onClick={() => void manageSeats("portal")}>Cancel seats</Button>}
+            {state.providers.includes("paystack") && <Button size="sm" variant="outline" disabled={busy} onClick={() => void manageSeats("cancel")}>Stop renewing seats</Button>}
+          </div>
+        </div>
+      )}
+      {(canBuy || state.paidFor > 0) && !state.idleSeats && (
+        <div className="mt-3 rounded-md border border-zinc-800 p-3 text-[12px] leading-5 text-zinc-300">
+          <p className="font-medium text-zinc-100">Buy seats</p>
+          {state.buy.stripe || state.buy.paystack ? <p className="text-zinc-400">Seats are a monthly subscription of their own, billed per seat. Each member you add uses one.</p> : <p className="text-zinc-400">You have {state.paidFor} bought seat{state.paidFor === 1 ? "" : "s"}.</p>}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {canBuy && <Input type="number" min={1} max={20} value={seatCount} onChange={(event) => setSeatCount(event.target.value)} aria-label="Number of seats" className="h-8 w-20 text-[12px]" />}
+            {(["stripe", "paystack"] as const).filter((provider) => state.buy[provider]).map((provider) => (
+              <Button key={provider} size="sm" disabled={busy} onClick={() => void buySeats(provider)}>
+                {provider === "stripe" ? "Buy with card" : "Buy with Paystack"}
+              </Button>
+            ))}
+            {state.providers.includes("stripe") && <Button size="sm" variant="outline" disabled={busy} onClick={() => void manageSeats("portal")}>Change or cancel seats</Button>}
+            {state.providers.includes("paystack") && <Button size="sm" variant="outline" disabled={busy} onClick={() => void manageSeats("cancel")}>Stop renewing seats</Button>}
+          </div>
+        </div>
+      )}
       <form
         className="mt-3 flex flex-wrap gap-2"
         onSubmit={(event) => {
@@ -114,6 +196,7 @@ export function TeamPanel() {
               <div className="min-w-0">
                 <p className="truncate text-zinc-200">{member.email}</p>
                 <p className="text-zinc-500">{member.status === "active" ? `Joined ${date(member.since)}` : `Invited ${date(member.since)}, not accepted yet`}</p>
+                {member.overLimit && <p className="text-amber-200">Not sharing the plan: there is no free seat. Buy a seat or remove someone.</p>}
                 {member.stats && (
                   <p className="mt-1 text-zinc-300">
                     {member.stats.running} running{member.stats.liveRunning > 0 ? ` (${member.stats.liveRunning} live)` : ""}

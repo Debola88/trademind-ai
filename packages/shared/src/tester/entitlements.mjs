@@ -51,6 +51,7 @@ export const PLAN_LIMITS = Object.freeze({
     metatraderAccounts: 0,
     // People the owner can invite to share this plan. Each gets Pro (and costs what a Pro user costs), so it is off until the owner sets it.
     teamSeats: 0,
+    teamMemberMetatraderAccounts: 0,
   }),
   pro: Object.freeze({
     label: "Pro",
@@ -73,6 +74,8 @@ export const PLAN_LIMITS = Object.freeze({
     metatraderLogin: true,
     metatraderAccounts: 1,
     teamSeats: 0,
+    // MetaTrader logins a member may add while their Pro comes only from a team (each costs about $3 a month).
+    teamMemberMetatraderAccounts: 1,
   }),
 });
 
@@ -88,6 +91,7 @@ export const ADMIN_LIMITS = Object.freeze({
   translationsPerDay: null,
   metatraderAccounts: 1_000,
   teamSeats: 1_000,
+  teamMemberMetatraderAccounts: 1_000,
 });
 
 export const PLAN_IDS = Object.freeze(Object.keys(PLAN_LIMITS));
@@ -160,6 +164,7 @@ export const EDITABLE_LIMITS = Object.freeze([
   Object.freeze({ key: "activeDeployments", label: "Strategies running at once", min: 0, max: 100, nullable: false }),
   Object.freeze({ key: "metatraderAccounts", label: "MetaTrader logins included (each costs about $3/month)", min: 0, max: 20, nullable: false }),
   Object.freeze({ key: "teamSeats", label: "Team seats (each member gets this plan's features)", min: 0, max: 100, nullable: false }),
+  Object.freeze({ key: "teamMemberMetatraderAccounts", label: "MetaTrader logins per team member (each costs about $3/month)", min: 0, max: 20, nullable: false }),
   Object.freeze({ key: "translationsPerDay", label: "AI strategy write-ups per day", min: 0, max: 100, nullable: false }),
 ]);
 

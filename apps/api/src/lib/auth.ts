@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { authCookieName } from "@trademind/shared/auth-constants";
 import { billingEnabled } from "./billing/config";
-import { ENTITLED_SQL } from "./billing/entitlement";
+import { PRO_ENTITLED_SQL } from "./billing/entitlement";
 import { getPool } from "./market-data-store";
 
 export { authCookieName };
@@ -111,19 +111,20 @@ export function sessionUserSql(billingOn: boolean) {
  * A running free trial, or free Pro given until a date, counts as Pro either way.
  * The owner is always Pro, whatever the plan column says.
  */
-export function livePlanSql(billingOn: boolean) {
+export function livePlanSql(billingOn: boolean, options: { includeTeam?: boolean } = {}) {
   // A team member has Pro while the team's owner pays for it (or has it free from the admin). A trial does not carry over.
-  const teamPro = `EXISTS (
+  // `includeTeam: false` asks about the person's own Pro alone.
+  const teamPro = options.includeTeam === false ? "false" : `EXISTS (
               SELECT 1 FROM team_members AS tm JOIN auth_users AS owners ON owners.id = tm.owner_id
-              WHERE tm.member_id = users.id AND tm.status = 'active' AND owners.is_active = true
+              WHERE tm.member_id = users.id AND tm.status = 'active' AND NOT tm.over_limit AND owners.is_active = true
                 AND (owners.role = 'superadmin' OR owners.plan = 'pro' OR owners.comp_pro_until > now()${
-                  billingOn ? ` OR EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = owners.id AND ${ENTITLED_SQL})` : ""
+                  billingOn ? ` OR EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = owners.id AND ${PRO_ENTITLED_SQL})` : ""
                 })
             )`;
   return billingOn
     ? `CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR EXISTS (
               SELECT 1 FROM billing_subscriptions AS s
-              WHERE s.user_id = users.id AND ${ENTITLED_SQL}
+              WHERE s.user_id = users.id AND ${PRO_ENTITLED_SQL}
             ) OR ${teamPro} THEN 'pro' ELSE 'free' END`
     : `CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR ${teamPro} THEN 'pro' ELSE users.plan END`;
 }

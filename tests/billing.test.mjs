@@ -135,6 +135,8 @@ test("Stripe subscription events become the common shape", () => {
     currentPeriodEnd: new Date(1_802_000_000_000),
     cancelAtPeriodEnd: true,
     providerData: {},
+    kind: "pro",
+    quantity: 1,
     price: null,
   });
 });
@@ -254,6 +256,8 @@ test("Paystack subscription events become the common shape", () => {
     currentPeriodEnd: new Date("2026-12-03T12:00:00.000Z"),
     cancelAtPeriodEnd: false,
     providerData: { emailToken: "tok_1" },
+    kind: "pro",
+    quantity: 1,
     price: null,
   });
 

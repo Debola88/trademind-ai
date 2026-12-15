@@ -7,6 +7,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { acceptRefusal, inviteRefusal, normalizeInviteEmail } from "@trademind/shared/team/team";
+import { livePlanSql } from "../auth";
+import { billingEnabled } from "../billing/config";
+import { purchasedSeats } from "../billing/store";
+import { getEntitlements } from "../entitlements";
 import { ACTIVITY_MAX_ROWS, activityLog, type ActivityRow } from "../activity-log";
 import { getPool } from "../market-data-store";
 
@@ -25,6 +29,8 @@ export type TeamMemberView = {
   id: string;
   email: string;
   status: "invited" | "active";
+  /** A member past the owner's seats: not sharing the plan until a seat is free. */
+  overLimit: boolean;
   since: string;
   /** Only for active members. */
   stats: { running: number; paused: number; liveRunning: number; closedTrades30d: number; netR30d: number | null; tradingHalted: boolean; lastActivity: string | null } | null;
@@ -33,10 +39,10 @@ export type TeamMemberView = {
 /** The team the person owns: its members and open invites. */
 export async function ownerTeam(ownerId: string, db: Db = getPool()): Promise<TeamMemberView[]> {
   const result = await db.query<{
-    id: string; invite_email: string; status: "invited" | "active"; invited_at: Date; accepted_at: Date | null; member_id: string | null; email: string | null;
+    id: string; invite_email: string; status: "invited" | "active"; over_limit: boolean; invited_at: Date; accepted_at: Date | null; member_id: string | null; email: string | null;
     running: string | null; paused: string | null; live_running: string | null; closed30: string | null; net_r: string | null; halted: Date | null; last_activity: Date | null;
   }>(
-    `SELECT tm.id, tm.invite_email, tm.status, tm.invited_at, tm.accepted_at, tm.member_id, u.email,
+    `SELECT tm.id, tm.invite_email, tm.status, tm.over_limit, tm.invited_at, tm.accepted_at, tm.member_id, u.email,
             m.running, m.paused, m.live_running, t.closed30, t.net_r, u.trading_halted_at AS halted, a.last_activity
        FROM team_members AS tm
        LEFT JOIN auth_users AS u ON u.id = tm.member_id
@@ -65,6 +71,7 @@ export async function ownerTeam(ownerId: string, db: Db = getPool()): Promise<Te
     id: row.id,
     email: row.email ?? row.invite_email,
     status: row.status,
+    overLimit: row.over_limit,
     since: (row.accepted_at ?? row.invited_at).toISOString(),
     stats:
       row.status === "active"
@@ -160,6 +167,8 @@ export async function acceptInvite(user: { id: string; email: string }, token: s
     if (invite.ownerId === user.id) throw new TeamError("You cannot join your own team.", 400);
     await client.query("UPDATE team_members SET member_id = $2, status = 'active', token_hash = NULL, accepted_at = now() WHERE id = $1", [invite.id, user.id]);
     await client.query("COMMIT");
+    // Seats may have shrunk since the invite was made: settle it now, not at the next daily check.
+    await reconcileTeam(invite.ownerId).catch((error: unknown) => console.error("Team seats could not be checked.", error));
     return { ownerEmail: invite.ownerEmail };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
@@ -206,4 +215,65 @@ export async function teamActivity(ownerId: string, range: { from: Date; to: Dat
   }
   rows.sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
   return { rows: rows.slice(0, ACTIVITY_MAX_ROWS), truncated };
+}
+
+/**
+ * How many people an owner can have on the team: the seats their plan includes
+ * (an admin setting, none by default) plus the seats they have bought.
+ */
+export async function seatAllowance(ownerId: string, db: Db = getPool()) {
+  const result = await db.query<{ role: "user" | "staff" | "superadmin"; plan: string; permissions: string[] }>(
+    `SELECT users.role, ${livePlanSql(billingEnabled(), { includeTeam: false })} AS plan,
+            CASE WHEN users.role = 'staff'
+                 THEN COALESCE((SELECT array_agg(sp.permission) FROM staff_permissions AS sp WHERE sp.user_id = users.id), '{}')
+                 ELSE '{}'::text[] END AS permissions
+       FROM auth_users AS users WHERE users.id = $1`,
+    [ownerId],
+  );
+  const row = result.rows[0];
+  if (!row) return { included: 0, purchased: 0, total: 0, ownerPro: false, paidFor: 0 };
+  const { limits } = getEntitlements({ plan: row.plan === "pro" ? "pro" : "free", role: row.role, permissions: row.permissions });
+  // Seats only work on top of Pro of the owner's own: without it nobody shares a plan, bought seats or not.
+  const ownerPro = row.plan === "pro" || row.role === "superadmin";
+  const paidFor = await purchasedSeats(ownerId, db);
+  const purchased = ownerPro ? paidFor : 0;
+  // `paidFor` is what they are still being charged for, even when it does nothing because their own Pro ended.
+  return { included: limits.teamSeats, purchased, total: limits.teamSeats + purchased, ownerPro, paidFor };
+}
+
+/** Marks the newest members past the owner's seats (and clears the mark when seats are enough again). */
+export async function reconcileTeam(ownerId: string, db: Db = getPool()) {
+  const { total } = await seatAllowance(ownerId, db);
+  const result = await db.query(
+    `WITH ranked AS (
+       SELECT id, ROW_NUMBER() OVER (ORDER BY accepted_at, id) AS rank FROM team_members WHERE owner_id = $1 AND status = 'active'
+     )
+     UPDATE team_members AS tm SET over_limit = (ranked.rank > $2)
+       FROM ranked WHERE tm.id = ranked.id AND tm.over_limit IS DISTINCT FROM (ranked.rank > $2)`,
+    [ownerId, total],
+  );
+  return result.rowCount ?? 0;
+}
+
+/** Every owner's team, so a seat subscription that ended takes effect without waiting for them to visit. */
+export async function reconcileAllTeams(db: Db = getPool()) {
+  const owners = await db.query<{ owner_id: string }>("SELECT DISTINCT owner_id FROM team_members WHERE status = 'active'");
+  let changed = 0;
+  for (const owner of owners.rows) changed += await reconcileTeam(owner.owner_id, db);
+  return { owners: owners.rows.length, changed };
+}
+
+/**
+ * True when the person's Pro comes only from a team (they have none of their own).
+ * Such a member's MetaTrader logins are capped by the plan's per-member limit.
+ */
+export async function proOnlyThroughTeam(userId: string, db: Db = getPool()) {
+  const result = await db.query<{ own: string; team: boolean }>(
+    `SELECT ${livePlanSql(billingEnabled(), { includeTeam: false })} AS own,
+            EXISTS (SELECT 1 FROM team_members AS tm WHERE tm.member_id = users.id AND tm.status = 'active' AND NOT tm.over_limit) AS team
+       FROM auth_users AS users WHERE users.id = $1`,
+    [userId],
+  );
+  const row = result.rows[0];
+  return Boolean(row && row.team && row.own !== "pro");
 }

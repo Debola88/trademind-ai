@@ -13,6 +13,7 @@ import { sendQueuedTelegram } from "../telegram/send";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
 import { expireApprovals, reconcileOpenOrders } from "../execution/service";
 import { runDailyAdmin } from "../admin/daily";
+import { reconcileAllTeams } from "../team/store";
 import { cleanupManagedAccounts } from "../brokers/metaapi-managed";
 
 const jobs: JobDefinition[] = [
@@ -25,6 +26,8 @@ const jobs: JobDefinition[] = [
       const planPaused = await pausePlanBlockedDeployments(db);
       // Then whatever no longer fits the plan (a trial ended, say): locked strategies, extra runs, live accounts, MetaTrader.
       const planLimited = await limitAccountsToPlan(db);
+      // Team seats that were not renewed: the newest members stop sharing the plan.
+      const teams = await reconcileAllTeams(db).catch((error: unknown) => (log(`Team seats could not be checked: ${String(error)}`), { owners: 0, changed: 0 }));
       const summary = await runDeployments({ db, now });
       for (const error of summary.errors) log(`${error.deploymentId} ${error.symbol}: ${error.error}`);
       // The route allows 60 seconds: verifying tests may use what is left of the first 40.
@@ -33,6 +36,7 @@ const jobs: JobDefinition[] = [
         pausedForDrift: drift.paused,
         pausedForPlan: planPaused.paused,
         pausedForPlanLimits: planLimited.pausedDeployments,
+        teamSeatChanges: teams.changed,
         metatraderRemoved: planLimited.removedConnections,
         testsVerified: drift.verifiedNow,
         testsStillUnverified: drift.unverified,

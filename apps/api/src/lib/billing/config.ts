@@ -4,8 +4,8 @@
 
 export type BillingConfig = {
   // The annual price/plan is optional: without it only monthly is offered.
-  stripe: { secretKey: string; priceId: string; annualPriceId?: string; webhookSecret: string } | null;
-  paystack: { secretKey: string; planCode: string; amount: number; annualPlanCode?: string; annualAmount?: number } | null;
+  stripe: { secretKey: string; priceId: string; annualPriceId?: string; seatPriceId?: string; webhookSecret: string } | null;
+  paystack: { secretKey: string; planCode: string; amount: number; annualPlanCode?: string; annualAmount?: number; seatPlanCode?: string; seatAmount?: number } | null;
 };
 
 const read = (name: string) => process.env[name]?.trim() || undefined;
@@ -34,12 +34,17 @@ export function billingConfig(): BillingConfig {
   const stripeAnnual = read("STRIPE_PRICE_PRO_ANNUAL");
   const paystackAnnualPlan = read("PAYSTACK_PLAN_PRO_ANNUAL");
   const paystackAnnualAmount = Number(read("PAYSTACK_PRO_ANNUAL_AMOUNT"));
+  // Team seats: one more price/plan, charged per seat per month.
+  const stripeSeat = read("STRIPE_PRICE_SEAT");
+  const paystackSeatPlan = read("PAYSTACK_PLAN_SEAT");
+  const paystackSeatAmount = Number(read("PAYSTACK_SEAT_AMOUNT"));
+  const paystackSeatOk = Boolean(paystackSeatPlan) && Number.isInteger(paystackSeatAmount) && paystackSeatAmount > 0;
   const paystackAnnualOk = Boolean(paystackAnnualPlan) && Number.isInteger(paystackAnnualAmount) && paystackAnnualAmount > 0;
 
   return {
     stripe:
       stripeKey && stripePrice && stripeSecret
-        ? { secretKey: stripeKey, priceId: stripePrice, ...(stripeAnnual ? { annualPriceId: stripeAnnual } : {}), webhookSecret: stripeSecret }
+        ? { secretKey: stripeKey, priceId: stripePrice, ...(stripeAnnual ? { annualPriceId: stripeAnnual } : {}), ...(stripeSeat ? { seatPriceId: stripeSeat } : {}), webhookSecret: stripeSecret }
         : null,
     paystack:
       paystackKey && paystackPlan && Number.isInteger(paystackAmount) && paystackAmount > 0
@@ -48,6 +53,7 @@ export function billingConfig(): BillingConfig {
             planCode: paystackPlan,
             amount: paystackAmount,
             ...(paystackAnnualOk ? { annualPlanCode: paystackAnnualPlan, annualAmount: paystackAnnualAmount } : {}),
+            ...(paystackSeatOk ? { seatPlanCode: paystackSeatPlan, seatAmount: paystackSeatAmount } : {}),
           }
         : null,
   };
