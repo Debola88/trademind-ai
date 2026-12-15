@@ -35,28 +35,33 @@ test("Stripe checkout for seats sends the quantity and marks the subscription as
   assert.equal(params.get("line_items[0][price]"), "price_seat");
 });
 
-const paystackSub = (planCode, amount, extra = {}) =>
-  JSON.stringify({ event: "subscription.create", data: { subscription_code: "SUB_s", status: "active", amount, next_payment_date: "2027-01-01T00:00:00.000Z", email_token: "tok", customer: { email: "o@x.co", customer_code: "CUS_1" }, plan: { plan_code: planCode, amount: 500000, interval: "monthly", currency: "NGN" }, ...extra } });
+const paystackSub = (plan, amount, extra = {}) =>
+  JSON.stringify({ event: "subscription.create", data: { subscription_code: "SUB_s", status: "active", amount, quantity: 1, next_payment_date: "2027-01-01T00:00:00.000Z", email_token: "tok", customer: { email: "o@x.co", customer_code: "CUS_1" }, plan: { currency: "NGN", interval: "monthly", ...plan }, ...extra } });
 
-test("a Paystack seats subscription: plan decides the kind, charged total decides the quantity", () => {
-  const seats = parsePaystackEvent(paystackSub(SEAT_PLAN, 1_500_000), ["PLN_pro"], SEAT_PLAN).subscription;
-  assert.deepEqual([seats.kind, seats.quantity, seats.price.amount], ["seats", 3, 1_500_000]);
-  const explicit = parsePaystackEvent(paystackSub(SEAT_PLAN, 500000, { quantity: 4 }), ["PLN_pro"], SEAT_PLAN).subscription;
-  assert.equal(explicit.quantity, 4);
-  const pro = parsePaystackEvent(paystackSub("PLN_pro", 500000), ["PLN_pro"], SEAT_PLAN).subscription;
+test("a Paystack seats subscription: the plan's name says how many seats, whatever quantity Paystack reports", () => {
+  const three = parsePaystackEvent(paystackSub({ plan_code: "PLN_x3", name: "CorraTrade team seats x3", amount: 1_500_000 }, 1_500_000), ["PLN_pro"]).subscription;
+  assert.deepEqual([three.kind, three.quantity, three.price.amount], ["seats", 3, 1_500_000]); // Paystack's own quantity field says 1: ignored
+  const pro = parsePaystackEvent(paystackSub({ plan_code: "PLN_pro", name: "Pro", amount: 500000 }, 500000), ["PLN_pro"]).subscription;
   assert.deepEqual([pro.kind, pro.quantity], ["pro", 1]);
-  assert.equal(parsePaystackEvent(paystackSub(SEAT_PLAN, 500000), ["PLN_pro"]).subscription, null, "an unknown plan is ignored without the seat plan");
+  assert.equal(parsePaystackEvent(paystackSub({ plan_code: "PLN_other", name: "Someone else's plan", amount: 500000 }, 500000), ["PLN_pro"]).subscription, null, "an unknown plan is ignored");
+});
+
+test("a seat payment is recorded even when the charge carries no plan name, if it is marked as seats", () => {
+  const charge = (extra) => JSON.stringify({ event: "charge.success", data: { reference: "T1", amount: 1_600_000, currency: "NGN", paid_at: "2026-12-15T21:40:12.000Z", customer: { email: "o@x.co" }, plan: "PLN_x2", ...extra } });
+  assert.equal(parsePaystackEvent(charge({ metadata: { kind: "seats" } }), ["PLN_pro"]).payment?.amount, 1_600_000);
+  assert.equal(parsePaystackEvent(charge({}), ["PLN_pro"]).payment ?? null, null, "an unmarked charge on an unknown plan is not ours");
+  assert.equal(parsePaystackEvent(charge({ plan: { plan_code: "PLN_x2", name: "CorraTrade team seats x2" } }), ["PLN_pro"]).payment?.amount, 1_600_000);
 });
 
 test("seat prices come from the environment and need all their parts", () => {
   const keep = { ...process.env };
-  Object.assign(process.env, { NEXT_PUBLIC_BILLING_ENABLED: "true", STRIPE_SECRET_KEY: "sk", STRIPE_PRICE_PRO: "p", STRIPE_WEBHOOK_SECRET: "w", STRIPE_PRICE_SEAT: "price_seat", PAYSTACK_SECRET_KEY: "ps", PAYSTACK_PLAN_PRO: "PLN_pro", PAYSTACK_PRO_AMOUNT: "500000", PAYSTACK_PLAN_SEAT: SEAT_PLAN, PAYSTACK_SEAT_AMOUNT: "x" });
+  Object.assign(process.env, { NEXT_PUBLIC_BILLING_ENABLED: "true", STRIPE_SECRET_KEY: "sk", STRIPE_PRICE_PRO: "p", STRIPE_WEBHOOK_SECRET: "w", STRIPE_PRICE_SEAT: "price_seat", PAYSTACK_SECRET_KEY: "ps", PAYSTACK_PLAN_PRO: "PLN_pro", PAYSTACK_PRO_AMOUNT: "500000", PAYSTACK_SEAT_AMOUNT: "x" });
   try {
     const config = billingConfig();
     assert.equal(config.stripe.seatPriceId, "price_seat");
-    assert.equal(config.paystack.seatPlanCode, undefined, "a bad amount leaves seats off");
+    assert.equal(config.paystack.seatAmount, undefined, "a bad amount leaves seats off");
     process.env.PAYSTACK_SEAT_AMOUNT = "150000";
-    assert.deepEqual([billingConfig().paystack.seatPlanCode, billingConfig().paystack.seatAmount], [SEAT_PLAN, 150000]);
+    assert.equal(billingConfig().paystack.seatAmount, 150000);
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in keep)) delete process.env[key];
     Object.assign(process.env, keep);
@@ -80,7 +85,7 @@ function seatDeps(overrides = {}) {
   return {
     log,
     deps: {
-      config: () => ({ stripe: { secretKey: "sk", priceId: "p", seatPriceId: "price_seat", webhookSecret: "w" }, paystack: { secretKey: "ps", planCode: "PLN_pro", amount: 500000, seatPlanCode: SEAT_PLAN, seatAmount: 150000 } }),
+      config: () => ({ stripe: { secretKey: "sk", priceId: "p", seatPriceId: "price_seat", webhookSecret: "w" }, paystack: { secretKey: "ps", planCode: "PLN_pro", amount: 500000, seatAmount: 150000 } }),
       siteUrl: () => "https://app.test",
       getStripeCustomerId: async () => "cus_9",
       getCancellablePaystackSubscription: async () => null,
@@ -88,6 +93,7 @@ function seatDeps(overrides = {}) {
       createStripePortal: async () => ({ url: "x" }),
       initializePaystackCheckout: async (options) => (log.checkouts.push({ provider: "paystack", options }), { url: "https://pay.paystack", reference: "r" }),
       disablePaystackSubscription: async () => {},
+      ensurePaystackSeatPlan: async ({ seats, unitAmount }) => ({ planCode: `PLN_x${seats}`, amount: seats * unitAmount }),
       isTeamMember: async () => false,
       recordAttempt: async () => ++log.attempts,
       logError: () => {},
@@ -110,7 +116,7 @@ test("buying seats: who may, how many, and which price", async () => {
 
   const paystack = await checkoutFlow(proUser, { provider: "paystack", kind: "seats", seats: 3 }, deps);
   assert.equal(paystack.status, 200);
-  assert.deepEqual([log.checkouts[1].options.planCode, log.checkouts[1].options.amount, log.checkouts[1].options.seats], [SEAT_PLAN, 150000, 3]);
+  assert.deepEqual([log.checkouts[1].options.planCode, log.checkouts[1].options.amount, log.checkouts[1].options.seats], ["PLN_x3", 450000, 3]);
 
   const none = seatDeps({ config: () => ({ stripe: { secretKey: "sk", priceId: "p", webhookSecret: "w" }, paystack: null }) });
   assert.equal((await checkoutFlow(proUser, { provider: "stripe", kind: "seats", seats: 1 }, none.deps)).status, 503);
@@ -130,12 +136,26 @@ test("a member whose Pro is only the team's can still buy Pro of their own", asy
   assert.equal((await checkoutFlow(proUser, { provider: "stripe" }, own.deps)).status, 409);
 });
 
-test("Paystack seats are sent at the price of one seat, with the quantity separate", async () => {
-  const { initializePaystackCheckout } = await import("../apps/api/src/lib/billing/paystack.ts");
+test("the seats plan for a count is reused when it exists and created when it does not", async () => {
+  const { ensurePaystackSeatPlan, initializePaystackCheckout } = await import("../apps/api/src/lib/billing/paystack.ts");
+  const calls = [];
+  const fakeFetch = (existing) => async (url, init) => {
+    calls.push([init?.method ?? "GET", String(url)]);
+    if (!init?.method) return new Response(JSON.stringify({ status: true, data: existing }), { status: 200 });
+    return new Response(JSON.stringify({ status: true, data: { plan_code: "PLN_new" } }), { status: 200 });
+  };
+  const found = await ensurePaystackSeatPlan({ secretKey: "k", seats: 3, unitAmount: 150000 }, fakeFetch([{ name: "CorraTrade team seats x3", amount: 450000, plan_code: "PLN_have" }, { name: "Other", amount: 450000, plan_code: "PLN_o" }]));
+  assert.deepEqual(found, { planCode: "PLN_have", amount: 450000 });
+  assert.equal(calls.length, 1, "nothing was created");
+  calls.length = 0;
+  const made = await ensurePaystackSeatPlan({ secretKey: "k", seats: 3, unitAmount: 150000 }, fakeFetch([{ name: "CorraTrade team seats x3", amount: 999, plan_code: "PLN_wrongprice" }]));
+  assert.deepEqual(made, { planCode: "PLN_new", amount: 450000 });
+  assert.equal(calls.filter(([method]) => method === "POST").length, 1);
+
   let sent;
-  await initializePaystackCheckout({ secretKey: "k", planCode: SEAT_PLAN, amount: 150000, seats: 3, userId: "u", email: "a@b.co", callbackUrl: "https://x" }, async (_url, init) => {
+  await initializePaystackCheckout({ secretKey: "k", planCode: "PLN_have", amount: 450000, seats: 3, userId: "u", email: "a@b.co", callbackUrl: "https://x" }, async (_u, init) => {
     sent = JSON.parse(String(init.body));
     return new Response(JSON.stringify({ status: true, data: { authorization_url: "https://p", reference: "r" } }), { status: 200 });
   });
-  assert.deepEqual([sent.amount, sent.quantity, sent.metadata.kind], [150000, 3, "seats"]);
+  assert.deepEqual([sent.amount, sent.plan, sent.quantity, sent.metadata.kind], [450000, "PLN_have", undefined, "seats"]);
 });

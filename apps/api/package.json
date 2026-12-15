@@ -14,6 +14,7 @@
     "./lib/tester-store": "./src/lib/tester-store.ts",
     "./lib/shared-reports": "./src/lib/shared-reports.ts",
     "./lib/activity-log": "./src/lib/activity-log.ts",
+    "./lib/record/store": "./src/lib/record/store.ts",
     "./lib/team/store": "./src/lib/team/store.ts",
     "./lib/account-store": "./src/lib/account-store.ts",
     "./lib/email": "./src/lib/email.ts",

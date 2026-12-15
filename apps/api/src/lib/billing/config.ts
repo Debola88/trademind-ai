@@ -5,7 +5,7 @@
 export type BillingConfig = {
   // The annual price/plan is optional: without it only monthly is offered.
   stripe: { secretKey: string; priceId: string; annualPriceId?: string; seatPriceId?: string; webhookSecret: string } | null;
-  paystack: { secretKey: string; planCode: string; amount: number; annualPlanCode?: string; annualAmount?: number; seatPlanCode?: string; seatAmount?: number } | null;
+  paystack: { secretKey: string; planCode: string; amount: number; annualPlanCode?: string; annualAmount?: number; seatAmount?: number } | null;
 };
 
 const read = (name: string) => process.env[name]?.trim() || undefined;
@@ -36,9 +36,8 @@ export function billingConfig(): BillingConfig {
   const paystackAnnualAmount = Number(read("PAYSTACK_PRO_ANNUAL_AMOUNT"));
   // Team seats: one more price/plan, charged per seat per month.
   const stripeSeat = read("STRIPE_PRICE_SEAT");
-  const paystackSeatPlan = read("PAYSTACK_PLAN_SEAT");
   const paystackSeatAmount = Number(read("PAYSTACK_SEAT_AMOUNT"));
-  const paystackSeatOk = Boolean(paystackSeatPlan) && Number.isInteger(paystackSeatAmount) && paystackSeatAmount > 0;
+  const paystackSeatOk = Number.isInteger(paystackSeatAmount) && paystackSeatAmount > 0;
   const paystackAnnualOk = Boolean(paystackAnnualPlan) && Number.isInteger(paystackAnnualAmount) && paystackAnnualAmount > 0;
 
   return {
@@ -53,7 +52,7 @@ export function billingConfig(): BillingConfig {
             planCode: paystackPlan,
             amount: paystackAmount,
             ...(paystackAnnualOk ? { annualPlanCode: paystackAnnualPlan, annualAmount: paystackAnnualAmount } : {}),
-            ...(paystackSeatOk ? { seatPlanCode: paystackSeatPlan, seatAmount: paystackSeatAmount } : {}),
+            ...(paystackSeatOk ? { seatAmount: paystackSeatAmount } : {}),
           }
         : null,
   };

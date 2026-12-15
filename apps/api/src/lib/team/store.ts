@@ -7,7 +7,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { acceptRefusal, inviteRefusal, normalizeInviteEmail } from "@trademind/shared/team/team";
-import { livePlanSql } from "../auth";
+import { livePlanSql, sharesProSql } from "../auth";
 import { billingEnabled } from "../billing/config";
 import { purchasedSeats } from "../billing/store";
 import { getEntitlements } from "../entitlements";
@@ -222,8 +222,8 @@ export async function teamActivity(ownerId: string, range: { from: Date; to: Dat
  * (an admin setting, none by default) plus the seats they have bought.
  */
 export async function seatAllowance(ownerId: string, db: Db = getPool()) {
-  const result = await db.query<{ role: "user" | "staff" | "superadmin"; plan: string; permissions: string[] }>(
-    `SELECT users.role, ${livePlanSql(billingEnabled(), { includeTeam: false })} AS plan,
+  const result = await db.query<{ role: "user" | "staff" | "superadmin"; plan: string; shares: boolean; permissions: string[] }>(
+    `SELECT users.role, ${livePlanSql(billingEnabled(), { includeTeam: false })} AS plan, ${sharesProSql(billingEnabled())} AS shares,
             CASE WHEN users.role = 'staff'
                  THEN COALESCE((SELECT array_agg(sp.permission) FROM staff_permissions AS sp WHERE sp.user_id = users.id), '{}')
                  ELSE '{}'::text[] END AS permissions
@@ -234,7 +234,7 @@ export async function seatAllowance(ownerId: string, db: Db = getPool()) {
   if (!row) return { included: 0, purchased: 0, total: 0, ownerPro: false, paidFor: 0 };
   const { limits } = getEntitlements({ plan: row.plan === "pro" ? "pro" : "free", role: row.role, permissions: row.permissions });
   // Seats only work on top of Pro of the owner's own: without it nobody shares a plan, bought seats or not.
-  const ownerPro = row.plan === "pro" || row.role === "superadmin";
+  const ownerPro = row.shares;
   const paidFor = await purchasedSeats(ownerId, db);
   const purchased = ownerPro ? paidFor : 0;
   // `paidFor` is what they are still being charged for, even when it does nothing because their own Pro ended.
@@ -276,4 +276,10 @@ export async function proOnlyThroughTeam(userId: string, db: Db = getPool()) {
   );
   const row = result.rows[0];
   return Boolean(row && row.team && row.own !== "pro");
+}
+
+/** True when the person's Pro is one a team can share (not a free trial). */
+export async function ownerSharesPro(userId: string, db: Db = getPool()) {
+  const result = await db.query<{ shares: boolean }>(`SELECT ${sharesProSql(billingEnabled())} AS shares FROM auth_users AS users WHERE users.id = $1`, [userId]);
+  return result.rows[0]?.shares === true;
 }

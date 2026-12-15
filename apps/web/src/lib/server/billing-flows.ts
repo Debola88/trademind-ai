@@ -3,6 +3,7 @@ import { recordLoginAttempt } from "@trademind/api/lib/auth";
 import { billingConfig, type BillingConfig } from "@trademind/api/lib/billing/config";
 import {
   disablePaystackSubscription,
+  ensurePaystackSeatPlan,
   initializePaystackCheckout,
 } from "@trademind/api/lib/billing/paystack";
 import {
@@ -11,7 +12,7 @@ import {
 } from "@trademind/api/lib/billing/store";
 import { createStripeCheckout, createStripePortal } from "@trademind/api/lib/billing/stripe";
 import { siteUrl } from "@trademind/api/lib/email";
-import { membershipOf, proOnlyThroughTeam } from "@trademind/api/lib/team/store";
+import { membershipOf, ownerSharesPro, proOnlyThroughTeam } from "@trademind/api/lib/team/store";
 import type { FlowResult } from "./account-flows";
 
 // The signed-in billing actions as plain functions of (user, input,
@@ -28,7 +29,10 @@ export type BillingDeps = {
   createStripePortal: typeof createStripePortal;
   initializePaystackCheckout: typeof initializePaystackCheckout;
   disablePaystackSubscription: typeof disablePaystackSubscription;
+  ensurePaystackSeatPlan: typeof ensurePaystackSeatPlan;
   isTeamMember: (userId: string) => Promise<boolean>;
+  /** False for someone whose Pro is only a free trial: a team cannot share that. */
+  ownerSharesPro?: (userId: string) => Promise<boolean>;
   /** True when the person's Pro is only the team's, so they may still buy Pro of their own. */
   proOnlyThroughTeam?: (userId: string) => Promise<boolean>;
   recordAttempt: (key: string) => Promise<number>;
@@ -44,8 +48,10 @@ export const realBillingDeps: BillingDeps = {
   createStripePortal,
   initializePaystackCheckout,
   disablePaystackSubscription,
+  ensurePaystackSeatPlan,
   isTeamMember: async (userId) => (await membershipOf(userId)) !== null,
   proOnlyThroughTeam,
+  ownerSharesPro,
   recordAttempt: recordLoginAttempt,
   logError: (message, error) => console.error(message, error),
 };
@@ -127,10 +133,13 @@ async function seatsCheckout(user: BillingUser, provider: "stripe" | "paystack",
   }
   // Members share an owner's plan; only someone with Pro of their own can run a team.
   if (user.plan !== "pro") return { status: 403, body: { error: "Team seats are for accounts on Pro. Subscribe to Pro first.", code: "PRO_FEATURE" } };
+  if (deps.ownerSharesPro && !(await deps.ownerSharesPro(user.id))) {
+    return { status: 403, body: { error: "Seats need a Pro plan you have subscribed to. A free trial cannot be shared with a team.", code: "PRO_FEATURE" } };
+  }
   if (await deps.isTeamMember(user.id)) return { status: 409, body: { error: "You are a member of another team, so you cannot buy seats of your own." } };
   const config = deps.config();
   const stripeReady = Boolean(config.stripe?.seatPriceId);
-  const paystackReady = Boolean(config.paystack?.seatPlanCode && config.paystack.seatAmount);
+  const paystackReady = Boolean(config.paystack?.seatAmount);
   if (provider === "stripe" ? !stripeReady : !paystackReady) {
     return { status: 503, body: { error: "Team seats cannot be bought with that provider yet." } };
   }
@@ -152,11 +161,13 @@ async function seatsCheckout(user: BillingUser, provider: "stripe" | "paystack",
       });
       return { status: 200, body: { url: session.url } };
     }
-    if (config.paystack?.seatPlanCode && config.paystack.seatAmount) {
+    if (config.paystack?.seatAmount) {
+      // The plan for exactly this many seats, so every renewal charges for all of them.
+      const plan = await deps.ensurePaystackSeatPlan({ secretKey: config.paystack.secretKey, seats, unitAmount: config.paystack.seatAmount });
       const session = await deps.initializePaystackCheckout({
         secretKey: config.paystack.secretKey,
-        planCode: config.paystack.seatPlanCode,
-        amount: config.paystack.seatAmount,
+        planCode: plan.planCode,
+        amount: plan.amount,
         seats,
         userId: user.id,
         email: user.email,

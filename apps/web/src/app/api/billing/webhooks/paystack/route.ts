@@ -18,7 +18,6 @@ export async function POST(request: NextRequest) {
     planCode: billingEnabled()
       ? [process.env.PAYSTACK_PLAN_PRO?.trim(), process.env.PAYSTACK_PLAN_PRO_ANNUAL?.trim()].filter((code): code is string => Boolean(code))
       : undefined,
-    seatPlanCode: billingEnabled() ? process.env.PAYSTACK_PLAN_SEAT?.trim() || undefined : undefined,
   });
   return NextResponse.json(result.body, { status: result.status });
 }

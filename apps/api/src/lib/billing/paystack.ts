@@ -62,6 +62,17 @@ function paystackPrice(plan: Record<string, unknown> | null): NormalizedSubscrip
  * A successful charge, a failed subscription invoice, or a refund, as a ledger
  * entry. Only charges for our Pro plan count (a charge with no plan is ignored).
  */
+/**
+ * Seats are bought on a Paystack plan made for that number of seats ("CorraTrade team seats x3", priced at three
+ * times one seat): a plan's price is fixed, so a plan per count is what makes renewals charge for all of them.
+ */
+export const SEAT_PLAN_NAME = /^CorraTrade team seats x(\d{1,3})$/;
+export const seatPlanName = (seats: number) => `CorraTrade team seats x${seats}`;
+function seatCountOf(plan: Record<string, unknown> | null): number | null {
+  const match = typeof plan?.name === "string" ? SEAT_PLAN_NAME.exec(plan.name) : null;
+  return match ? Math.min(100, Math.max(1, Number(match[1]))) : null;
+}
+
 function paystackPayment(type: string, data: Record<string, unknown>, planCodes: string[]): NormalizedPayment | null {
   const customer = isObject(data.customer) ? data.customer : null;
   const email = typeof customer?.email === "string" ? customer.email.trim().toLowerCase() : null;
@@ -76,7 +87,8 @@ function paystackPayment(type: string, data: Record<string, unknown>, planCodes:
   }
   const plan = isObject(data.plan) ? data.plan : isObject(data.subscription) && isObject(data.subscription.plan) ? data.subscription.plan : null;
   const planOf = typeof plan?.plan_code === "string" ? plan.plan_code : typeof data.plan === "string" ? data.plan : null;
-  if (!planOf || !planCodes.includes(planOf)) return null;
+  const seatPurchase = seatCountOf(plan) !== null || (isObject(data.metadata) && data.metadata.kind === "seats");
+  if (!seatPurchase && (!planOf || !planCodes.includes(planOf))) return null;
   const subscription = isObject(data.subscription) ? data.subscription : null;
   const subscriptionId = typeof subscription?.subscription_code === "string" ? subscription.subscription_code : null;
   if (type === "charge.success") {
@@ -103,9 +115,9 @@ function parseDate(value: unknown): Date | null {
  * `planCode` (the Pro plan) are ours; subscription events for other plans carry
  * no subscription.
  */
-export function parsePaystackEvent(rawBody: string, planCode: string | string[], seatPlanCode?: string): ParsedBillingEvent | null {
+export function parsePaystackEvent(rawBody: string, planCode: string | string[]): ParsedBillingEvent | null {
   // Monthly and annual Pro are separate Paystack plans; both are ours.
-  const planCodes = [...(Array.isArray(planCode) ? planCode : [planCode]), ...(seatPlanCode ? [seatPlanCode] : [])];
+  const planCodes = Array.isArray(planCode) ? planCode : [planCode];
   let event: unknown;
   try {
     event = JSON.parse(rawBody);
@@ -132,8 +144,9 @@ export function parsePaystackEvent(rawBody: string, planCode: string | string[],
   if (!subscription || typeof subscription.subscription_code !== "string") return parsed;
 
   const plan = isObject(subscription.plan) ? subscription.plan : isObject(data.plan) ? data.plan : null;
-  if (isSubscriptionEvent && !(typeof plan?.plan_code === "string" && planCodes.includes(plan.plan_code))) return parsed;
-  if (plan && typeof plan.plan_code === "string" && !planCodes.includes(plan.plan_code)) return parsed;
+  const seatCount = seatCountOf(plan);
+  if (isSubscriptionEvent && seatCount === null && !(typeof plan?.plan_code === "string" && planCodes.includes(plan.plan_code))) return parsed;
+  if (seatCount === null && plan && typeof plan.plan_code === "string" && !planCodes.includes(plan.plan_code)) return parsed;
 
   const customer = isObject(subscription.customer) ? subscription.customer : isObject(data.customer) ? data.customer : null;
   const email = typeof customer?.email === "string" ? customer.email.trim().toLowerCase() : null;
@@ -147,16 +160,8 @@ export function parsePaystackEvent(rawBody: string, planCode: string | string[],
   if (type === "invoice.update" && data.paid === true && status === "past_due") status = "active";
 
   const emailToken = typeof subscription.email_token === "string" ? subscription.email_token : null;
-  const isSeats = Boolean(seatPlanCode) && plan?.plan_code === seatPlanCode;
-  // The number of seats is what was charged divided by the plan's price for one.
-  let quantity = 1;
-  if (isSeats) {
-    const total = typeof subscription.amount === "number" ? subscription.amount : null;
-    const each = typeof plan?.amount === "number" && plan.amount > 0 ? plan.amount : null;
-    if (typeof subscription.quantity === "number" && subscription.quantity >= 1) quantity = subscription.quantity;
-    else if (total !== null && each !== null) quantity = Math.round(total / each);
-    quantity = Math.min(100, Math.max(1, Math.floor(quantity)));
-  }
+  const isSeats = seatCount !== null;
+  const quantity = seatCount ?? 1;
   const price = paystackPrice(plan);
   parsed.subscription = {
     provider: "paystack",
@@ -170,7 +175,7 @@ export function parsePaystackEvent(rawBody: string, planCode: string | string[],
     providerData: emailToken ? { emailToken } : {},
     kind: isSeats ? "seats" : "pro",
     quantity,
-    price: price && isSeats ? { ...price, amount: price.amount * quantity } : price,
+    price,
   } satisfies NormalizedSubscription;
   return parsed;
 }
@@ -205,7 +210,7 @@ export async function initializePaystackCheckout(
     userId: string;
     email: string;
     callbackUrl: string;
-    /** Team seats: how many, charged as a multiple of the plan's price. Without it this is Pro. */
+    /** Team seats: marks the payment as a seat purchase (the plan itself carries the number of seats). */
     seats?: number;
   },
   fetchImpl: typeof fetch = fetch,
@@ -215,10 +220,8 @@ export async function initializePaystackCheckout(
     options.secretKey,
     {
       email: options.email,
-      // The plan fixes the price; for seats `quantity` multiplies it, so the amount stays that of one.
       amount: options.amount,
       plan: options.planCode,
-      ...(options.seats ? { quantity: options.seats } : {}),
       callback_url: options.callbackUrl,
       metadata: { user_id: options.userId, ...(options.seats ? { kind: "seats" } : {}) },
     },
@@ -244,4 +247,29 @@ export async function disablePaystackSubscription(
     "cancel the subscription",
     fetchImpl,
   );
+}
+
+/**
+ * The Paystack plan for `seats` seats, created the first time that number is bought. Looks for an existing one
+ * of the same name and price so a count is never created twice.
+ */
+export async function ensurePaystackSeatPlan(
+  options: { secretKey: string; seats: number; unitAmount: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ planCode: string; amount: number }> {
+  const amount = options.unitAmount * options.seats;
+  const name = seatPlanName(options.seats);
+  const listed = await fetchImpl(`${API}/plan?interval=monthly&amount=${amount}&perPage=100`, {
+    headers: { Authorization: `Bearer ${options.secretKey}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body: unknown = await listed.json().catch(() => null);
+  if (listed.ok && isObject(body) && Array.isArray(body.data)) {
+    const found = body.data.find((plan) => isObject(plan) && plan.name === name && plan.amount === amount && typeof plan.plan_code === "string");
+    if (found && isObject(found)) return { planCode: found.plan_code as string, amount };
+  }
+  const created = await paystackPost("/plan", options.secretKey, { name, amount, interval: "monthly" }, "create the seats plan", fetchImpl);
+  const plan = isObject(created.data) ? created.data : null;
+  if (!plan || typeof plan.plan_code !== "string") throw new Error("Paystack did not return a plan.");
+  return { planCode: plan.plan_code, amount };
 }

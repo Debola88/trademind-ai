@@ -65,11 +65,11 @@ export async function handleStripeWebhook(
 export async function handlePaystackWebhook(
   rawBody: string,
   signature: string | null,
-  settings: { secretKey?: string; planCode?: string | string[]; seatPlanCode?: string },
+  settings: { secretKey?: string; planCode?: string | string[] },
   deps: WebhookDeps = realWebhookDeps,
 ): Promise<WebhookResult> {
   if (!settings.secretKey || !settings.planCode || settings.planCode.length === 0) return notConfigured("Paystack");
   if (!verifyPaystackSignature(rawBody, signature, settings.secretKey)) return invalidSignature();
-  const parsed = parsePaystackEvent(rawBody, settings.planCode, settings.seatPlanCode);
+  const parsed = parsePaystackEvent(rawBody, settings.planCode);
   return parsed ? finish("paystack", parsed, deps) : unreadable();
 }

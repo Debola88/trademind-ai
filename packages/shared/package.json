@@ -62,6 +62,14 @@
       "types": "./src/backtest/crisis-replay.d.mts",
       "import": "./src/backtest/crisis-replay.mjs"
     },
+    "./record/gap": {
+      "types": "./src/record/gap.d.mts",
+      "import": "./src/record/gap.mjs"
+    },
+    "./record/ledger": {
+      "types": "./src/record/ledger.d.mts",
+      "import": "./src/record/ledger.mjs"
+    },
     "./team/team": {
       "types": "./src/team/team.d.mts",
       "import": "./src/team/team.mjs"

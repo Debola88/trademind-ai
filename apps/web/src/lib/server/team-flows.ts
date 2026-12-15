@@ -15,7 +15,7 @@ export async function teamFlow(user: AuthUser): Promise<FlowResult> {
   const config = billingConfig();
   // Only someone with Pro of their own, who is not a member elsewhere, can buy seats.
   const mayBuy = user.plan === "pro" && !membership;
-  const buy = { stripe: mayBuy && Boolean(config.stripe?.seatPriceId), paystack: mayBuy && Boolean(config.paystack?.seatPlanCode && config.paystack.seatAmount) };
+  const buy = { stripe: mayBuy && Boolean(config.stripe?.seatPriceId), paystack: mayBuy && Boolean(config.paystack?.seatAmount) };
   return { status: 200, body: { seats: allowance.total, included: allowance.included, purchased: allowance.purchased, paidFor: allowance.paidFor, idleSeats: allowance.paidFor > 0 && !allowance.ownerPro, providers, buy, members, membership } };
 }
 

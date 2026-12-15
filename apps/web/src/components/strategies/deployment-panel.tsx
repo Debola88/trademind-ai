@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ForwardTestReportCard } from "./forward-test-report";
 import { PropProgress } from "./prop-progress";
+import { TrackRecordCard } from "./track-record-card";
 import * as Tabs from "@radix-ui/react-tabs";
 import Link from "next/link";
 import { GitCompareArrows, Pause, Play, SlidersHorizontal, Square } from "lucide-react";
@@ -137,6 +138,8 @@ export function DeploymentPanel({ deploymentId, onClose, onChanged }: { deployme
             </div>
 
             {deployment.mode !== "signals" && detail.forwardTest && <ForwardTestReportCard report={detail.forwardTest} />}
+
+            <TrackRecordCard deploymentId={deployment.id} />
 
             {deployment.mode === "broker" && deployment.limits && (
               <section className="mt-3 rounded-lg border border-zinc-800 p-3 text-[11px]" aria-label="Broker limits">

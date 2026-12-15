@@ -451,7 +451,7 @@ export async function refreshMarketData({
 
   // Broker orders: record positions closed at the broker, expire stale approvals.
   // The admin console's daily snapshot and reminders do their work once a day.
-  for (const job of ["reconcile-orders", "expire-approvals", "daily-admin", "cleanup-metaapi-accounts"]) {
+  for (const job of ["reconcile-orders", "seal-track-record", "expire-approvals", "daily-admin", "cleanup-metaapi-accounts"]) {
     try {
       const response = await fetch(`${apiBaseUrl}/api/jobs/${job}`, {
         method: "POST",

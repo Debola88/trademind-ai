@@ -61,12 +61,13 @@ export async function exportAccountData(userId: string, db: Db = getPool()) {
     () => rows(db, "SELECT u.username, b.created_at FROM user_blocks AS b JOIN auth_users AS u ON u.id = b.blocked_id WHERE b.blocker_id = $1", [userId]),
     () => rows(db, "SELECT category, title, body, link, read_at, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at", [userId]),
     () => rows(db, "SELECT provider, amount, currency, status, occurred_at FROM billing_payments WHERE user_id = $1 ORDER BY occurred_at", [userId]),
-    () => rows(db, "SELECT provider, status, current_period_end, cancel_at_period_end, price_amount, currency, billing_interval, created_at FROM billing_subscriptions WHERE user_id = $1", [userId]),
+    () => rows(db, "SELECT provider, plan, quantity, status, current_period_end, cancel_at_period_end, price_amount, currency, billing_interval, created_at FROM billing_subscriptions WHERE user_id = $1", [userId]),
+    () => rows(db, "SELECT deployment_id, seq, kind, source_key, payload, recorded_at, prev_hash, entry_hash FROM track_record_entries WHERE user_id = $1 ORDER BY deployment_id, seq", [userId]),
     () => rows(db, "SELECT trade_kind, trade_id, followed_plan, moods, tags, lesson, created_at, updated_at FROM trade_journal WHERE user_id = $1 ORDER BY created_at", [userId]),
   ];
   const results: unknown[][] = [];
   for (const query of queries) results.push(await query());
-  const [consents, strategies, versions, runs, deployments, signals, paperTrades, brokerConnections, brokerOrders, messages, connections, blocks, notifications, payments, subscriptions, journal] = results as Array<Array<Record<string, unknown>>>;
+  const [consents, strategies, versions, runs, deployments, signals, paperTrades, brokerConnections, brokerOrders, messages, connections, blocks, notifications, payments, subscriptions, trackRecord, journal] = results as Array<Array<Record<string, unknown>>>;
   return {
     exportedAt: new Date().toISOString(),
     notes: "Amounts in payments are in the smallest unit of the currency (cents, kobo). Passwords, authenticator secrets and broker login details are never exported.",
@@ -79,6 +80,7 @@ export async function exportAccountData(userId: string, db: Db = getPool()) {
     signals,
     paperTrades,
     tradeJournal: journal,
+    trackRecord,
     brokerConnections,
     brokerOrders,
     community: { messages, connections, blocks },

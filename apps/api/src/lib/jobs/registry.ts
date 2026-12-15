@@ -13,6 +13,7 @@ import { sendQueuedTelegram } from "../telegram/send";
 import { sendWeeklySummaries } from "../mail/weekly-summary";
 import { expireApprovals, reconcileOpenOrders } from "../execution/service";
 import { runDailyAdmin } from "../admin/daily";
+import { sealAll } from "../record/store";
 import { reconcileAllTeams } from "../team/store";
 import { cleanupManagedAccounts } from "../brokers/metaapi-managed";
 
@@ -55,6 +56,16 @@ const jobs: JobDefinition[] = [
     description: "Records broker positions that closed at the broker (stop, target or by hand).",
     async run({ db }) {
       return reconcileOpenOrders(db);
+    },
+  },
+  {
+    name: "seal-track-record",
+    description: "Seals what each deployment did (signals, trades, pauses) into its hash-chained track record. Runs after the orders are reconciled.",
+    async run({ log }) {
+      // Uses its own connection: each deployment is sealed in a transaction of its own.
+      const result = await sealAll();
+      for (const error of result.errors) log(`Could not seal ${error}`);
+      return { deployments: result.deployments, entriesSealed: result.entries, errors: result.errors.length };
     },
   },
   {

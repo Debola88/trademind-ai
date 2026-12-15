@@ -20,8 +20,6 @@ export function TeamPanel() {
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [seatCount, setSeatCount] = useState("1");
-  // Seats paid for when the page opened, so a return from checkout can tell when the new ones arrive.
-  const baseline = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -36,20 +34,31 @@ export function TeamPanel() {
   }, [load]);
 
   // Coming back from payment: the provider tells us a moment later, so look again until the seats show up.
+  // Read once (not inside the effect) so a development double-run does not lose it after the address is cleaned.
+  const returned = useRef(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("seats"));
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const result = params.get("seats");
+    const result = returned.current;
     if (!result) return;
-    params.delete("seats");
-    const rest = params.toString();
-    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
-    if (result === "cancelled") return void toast.info("Checkout cancelled. You were not charged.");
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("seats")) {
+      params.delete("seats");
+      const rest = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+    }
+    if (result === "cancelled") {
+      returned.current = null;
+      return void toast.info("Checkout cancelled. You were not charged.");
+    }
     if (result !== "success") return;
+    // The seats paid for before checkout, saved when the owner left for the payment page.
+    const stored = window.sessionStorage.getItem("seatsBefore");
+    const before = stored === null ? null : Number(stored);
     let tries = 0;
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const toastId = toast.loading("Payment received. Waiting for the provider to confirm your seats…");
     const poll = async () => {
-      let paid = -1;
+      let paid: number | null = null;
       try {
         const response = await fetch("/api/team", { cache: "no-store" });
         if (response.ok) {
@@ -61,16 +70,17 @@ export function TeamPanel() {
         /* try again */
       }
       if (stopped) return;
-      const known = baseline.current;
-      if (baseline.current === null && paid >= 0) baseline.current = paid;
-      if (known !== null && paid > known) return void toast.success("Your seats are ready. Invite people below.", { id: toastId });
+      if (before !== null && paid !== null && paid > before) {
+        window.sessionStorage.removeItem("seatsBefore");
+        return void toast.success("Your seats are ready. Invite people below.", { id: toastId });
+      }
       if (++tries >= 12) return void toast.info("Still waiting on the provider. Your seats will appear here once it confirms, usually within a few minutes. Reload to check.", { id: toastId });
       timer = setTimeout(poll, 4000);
     };
-    let timer = setTimeout(poll, 0);
+    timer = setTimeout(poll, 0);
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       toast.dismiss(toastId);
     };
   }, []);
@@ -100,7 +110,10 @@ export function TeamPanel() {
     const seats = Number(seatCount);
     if (!Number.isInteger(seats) || seats < 1 || seats > 20) return void toast.error("Choose between 1 and 20 seats.");
     const body = (await call(() => fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, kind: "seats", seats }) }), "Taking you to payment…")) as { url?: string } | null;
-    if (body?.url) window.location.assign(body.url);
+    if (body?.url) {
+      window.sessionStorage.setItem("seatsBefore", String(state?.paidFor ?? 0));
+      window.location.assign(body.url);
+    }
   }
 
   async function manageSeats(action: "portal" | "cancel") {
@@ -143,7 +156,7 @@ export function TeamPanel() {
       {state.idleSeats && (
         <div role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] leading-5 text-amber-100">
           <p className="font-medium">Your seats are not working, and you are still being charged for them.</p>
-          <p>Seats only work while you have Pro of your own, and yours has ended. Your members are not sharing the plan right now. Renew Pro to bring them back, or stop the seats so they stop billing.</p>
+          <p>Seats only work while you have a Pro plan of your own that a team can share (a free trial cannot be shared). Your members are not sharing the plan right now. Subscribe to Pro to bring them back, or stop the seats so they stop billing.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {state.providers.includes("stripe") && <Button size="sm" variant="outline" disabled={busy} onClick={() => void manageSeats("portal")}>Cancel seats</Button>}
             {state.providers.includes("paystack") && <Button size="sm" variant="outline" disabled={busy} onClick={() => void manageSeats("cancel")}>Stop renewing seats</Button>}

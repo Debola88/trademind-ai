@@ -129,6 +129,16 @@ export function livePlanSql(billingOn: boolean, options: { includeTeam?: boolean
     : `CASE WHEN users.role = 'superadmin' OR users.plan = 'pro' OR users.trial_ends_at > now() OR users.comp_pro_until > now() OR ${teamPro} THEN 'pro' ELSE users.plan END`;
 }
 
+/**
+ * True when a person's own Pro can be shared with a team: the owner, a Pro plan, free Pro from the admin or a
+ * paid subscription. A free trial cannot (so an owner on a trial must not be sold seats that would give nobody Pro).
+ */
+export function sharesProSql(billingOn: boolean) {
+  return `COALESCE(users.role = 'superadmin' OR users.plan = 'pro' OR users.comp_pro_until > now()${
+    billingOn ? ` OR EXISTS (SELECT 1 FROM billing_subscriptions AS s WHERE s.user_id = users.id AND ${PRO_ENTITLED_SQL})` : ""
+  }, false)`;
+}
+
 function sessionUserSelect(plan: string) {
   return `SELECT users.id, users.email, users.role, ${plan} AS plan,
             to_char(users.trial_ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "trialEndsAt",
