@@ -239,7 +239,7 @@ async function brokerGate(user: AuthUser, input: Record<string, unknown>, deps: 
 
 function safeHash(definition: unknown) {
   try {
-    return hashDefinition(assertValidStrategy(definition));
+    return hashDefinition(assertValidStrategy(definition, { crossMarket: true }));
   } catch {
     return null;
   }

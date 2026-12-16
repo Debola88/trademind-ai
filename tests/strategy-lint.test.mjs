@@ -80,8 +80,8 @@ test("Pro-only preset: Free accounts are refused its rules, even renamed; Pro an
   const { getPreset: getFreePreset, PRO_PRESET_IDS } = await import("../packages/shared/src/strategy-dsl/presets.mjs");
   const { getProPreset, presetPlanBlock } = await import("../packages/shared/src/strategy-dsl/pro-presets.mjs");
   const getPreset = (id) => getProPreset(id) ?? getFreePreset(id);
-  assert.deepEqual([...PRO_PRESET_IDS], ["rsi2-index-pullback", "daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier"]);
-  for (const id of ["daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier"]) {
+  assert.deepEqual([...PRO_PRESET_IDS], ["rsi2-index-pullback", "daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier", "rsi2-index-pullback-standard", "rsi2-index-pullback-calm"]);
+  for (const id of ["daily-pullback-hourly-frequent", "daily-pullback-hourly-sturdier", "rsi2-index-pullback-standard", "rsi2-index-pullback-calm"]) {
     const hourly = getPreset(id).definition;
     assert.match(presetPlanBlock("free", hourly), /part of the Pro plan/, id);
     assert.equal(presetPlanBlock("pro", hourly), null, id);

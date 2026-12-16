@@ -45,6 +45,8 @@ export type CompiledStrategy = {
     entryCandles: DslCandle[];
     dailyCandles?: DslCandle[];
     pipSize?: number;
+    /** Candles of other markets a series reads: `entry` at the entry timeframe, `daily` for D1/W1 series. */
+    marketCandles?: Record<string, { entry: DslCandle[]; daily?: DslCandle[] }>;
   }): PreparedStrategy;
 };
 

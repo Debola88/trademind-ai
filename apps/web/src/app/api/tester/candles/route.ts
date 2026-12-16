@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
 import { getCandlesForTester, type MarketTimeframe } from "@trademind/api/lib/market-data-store";
-import { authorizeRunDownload, getRunForDownload, isConversionDownload } from "@trademind/api/lib/tester-store";
+import { authorizeRunDownload, getRunForDownload, isConversionDownload, isSignalDownload } from "@trademind/api/lib/tester-store";
 import { encodeCandles } from "@trademind/shared/tester/candle-codec";
 import { authorizeCandleRequest } from "@trademind/shared/tester/entitlements";
 import { requireUser } from "../../../../lib/server/http";
@@ -61,7 +61,11 @@ export async function GET(request: NextRequest) {
       symbol,
       timeframe: timeframe as "M15" | "H1" | "H4" | "D1",
       // Exchange-rate closes for a tested market (EUR/USD for GER40).
-      purpose: run && isConversionDownload(run, { symbol, timeframe }) ? "conversion" : "market",
+      purpose: run && isConversionDownload(run, { symbol, timeframe })
+        ? "conversion"
+        : run && isSignalDownload(run, { symbol })
+          ? "signal"
+          : "market",
     });
     if (!decision.ok) {
       return NextResponse.json({ error: decision.message }, { status: decision.status });

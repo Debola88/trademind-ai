@@ -76,7 +76,7 @@ export function gridValues(setting) {
 export function withSettings(definition, a, b) {
   try {
     const changed = setDefinitionPath(setDefinitionPath(definition, a.path, a.value), b.path, b.value);
-    const checked = validateStrategy(changed);
+    const checked = validateStrategy(changed, { crossMarket: true });
     return checked.valid ? checked.definition : null;
   } catch {
     return null;

@@ -201,6 +201,30 @@ const DEFINITIONS = [
   stock("AMZN", "Amazon"),
 ];
 
+// Reference markets: prices a strategy may read as a signal, never traded and never
+// listed with the tradable markets. They are US and German 10-year government bond
+// CFD prices, so a price that rises means the yield fell.
+const reference = (symbol, name, quoteCurrency, oandaName) => ({
+  symbol,
+  name,
+  assetClass: "index",
+  referenceOnly: true,
+  quoteCurrency,
+  pipSize: 0.01,
+  priceDecimals: 3,
+  contractSize: 1,
+  minLots: 1,
+  lotStep: 1,
+  tradingHours: NEAR_24H_HOURS,
+  defaultCosts: { spreadPoints: 0, slippagePoints: 0, commissionPerLotPerSide: 0 },
+  financing: { longRateBps: 0, shortRateBps: 0, tripleDay: null },
+  maxLeverageRetail: 1,
+  dataSource: "oanda",
+  brokerSymbols: { oanda: oandaName },
+  aliases: [],
+  limitations: ["Signal only: this market cannot be traded here. The price moves opposite to the yield."],
+});
+
 export const ASSET_CLASSES = Object.freeze(["fx", "commodity", "index", "crypto", "stock"]);
 
 export const ASSET_CLASS_LABELS = Object.freeze({
@@ -223,18 +247,31 @@ export const INSTRUMENTS = deepFreeze(DEFINITIONS.map((item) => ({ limitations: 
 
 const BY_SYMBOL = new Map(INSTRUMENTS.map((instrument) => [instrument.symbol, instrument]));
 
+export const REFERENCE_INSTRUMENTS = deepFreeze([
+  { limitations: [], ...reference("US10Y", "US 10-year Treasury (price)", "USD", "USB10Y_USD") },
+  { limitations: [], ...reference("DE10Y", "German 10-year Bund (price)", "EUR", "DE10YB_EUR") },
+].map((item) => ({ ...item, limitations: item.limitations })));
+const REFERENCE_BY_SYMBOL = new Map(REFERENCE_INSTRUMENTS.map((instrument) => [instrument.symbol, instrument]));
+export const REFERENCE_SYMBOLS = Object.freeze(REFERENCE_INSTRUMENTS.map((instrument) => instrument.symbol));
+
+/** Whether a symbol is a signal-only reference market (US10Y, DE10Y). */
+export function isReferenceSymbol(symbol) {
+  return typeof symbol === "string" && REFERENCE_BY_SYMBOL.has(symbol);
+}
+
 export const INSTRUMENT_SYMBOLS = Object.freeze(INSTRUMENTS.map((instrument) => instrument.symbol));
 
 /** The four pairs the product started with; free plans and legacy pages use these. */
 export const ORIGINAL_FX_PAIRS = Object.freeze(["EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD"]);
 
+/** A tradable market, or a reference market (US10Y, DE10Y) that only stores prices. */
 export function getInstrument(symbol) {
-  return BY_SYMBOL.get(symbol) ?? null;
+  return BY_SYMBOL.get(symbol) ?? REFERENCE_BY_SYMBOL.get(symbol) ?? null;
 }
 
 /** Like getInstrument, but an unknown symbol is a programming error. */
 export function requireInstrument(symbol) {
-  const instrument = BY_SYMBOL.get(symbol);
+  const instrument = BY_SYMBOL.get(symbol) ?? REFERENCE_BY_SYMBOL.get(symbol);
   if (!instrument) throw new Error(`Unknown instrument "${symbol}".`);
   return instrument;
 }

@@ -52,7 +52,8 @@ export function describeSeries(item) {
       label = String(item.type ?? "?");
   }
   const timeframe = { D1: "daily", W1: "weekly", H4: "4-hour", H1: "1-hour", M15: "15-minute" }[item.timeframe];
-  return timeframe ? `${label} (${timeframe})` : label;
+  const withTimeframe = timeframe ? `${label} (${timeframe})` : label;
+  return item.market ? `${withTimeframe} of ${item.market}` : withTimeframe;
 }
 
 function describeOperand(operand, series) {

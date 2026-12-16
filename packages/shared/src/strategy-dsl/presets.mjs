@@ -340,6 +340,40 @@ export const PRO_PRESET_LISTING = Object.freeze([
       "profitFactor": 1.35,
       "passedGate": true
     }
+  },
+  {
+    "id": "rsi2-index-pullback-standard",
+    "name": "RSI(2) index pullback (standard)",
+    "plan": "pro",
+    "summary": "Daily, long only, for stock indices. A refined version of the RSI(2) pullback: it buys sharp dips inside a long-term uptrend and now sells once the 2-period RSI has recovered, which tested better than the original exit. About 20 trades a year. Start at 1% risk. The full rules and the markets it works best on unlock with Pro.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Daily Jan 2017 to Dec 2026, US500 and NAS100",
+      "outOfSampleTrades": 195,
+      "avgR": 0.138,
+      "ciLowR": 0.071,
+      "ciHighR": 0.205,
+      "winRatePct": 77.4,
+      "profitFactor": 2.04,
+      "passedGate": true
+    }
+  },
+  {
+    "id": "rsi2-index-pullback-calm",
+    "name": "RSI(2) index pullback (calm markets)",
+    "plan": "pro",
+    "summary": "Daily, long only, for stock indices. The RSI(2) pullback that only trades while the market is calm, which skips falling, stressed markets: fewer trades (about 12 a year), a higher win rate and a bigger average win. Built for steady growth and for prop-firm challenges. The full rules, the markets and the risk settings unlock with Pro.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Daily Jan 2017 to Dec 2026, US500 and NAS100",
+      "outOfSampleTrades": 108,
+      "avgR": 0.212,
+      "ciLowR": 0.136,
+      "ciHighR": 0.287,
+      "winRatePct": 81.5,
+      "profitFactor": 3.7,
+      "passedGate": true
+    }
   }
 ]);
 

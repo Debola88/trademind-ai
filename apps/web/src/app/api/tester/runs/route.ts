@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "That strategy id is not valid." }, { status: 400 });
   }
 
-  const checked = validateStrategy(body.definition);
+  const checked = validateStrategy(body.definition, { crossMarket: true });
   if (!checked.valid) {
     const first = checked.errors.slice(0, 3).map((item) => `${item.path || "strategy"}: ${item.message}`);
     return NextResponse.json({ error: `Invalid strategy definition. ${first.join(" ")}` }, { status: 400 });

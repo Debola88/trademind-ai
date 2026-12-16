@@ -1,5 +1,5 @@
 import { loadProjectEnv, timeframesForSymbol } from "./refresh-market-data.mjs";
-import { getInstrument, INSTRUMENT_SYMBOLS } from "../../../packages/shared/src/instruments/registry.mjs";
+import { getInstrument, INSTRUMENT_SYMBOLS, REFERENCE_SYMBOLS } from "../../../packages/shared/src/instruments/registry.mjs";
 
 await loadProjectEnv();
 
@@ -15,10 +15,10 @@ const delayMs = Number(process.env.MARKET_DATA_BACKFILL_DELAY_MS ?? "8000");
 // also running, backfill only the markets that need it.
 const symbols = process.env.MARKET_DATA_BACKFILL_SYMBOLS?.trim()
   ? process.env.MARKET_DATA_BACKFILL_SYMBOLS.split(",").map((value) => value.trim()).filter(Boolean)
-  : [...INSTRUMENT_SYMBOLS];
-const unknownSymbols = symbols.filter((symbol) => !INSTRUMENT_SYMBOLS.includes(symbol));
+  : [...INSTRUMENT_SYMBOLS, ...REFERENCE_SYMBOLS];
+const unknownSymbols = symbols.filter((symbol) => !INSTRUMENT_SYMBOLS.includes(symbol) && !REFERENCE_SYMBOLS.includes(symbol));
 if (unknownSymbols.length > 0) {
-  throw new Error(`MARKET_DATA_BACKFILL_SYMBOLS has unknown markets: ${unknownSymbols.join(", ")}. Known: ${INSTRUMENT_SYMBOLS.join(", ")}`);
+  throw new Error(`MARKET_DATA_BACKFILL_SYMBOLS has unknown markets: ${unknownSymbols.join(", ")}. Known: ${[...INSTRUMENT_SYMBOLS, ...REFERENCE_SYMBOLS].join(", ")}`);
 }
 const allTimeframes = ["15min", "1h", "4h", "1day"];
 // Never request more candles than the app keeps (marketCandleRetentionLimits

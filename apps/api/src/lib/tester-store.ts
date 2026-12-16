@@ -27,7 +27,7 @@ export class TesterError extends Error {
 /** Validates a definition, turning failures into a 400 the API can show. */
 function parseDefinition(input: unknown) {
   try {
-    return assertValidStrategy(input);
+    return assertValidStrategy(input, { crossMarket: true });
   } catch (error) {
     throw new TesterError(error instanceof Error ? error.message : "Invalid strategy definition.", 400);
   }
@@ -311,6 +311,9 @@ export type RunForDownload = {
   status: string;
   pairs: string[];
   entryTimeframe: string;
+  /** Other markets the strategy's rules read as signals (US10Y, gold, ...). */
+  signalMarkets: string[];
+
   createdAt: Date;
 };
 
@@ -319,9 +322,12 @@ export async function getRunForDownload(userId: string, runId: string, db: Db = 
     status: string;
     pairs: string[];
     entry_timeframe: string;
+    signal_markets: string[] | null;
     created_at: Date;
   }>(
-    `SELECT r.status, r.pairs, v.definition->>'entryTimeframe' AS entry_timeframe, r.created_at
+    `SELECT r.status, r.pairs, v.definition->>'entryTimeframe' AS entry_timeframe, r.created_at,
+            ARRAY(SELECT DISTINCT s.value->>'market' FROM jsonb_each(v.definition->'series') AS s
+                   WHERE s.value->>'market' IS NOT NULL) AS signal_markets
      FROM tester_runs r JOIN tester_strategy_versions v ON v.id = r.version_id
      WHERE r.id = $1 AND r.user_id = $2`,
     [runId, userId],
@@ -332,6 +338,7 @@ export async function getRunForDownload(userId: string, runId: string, db: Db = 
         status: row.status,
         pairs: row.pairs,
         entryTimeframe: row.entry_timeframe,
+        signalMarkets: row.signal_markets ?? [],
         createdAt: row.created_at,
       } satisfies RunForDownload)
     : null;
@@ -347,6 +354,11 @@ export function isConversionDownload(run: Pick<RunForDownload, "pairs">, request
   });
 }
 
+/** Candles of another market the strategy reads as a signal (not one of the tested pairs). */
+export function isSignalDownload(run: Pick<RunForDownload, "pairs" | "signalMarkets">, request: { symbol: string }) {
+  return !run.pairs.includes(request.symbol) && (run.signalMarkets ?? []).includes(request.symbol);
+}
+
 export function authorizeRunDownload(
   run: RunForDownload | null,
   request: { symbol: string; timeframe: string },
@@ -356,7 +368,7 @@ export function authorizeRunDownload(
   if (run.status !== "started" || nowMs - run.createdAt.getTime() > RUN_WINDOW_MS) {
     return { ok: false, status: 403, message: "This test is no longer active. Start a new test." };
   }
-  if (!run.pairs.includes(request.symbol) && !isConversionDownload(run, request)) {
+  if (!run.pairs.includes(request.symbol) && !isConversionDownload(run, request) && !isSignalDownload(run, request)) {
     return { ok: false, status: 403, message: `${request.symbol} is not part of this test.` };
   }
   if (request.timeframe !== "D1" && request.timeframe !== run.entryTimeframe) {
@@ -489,7 +501,7 @@ export async function latestTestedStrategies(userId: string, db: Db = getPool())
       }
       let current = false;
       try {
-        current = hashDefinition(assertValidStrategy(latest.definition)) === latest.version_hash;
+        current = hashDefinition(assertValidStrategy(latest.definition, { crossMarket: true })) === latest.version_hash;
       } catch {
         current = false;
       }

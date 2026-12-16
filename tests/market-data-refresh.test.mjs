@@ -69,7 +69,7 @@ test("schedule refreshes all app timeframes within Tiingo hourly and daily limit
   assert.ok(getScheduledDailyApiCallUpperBound(tiingo) <= 800);
   assert.deepEqual(timeframesForSymbol("BTC/USD"), ["1h", "4h", "1day"]);
   assert.deepEqual(timeframesForSymbol("XAU/USD"), ["15min", "1h", "4h", "1day"]);
-  assert.equal(refreshSymbols().length, INSTRUMENT_SYMBOLS.length, "every market by default");
+  assert.equal(refreshSymbols().length, INSTRUMENT_SYMBOLS.length, "every tradable market by default");
   assert.deepEqual(getTimeframesForSchedule(""), []);
   assert.throws(() => getTimeframesForSchedule("*/15 * * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);
   assert.throws(() => getTimeframesForSchedule("17 */4 * * *"), /Unrecognized MARKET_DATA_SCHEDULE/);

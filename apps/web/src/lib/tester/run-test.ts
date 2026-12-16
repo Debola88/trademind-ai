@@ -6,7 +6,7 @@ import {
   type WalkForwardTune,
 } from "@trademind/shared/backtest/walk-forward";
 import type { DslCandle } from "@trademind/shared/strategy-dsl/interpreter";
-import { assertValidStrategy } from "@trademind/shared/strategy-dsl/schema";
+import { assertValidStrategy, marketsUsed } from "@trademind/shared/strategy-dsl/schema";
 import {
   getInstrument,
   usdConversionSymbol,
@@ -123,7 +123,8 @@ export async function runStrategyTest({
   onProgress?: (progress: TestProgress) => void;
   signal?: AbortSignal;
 }): Promise<TestOutcome> {
-  const definition = assertValidStrategy(request.definition);
+  const definition = assertValidStrategy(request.definition, { crossMarket: true });
+  const signalMarkets = marketsUsed(definition);
   const pairs = request.pairs;
   if (pairs.length === 0 || new Set(pairs).size !== pairs.length) {
     throw new Error("Choose at least one pair, each only once.");
@@ -148,6 +149,19 @@ export async function runStrategyTest({
       conversionSymbol ? loadCandles(conversionSymbol, "D1") : Promise.resolve([]),
     ]);
     if (signal?.aborted) throw new TestCancelledError();
+    // Candles of the other markets the rules read (a bond yield, gold, ...).
+    const marketCandles: Record<string, { entry: DslCandle[]; daily: DslCandle[] }> = {};
+    for (const { market, needsEntry } of signalMarkets) {
+      const [entry, daily] = await Promise.all([
+        needsEntry ? loadCandles(market, definition.entryTimeframe) : Promise.resolve([] as DslCandle[]),
+        loadCandles(market, "D1"),
+      ]);
+      if (daily.length === 0 || (needsEntry && entry.length === 0)) {
+        throw new Error(`No price history is stored for ${market} yet, so a rule that reads it cannot be tested. Try again once its data has loaded.`);
+      }
+      marketCandles[market] = { entry, daily };
+    }
+    if (signal?.aborted) throw new TestCancelledError();
     if (entryCandles.length === 0 || dailyCandles.length === 0) {
       throw new Error(`No price history is stored for ${symbol} yet, so it cannot be tested. Choose another market or try again once its data has loaded.`);
     }
@@ -160,6 +174,7 @@ export async function runStrategyTest({
         symbol,
         entryCandles,
         dailyCandles,
+        marketCandles,
         costs: request.costs ?? scaledCosts(ownSlippage(costsFor(instrument), request.slippageBySymbol?.[symbol]), request.costMultiplier),
         testDays,
         tune: request.tune ?? null,

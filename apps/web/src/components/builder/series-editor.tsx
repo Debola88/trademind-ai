@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { getInstrument, INSTRUMENT_SYMBOLS } from "@trademind/shared/instruments/registry";
 import {
   ENTRY_TIMEFRAMES,
+  REFERENCE_MARKETS,
   SERIES_TYPES,
   TIMEFRAMES,
   type SeriesDefinition,
@@ -24,6 +26,13 @@ import { PanelTitle } from "../pages/shared";
 import { Field, NumberInput, Select, SmallButton } from "./controls";
 
 type ParamRule = string[] | [number, number];
+
+// Another market a rule may read: tradable markets, and the US and German 10-year bond prices.
+const MARKET_OPTIONS = [
+  { value: "own", label: "The market being tested" },
+  ...REFERENCE_MARKETS.map((symbol) => ({ value: symbol, label: `${getInstrument(symbol)?.name ?? symbol} (price falls when the yield rises)` })),
+  ...INSTRUMENT_SYMBOLS.map((symbol) => ({ value: symbol, label: symbol })),
+];
 
 const PARAM_LABELS: Record<string, string> = {
   period: "Period",
@@ -125,6 +134,15 @@ function SeriesRow({
             )}
           </Field>
         ))}
+        <Field label="Market" hint={series.market ? "Pro: reads this market's prices" : undefined}>
+          <Select
+            ariaLabel={`Market of ${name}`}
+            value={series.market ?? "own"}
+            options={MARKET_OPTIONS}
+            onChange={(value) => onChange(updateSeries(definition, name, { market: value === "own" ? undefined : value }))}
+            className="w-64"
+          />
+        </Field>
         <Field label="Chart" hint={frames.length === 0 ? "Entry chart only" : undefined}>
           <Select
             ariaLabel={`Chart of ${name}`}

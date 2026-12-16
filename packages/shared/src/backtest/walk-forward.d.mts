@@ -48,6 +48,7 @@ export declare function runWalkForward(options: {
   symbol: string;
   entryCandles: DslCandle[];
   dailyCandles?: DslCandle[];
+  marketCandles?: Record<string, { entry: DslCandle[]; daily?: DslCandle[] }>;
   costs: WalkForwardCosts;
   testDays?: number;
   trainDays?: number;

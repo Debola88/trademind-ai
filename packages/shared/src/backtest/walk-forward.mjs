@@ -70,6 +70,7 @@ export function runWalkForward({
   startingBalance = 10_000,
   chargeFinancing = false,
   conversionRatesAt,
+  marketCandles = {},
 }) {
   if (!(testDays > 0) || (tune && !(trainDays > 0))) {
     throw new Error("Walk-forward windows must be positive.");
@@ -77,7 +78,7 @@ export function runWalkForward({
   if (tune && (!Array.isArray(tune.values) || tune.values.length < 2)) {
     throw new Error("Tuning needs a setting path and at least two values to compare.");
   }
-  const base = assertValidStrategy(input);
+  const base = assertValidStrategy(input, { crossMarket: true });
   const candidates = tune
     ? tune.values.map((value) => ({ value, definition: setDefinitionPath(base, tune.path, value) }))
     : [{ value: null, definition: base }];
@@ -100,7 +101,7 @@ export function runWalkForward({
   const entryMs = TIMEFRAME_MS[base.entryTimeframe];
   const pipSize = defaultPipSize(symbol);
   const prepared = compiledList.map(({ compiled }) =>
-    compiled.prepare({ entryCandles, dailyCandles, pipSize }),
+    compiled.prepare({ entryCandles, dailyCandles, pipSize, marketCandles }),
   );
   const run = (index, startMs, endMs) =>
     runStrategyBacktest({

@@ -24,6 +24,8 @@ export type SeriesDefinition = {
     | "bollinger" | "donchian" | "highest" | "lowest" | "swing"
     | "structureTrend" | "pattern" | "ibs";
   timeframe?: Timeframe;
+  /** Take this series' prices from another market (research only for now). */
+  market?: string;
   [param: string]: string | number | undefined;
 };
 
@@ -82,8 +84,11 @@ export type ValidationResult =
 
 export declare const SERIES_TYPES: Readonly<Record<string, { params: Record<string, unknown> }>>;
 
-export declare function validateStrategy(input: unknown): ValidationResult;
-export declare function assertValidStrategy(input: unknown): StrategyDefinition;
+export declare function marketsUsed(definition: unknown): Array<{ market: string; needsEntry: boolean }>;
+export type ValidateOptions = { crossMarket?: boolean };
+export declare const REFERENCE_MARKETS: readonly string[];
+export declare function validateStrategy(input: unknown, options?: ValidateOptions): ValidationResult;
+export declare function assertValidStrategy(input: unknown, options?: ValidateOptions): StrategyDefinition;
 export declare function canonicalizeStrategy(definition: unknown): string;
 export declare function seriesWarmupCandles(
   series: Record<string, SeriesDefinition>,

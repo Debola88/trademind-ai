@@ -129,22 +129,37 @@ function inSession(hour, session) {
 }
 
 export function compileStrategy(input) {
-  const definition = assertValidStrategy(input);
+  // Compiling accepts other-market series; prepare() then needs their candles.
+  const definition = assertValidStrategy(input, { crossMarket: true });
   const entryTimeframe = definition.entryTimeframe;
   const entryMs = ENTRY_MS[entryTimeframe];
   const seriesNames = Object.keys(definition.series);
 
-  function prepare({ entryCandles, dailyCandles = [], pipSize = 0.0001 }) {
+  function prepare({ entryCandles, dailyCandles = [], pipSize = 0.0001, marketCandles = {} }) {
     const frames = new Map();
-    const getFrame = (timeframe) => {
-      if (!frames.has(timeframe)) frames.set(timeframe, buildTimeframe(timeframe, entryTimeframe, entryCandles, dailyCandles));
-      return frames.get(timeframe);
+    const getFrame = (timeframe, market) => {
+      const key = market ? `${market}|${timeframe}` : timeframe;
+      if (!frames.has(key)) {
+        if (!market) {
+          frames.set(key, buildTimeframe(timeframe, entryTimeframe, entryCandles, dailyCandles));
+        } else {
+          // Another market: its own candles, lined up to the traded market's
+          // candles by the moment each one closed (never by position).
+          const other = marketCandles[market];
+          if (!other || !Array.isArray(other.entry) || other.entry.length === 0) {
+            throw new Error(`This strategy uses ${market}, so ${market} candles are required.`);
+          }
+          const frame = buildTimeframe(timeframe, entryTimeframe, other.entry, other.daily ?? []);
+          frames.set(key, { ...frame, same: false });
+        }
+      }
+      return frames.get(key);
     };
 
     const computed = new Map();
     for (const name of seriesNames) {
       const item = definition.series[name];
-      const frame = getFrame(item.timeframe ?? entryTimeframe);
+      const frame = getFrame(item.timeframe ?? entryTimeframe, item.market);
       computed.set(name, {
         values: computeSeries(item, frame.candles),
         index: frame.same ? null : alignToEntry(frame.availableAt, entryCandles, entryMs),

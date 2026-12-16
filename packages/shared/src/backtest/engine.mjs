@@ -54,6 +54,7 @@ export function runStrategyBacktest({
   symbol,
   entryCandles,
   dailyCandles = [],
+  marketCandles = {},
   prepared: preparedInput,
   startingBalance = 10_000,
   spreadPips = 0,
@@ -78,7 +79,7 @@ export function runStrategyBacktest({
     return minutes !== null && minutes < entryMinutes;
   };
   const prepared =
-    preparedInput ?? compiled.prepare({ entryCandles, dailyCandles, pipSize: pip });
+    preparedInput ?? compiled.prepare({ entryCandles, dailyCandles, pipSize: pip, marketCandles });
   const candles = prepared.entryCandles;
   const transactionCostPips = spreadPips + slippagePips * 2;
   const minRewardRisk = compiled.definition.filters.minRewardRisk;

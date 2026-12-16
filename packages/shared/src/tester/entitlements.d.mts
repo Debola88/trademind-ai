@@ -23,6 +23,8 @@ export type PlanLimits = {
   executionReport: boolean;
   /** The tester's parameter stability map. */
   stabilityMap: boolean;
+  /** Strategy rules that read another market (a bond yield, gold, the S&P 500) as a signal. */
+  crossMarketSignals: boolean;
   /** MetaTrader connected by login on CorraTrade's own MetaApi account. */
   metatraderLogin: boolean;
   metatraderAccounts: number;
@@ -45,13 +47,13 @@ export type Authorization =
 
 export declare function authorizeCandleRequest(
   limits: PlanLimits,
-  request: { symbol: string; timeframe: "M15" | "H1" | "H4" | "D1"; purpose?: "market" | "conversion" },
+  request: { symbol: string; timeframe: "M15" | "H1" | "H4" | "D1"; purpose?: "market" | "conversion" | "signal" },
   nowMs?: number,
 ): Authorization;
 
 export declare function authorizeStrategy(
   limits: PlanLimits,
-  definition: { entryTimeframe: "M15" | "H1" | "H4" | "D1" },
+  definition: { entryTimeframe: "M15" | "H1" | "H4" | "D1"; series?: unknown },
   pairs: string[],
 ): { ok: true } | { ok: false; status: number; message: string };
 

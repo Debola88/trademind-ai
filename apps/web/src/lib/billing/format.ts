@@ -110,6 +110,7 @@ export function comparisonRows(
     { label: "\"Is it overfit?\" check", free: plans.free.robustnessCheck ? "Included" : "Not included", pro: plans.pro.robustnessCheck ? "Included" : "Not included" },
     { label: "Portfolio Lab: strategies as one account, sizing advice", free: plans.free.portfolioLab ? "Included" : "Not included", pro: plans.pro.portfolioLab ? "Included" : "Not included" },
     { label: "Execution quality: slippage per broker account", free: plans.free.executionReport ? "Included" : "Not included", pro: plans.pro.executionReport ? "Included" : "Not included" },
+    { label: "Strategy rules that read another market (bond yields, gold, S&P 500)", free: plans.free.crossMarketSignals ? "Included" : "Not included", pro: plans.pro.crossMarketSignals ? "Included" : "Not included" },
     { label: "Parameter stability map", free: plans.free.stabilityMap ? "Included" : "Not included", pro: plans.pro.stabilityMap ? "Included" : "Not included" },
     { label: "MetaTrader 4/5 (any broker)", free: plans.free.metatraderLogin ? "Included" : "Not included", pro: plans.pro.metatraderLogin ? "Included" : "Not included" },
     ...(telegramEnabled

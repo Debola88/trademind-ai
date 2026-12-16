@@ -45,6 +45,7 @@ export type BacktestOptions = {
   symbol: string;
   entryCandles: DslCandle[];
   dailyCandles?: DslCandle[];
+  marketCandles?: Record<string, { entry: DslCandle[]; daily?: DslCandle[] }>;
   prepared?: PreparedStrategy;
   startingBalance?: number;
   spreadPips?: number;

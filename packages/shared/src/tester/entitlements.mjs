@@ -8,7 +8,8 @@
 // user at all (feature flag, country, risk warning) is decided separately in
 // instruments/market-access.mjs.
 
-import { ASSET_CLASSES, INSTRUMENT_SYMBOLS, isInstrumentSymbol } from "../instruments/registry.mjs";
+import { ASSET_CLASSES, INSTRUMENT_SYMBOLS, isInstrumentSymbol, isReferenceSymbol } from "../instruments/registry.mjs";
+import { marketsUsed } from "../strategy-dsl/schema.mjs";
 
 export const PLAN_LIMITS = Object.freeze({
   free: Object.freeze({
@@ -43,6 +44,8 @@ export const PLAN_LIMITS = Object.freeze({
     executionReport: false,
     // Parameter stability map in the tester.
     stabilityMap: false,
+    // Strategy rules that read another market (US 10-year yield, gold, the S&P 500) as a signal.
+    crossMarketSignals: false,
     // Connecting MetaTrader at all: with just a login and server on CorraTrade's
     // own MetaApi account (each account costs CorraTrade money), or with the
     // trader's own MetaApi token. Free accounts cannot connect MetaTrader.
@@ -71,6 +74,7 @@ export const PLAN_LIMITS = Object.freeze({
     portfolioLab: true,
     executionReport: true,
     stabilityMap: true,
+    crossMarketSignals: true,
     metatraderLogin: true,
     metatraderAccounts: 1,
     teamSeats: 0,
@@ -114,6 +118,20 @@ export function authorizeCandleRequest(limits, { symbol, timeframe, purpose = "m
   if (purpose === "conversion" && timeframe === "D1" && isInstrumentSymbol(symbol)) {
     return { ok: true, sinceMs: Number.NEGATIVE_INFINITY };
   }
+  // Another market read as a signal: Pro only, and a tradable one must be in the plan's markets.
+  // Reference markets (US10Y, DE10Y) are signal-only, so the plan switch alone decides them.
+  if (purpose === "signal") {
+    if (!limits.crossMarketSignals) {
+      return { ok: false, status: 403, message: "Using another market as a signal is part of Pro." };
+    }
+    if (!isReferenceSymbol(symbol) && !limits.pairs.includes(symbol)) {
+      return { ok: false, status: 403, message: `Your plan does not include ${symbol}.` };
+    }
+    if (timeframe !== "D1" && !limits.entryTimeframes.includes(timeframe)) {
+      return { ok: false, status: 403, message: `Your plan does not include ${timeframe} candles. Included: ${limits.entryTimeframes.join(", ")}.` };
+    }
+    return { ok: true, sinceMs: timeframe === "D1" ? Number.NEGATIVE_INFINITY : nowMs - limits.historyDays * DAY_MS };
+  }
   if (!limits.pairs.includes(symbol)) {
     return {
       ok: false,
@@ -140,6 +158,14 @@ export function authorizeStrategy(limits, definition, pairs) {
   const blocked = pairs.filter((pair) => !limits.pairs.includes(pair));
   if (blocked.length > 0) {
     return { ok: false, status: 403, message: `Your plan does not include ${blocked.join(", ")}.` };
+  }
+  const others = marketsUsed(definition);
+  if (others.length > 0 && !limits.crossMarketSignals) {
+    return { ok: false, status: 403, message: "Using another market as a signal is part of Pro." };
+  }
+  const notIncluded = others.filter((item) => !isReferenceSymbol(item.market) && !limits.pairs.includes(item.market));
+  if (notIncluded.length > 0) {
+    return { ok: false, status: 403, message: `Your plan does not include ${notIncluded.map((item) => item.market).join(", ")}.` };
   }
   if (!limits.entryTimeframes.includes(definition.entryTimeframe)) {
     return {

@@ -75,7 +75,7 @@ export function StrategyDetailPage({ id, canCopy }: { id: string; canCopy: boole
   if (error) return <p className="text-[12px] text-rose-300" role="alert">{error}</p>;
   if (!data) return <div className="h-64 animate-pulse rounded-xl bg-zinc-900/50" />;
   const { strategy } = data;
-  const parsed = validateStrategy(data.definition);
+  const parsed = validateStrategy(data.definition, { crossMarket: true });
   const summary = parsed.valid ? describeStrategy(parsed.definition) : ["These rules no longer pass validation, so they cannot be summarised."];
   const shown = data.runs.find((run) => run.id === openRun);
   const live = data.trades.filter((trade) => trade.pnl !== null && trade.risk);
@@ -204,7 +204,7 @@ export function StrategyDetailPage({ id, canCopy }: { id: string; canCopy: boole
 
 /** The plain-English summary of a version, or null if its rules no longer validate. */
 function summaryOf(definition: unknown): string[] | null {
-  const checked = validateStrategy(definition);
+  const checked = validateStrategy(definition, { crossMarket: true });
   return checked.valid ? describeStrategy(checked.definition) : null;
 }
 

@@ -96,6 +96,7 @@ test("Tiingo rows: crypto is unwrapped and daily stocks use split-adjusted price
 
 test("the refresh list defaults to every market and rejects unknown markets", () => {
   assert.equal(refreshSymbols("").length, 25);
+  assert.deepEqual(refreshSymbols("US10Y,DE10Y"), ["US10Y", "DE10Y"], "bonds can be refreshed by name");
   assert.ok(["EUR/USD", "XAU/USD", "BTC/USD", "AAPL"].every((symbol) => refreshSymbols("").includes(symbol)));
   assert.deepEqual(refreshSymbols("XAU/USD, US500,XAU/USD"), ["XAU/USD", "US500"]);
   assert.throws(() => refreshSymbols("EUR/USD,DOGE"), /unknown markets: DOGE/);

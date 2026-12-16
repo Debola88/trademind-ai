@@ -36,7 +36,17 @@ export const ENTRY_TIMEFRAMES = Object.freeze(["M15", "H1", "H4", "D1"]);
 // full list lives in the instrument registry. PAIRS is the original FX set,
 // kept for older pages and as the free plan's markets.
 export { INSTRUMENT_SYMBOLS, isInstrumentSymbol } from "../instruments/registry.mjs";
+import { INSTRUMENT_SYMBOLS as REGISTRY_SYMBOLS, REFERENCE_SYMBOLS } from "../instruments/registry.mjs";
 export { ORIGINAL_FX_PAIRS as PAIRS } from "../instruments/registry.mjs";
+
+/**
+ * Markets a series may take its prices from instead of the traded market
+ * ("market" on a series). The traded markets plus reference-only markets that
+ * cannot be traded: the 10-year US Treasury note and German Bund. Their prices
+ * move opposite to their yields (a rising price is falling yields).
+ */
+export const REFERENCE_MARKETS = REFERENCE_SYMBOLS;
+const CROSS_MARKETS = [...REGISTRY_SYMBOLS, ...REFERENCE_MARKETS];
 
 const TIMEFRAME_RANK = Object.freeze({ M15: 1, H1: 2, H4: 3, D1: 4, W1: 5 });
 
@@ -131,7 +141,7 @@ function checkNumber(value, [min, max], path, errors, { integer }) {
   return true;
 }
 
-function validateSeries(series, entryTimeframe, errors) {
+function validateSeries(series, entryTimeframe, errors, options = {}) {
   if (!isObject(series)) {
     errors.push({ path: "series", message: "series must be an object of named indicators." });
     return {};
@@ -155,7 +165,7 @@ function validateSeries(series, entryTimeframe, errors) {
       errors.push({ path: `${path}.type`, message: `Unknown series type. Use one of: ${Object.keys(SERIES_TYPES).join(", ")}.` });
       continue;
     }
-    unknownKeys(item, ["type", "timeframe", ...Object.keys(spec.params)], path, errors);
+    unknownKeys(item, ["type", "timeframe", "market", ...Object.keys(spec.params)], path, errors);
     for (const required of REQUIRED_PARAMS[item.type]) {
       if (item[required] === undefined) errors.push({ path: `${path}.${required}`, message: "This setting is required." });
     }
@@ -172,6 +182,13 @@ function validateSeries(series, entryTimeframe, errors) {
     }
     if (item.type === "macd" && isFiniteNumber(item.fast) && isFiniteNumber(item.slow) && item.fast >= item.slow) {
       errors.push({ path: `${path}.fast`, message: "The fast period must be shorter than the slow period." });
+    }
+    if (item.market !== undefined) {
+      if (!options.crossMarket) {
+        errors.push({ path: `${path}.market`, message: "Signals from another market can be tested and saved, but not yet run live, shared or exported." });
+      } else if (typeof item.market !== "string" || !CROSS_MARKETS.includes(item.market)) {
+        errors.push({ path: `${path}.market`, message: `Must be one of: ${CROSS_MARKETS.join(", ")}.` });
+      }
     }
     if (item.timeframe !== undefined) {
       if (!TIMEFRAMES.includes(item.timeframe)) {
@@ -439,7 +456,7 @@ function validateRisk(risk, errors) {
  * Returns { valid, errors: [{ path, message }], definition } where `definition`
  * is the input with defaults filled in (only when valid).
  */
-export function validateStrategy(input) {
+export function validateStrategy(input, options = {}) {
   const errors = [];
   if (!isObject(input)) {
     return { valid: false, errors: [{ path: "", message: "A strategy must be an object." }], definition: null };
@@ -463,7 +480,7 @@ export function validateStrategy(input) {
     errors.push({ path: "entryTimeframe", message: `Must be one of: ${ENTRY_TIMEFRAMES.join(", ")}.` });
   }
 
-  const series = validateSeries(input.series, entryTimeframe, errors);
+  const series = validateSeries(input.series, entryTimeframe, errors, options);
 
   if (!isObject(input.entry)) {
     errors.push({ path: "entry", message: "entry needs a long and/or short condition." });
@@ -542,8 +559,8 @@ export function validateStrategy(input) {
 }
 
 /** Throws a readable error when a definition is invalid. */
-export function assertValidStrategy(input) {
-  const result = validateStrategy(input);
+export function assertValidStrategy(input, options = {}) {
+  const result = validateStrategy(input, options);
   if (!result.valid) {
     const first = result.errors.slice(0, 3).map((error) => `${error.path || "strategy"}: ${error.message}`);
     throw new Error(`Invalid strategy definition. ${first.join(" ")}`);
@@ -588,4 +605,23 @@ export function seriesWarmupCandles(series) {
   return Object.fromEntries(
     Object.entries(series).map(([name, item]) => [name, periods[item.type](item)]),
   );
+}
+
+/**
+ * The other markets a strategy reads. `needsEntry` is true when any of that
+ * market's series needs its entry-timeframe candles (no timeframe, an intraday
+ * one, or any series when the strategy enters on daily candles); otherwise its
+ * daily candles are enough.
+ */
+export function marketsUsed(definition) {
+  const used = new Map();
+  for (const item of Object.values(definition?.series ?? {})) {
+    if (!item || typeof item.market !== "string") continue;
+    const dailyOnly = item.timeframe === "D1" || item.timeframe === "W1";
+    const needsEntry = definition.entryTimeframe === "D1" || !dailyOnly;
+    const current = used.get(item.market) ?? { market: item.market, needsEntry: false };
+    current.needsEntry = current.needsEntry || needsEntry;
+    used.set(item.market, current);
+  }
+  return [...used.values()];
 }

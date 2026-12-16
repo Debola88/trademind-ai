@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import {
   INSTRUMENT_SYMBOLS,
   isInstrumentSymbol,
+  isReferenceSymbol,
   requireInstrument,
 } from "@trademind/shared/instruments/registry";
 import { fetchProviderCandles, providerLabel } from "./market-data/providers";
@@ -12,11 +13,11 @@ export const marketSymbols = INSTRUMENT_SYMBOLS;
 
 export const marketTimeframes = ["15min", "1h", "4h", "1day"] as const;
 
-/** A registry symbol ("EUR/USD", "XAU/USD", "US500"); check with isMarketSymbol. */
+/** A registry symbol ("EUR/USD", "XAU/USD", "US500") or a signal-only reference market ("US10Y"); check with isMarketSymbol. */
 export type MarketSymbol = string;
 
 export function isMarketSymbol(value: unknown): value is MarketSymbol {
-  return isInstrumentSymbol(value);
+  return isInstrumentSymbol(value) || isReferenceSymbol(value);
 }
 
 /** The stored-candle `source` label for a market (each market has one data source). */

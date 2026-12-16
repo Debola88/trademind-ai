@@ -249,7 +249,7 @@ export function renameSeries(definition: StrategyDefinition, from: string, to: s
 // ---- Plain-English descriptions ----
 
 export function describeSeries(name: string, series: SeriesDefinition): string {
-  const frame = series.timeframe ? ` on the ${TIMEFRAME_LABELS[series.timeframe]} chart` : "";
+  const frame = `${series.timeframe ? ` on the ${TIMEFRAME_LABELS[series.timeframe]} chart` : ""}${series.market ? ` of ${series.market}` : ""}`;
   const s = series as Record<string, string | number | undefined>;
   switch (series.type) {
     case "price":

@@ -4,7 +4,7 @@ import { validateStrategy } from "@trademind/shared/strategy-dsl/schema";
 import { describeStrategy } from "@/lib/builder/definition";
 
 function sentences(definition: unknown): string[] | null {
-  const checked = validateStrategy(definition);
+  const checked = validateStrategy(definition, { crossMarket: true });
   return checked.valid ? describeStrategy(checked.definition) : null;
 }
 

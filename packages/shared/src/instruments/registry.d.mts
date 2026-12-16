@@ -9,6 +9,8 @@ export type Instrument = {
   symbol: string;
   name: string;
   assetClass: AssetClass;
+  /** A signal-only market (US10Y, DE10Y): prices are stored for strategies to read, never traded. */
+  referenceOnly?: boolean;
   quoteCurrency: string;
   baseCurrency?: string;
   /** One point (pip) in price units. */
@@ -34,6 +36,9 @@ export declare const ASSET_CLASSES: readonly AssetClass[];
 export declare const ASSET_CLASS_LABELS: Readonly<Record<AssetClass, string>>;
 export declare const INSTRUMENTS: readonly Instrument[];
 export declare const INSTRUMENT_SYMBOLS: readonly string[];
+export declare const REFERENCE_INSTRUMENTS: readonly Instrument[];
+export declare const REFERENCE_SYMBOLS: readonly string[];
+export declare function isReferenceSymbol(symbol: unknown): symbol is string;
 export declare const ORIGINAL_FX_PAIRS: readonly string[];
 
 export declare function getInstrument(symbol: string): Instrument | null;

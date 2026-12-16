@@ -202,7 +202,7 @@ export function TesterPage() {
     [],
   );
 
-  const validation = useMemo(() => validateStrategy(definition), [definition]);
+  const validation = useMemo(() => validateStrategy(definition, { crossMarket: true }), [definition]);
   // Only a valid strategy is checked for rules that cannot work as written.
   const ruleCheck = useMemo(() => (validation.valid ? lintStrategy(definition) : null), [definition, validation.valid]);
   const neverTrades = ruleCheck !== null && cannotTrade(ruleCheck);

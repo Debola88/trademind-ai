@@ -125,10 +125,80 @@ const MARKETS = {
       "winRatePct": 66.7,
       "avgR": -0.01
     }
+  ],
+  "rsi2-index-pullback-standard": [
+    {
+      "symbol": "US500",
+      "trades": 93,
+      "winRatePct": 79.6,
+      "avgR": 0.146
+    },
+    {
+      "symbol": "NAS100",
+      "trades": 102,
+      "winRatePct": 75.5,
+      "avgR": 0.13
+    },
+    {
+      "symbol": "US30",
+      "trades": 102,
+      "winRatePct": 63.7,
+      "avgR": 0.029
+    },
+    {
+      "symbol": "GER40",
+      "trades": 75,
+      "winRatePct": 72,
+      "avgR": 0.028
+    },
+    {
+      "symbol": "UK100",
+      "trades": 66,
+      "winRatePct": 66.7,
+      "avgR": -0.034
+    }
+  ],
+  "rsi2-index-pullback-calm": [
+    {
+      "symbol": "NAS100",
+      "trades": 49,
+      "winRatePct": 79.6,
+      "avgR": 0.228
+    },
+    {
+      "symbol": "US500",
+      "trades": 59,
+      "winRatePct": 83.1,
+      "avgR": 0.198
+    },
+    {
+      "symbol": "GER40",
+      "trades": 50,
+      "winRatePct": 78,
+      "avgR": 0.097
+    },
+    {
+      "symbol": "US30",
+      "trades": 67,
+      "winRatePct": 64.2,
+      "avgR": 0.028
+    },
+    {
+      "symbol": "UK100",
+      "trades": 42,
+      "winRatePct": 64.3,
+      "avgR": -0.044
+    }
   ]
 };
 const AVOID =
   "Avoid GER40 (slightly negative in testing) and every currency pair, gold and silver: buying dips only works where prices drift upward over time, as stock indices do.";
+
+// Presets with their own advice (the rest use AVOID above).
+const AVOID_BY_ID = {
+  "rsi2-index-pullback-standard": "Avoid UK100 (lost in testing), and be wary of US30 and GER40 (barely positive). Never use it on currency pairs, gold or silver: buying dips only works where prices drift upward over time, as stock indices do. JP225 was not tested over this history.",
+  "rsi2-index-pullback-calm": "Avoid UK100 (lost in testing); US30 is barely positive and GER40 weaker than the US indices. Never use it on currency pairs, gold or silver: buying dips only works where prices drift upward over time, as stock indices do. JP225 was not tested over this history. Above 4% risk it can break a prop firm's daily loss limit.",
+};
 
 const RAW_PRO_PRESETS = [
   {
@@ -398,11 +468,180 @@ const RAW_PRO_PRESETS = [
         "riskPercent": 0.5
       }
     }
+  },
+  {
+    "id": "rsi2-index-pullback-standard",
+    "name": "RSI(2) index pullback (standard)",
+    "plan": "pro",
+    "summary": "Daily, long only, for stock indices. Buy at the close when price is above its 200-day average and the 2-period RSI is below 10; sell at the close once the 2-period RSI is above 70 (the original sold above the 5-day average, which tested worse). Stop 3 ATR away, 10-day limit. Best on US500 and NAS100 (about 20 trades a year across both); US30 and GER40 are only marginal and UK100 lost. Start at 1% risk. Small accounts: US500 only (about $3,500 for 1% risk at the 0.1 lot minimum; NAS100 needs about $18,700). Run it with Max open positions 2. Tested 2017 to 2026.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Daily Jan 2017 to Dec 2026, US500 and NAS100",
+      "outOfSampleTrades": 195,
+      "avgR": 0.138,
+      "ciLowR": 0.071,
+      "ciHighR": 0.205,
+      "winRatePct": 77.4,
+      "profitFactor": 2.04,
+      "passedGate": true
+    },
+    "definition": {
+      "meta": {
+        "name": "RSI(2) index pullback (standard)",
+        "description": "Daily, long only: above the 200-day average, buy when RSI(2) is below 10; exit when RSI(2) is above 70. 3 ATR stop, 10-day limit."
+      },
+      "entryTimeframe": "D1",
+      "series": {
+        "close": {
+          "type": "price",
+          "field": "close"
+        },
+        "sma200": {
+          "type": "sma",
+          "period": 200
+        },
+        "sma5": {
+          "type": "sma",
+          "period": 5
+        },
+        "rsi2": {
+          "type": "rsi",
+          "period": 2
+        }
+      },
+      "entry": {
+        "long": {
+          "all": [
+            {
+              "op": ">",
+              "left": "close",
+              "right": "sma200"
+            },
+            {
+              "op": "<",
+              "left": "rsi2",
+              "right": 10
+            }
+          ]
+        }
+      },
+      "exits": {
+        "long": [
+          {
+            "op": ">",
+            "left": "rsi2",
+            "right": 70
+          }
+        ]
+      },
+      "stop": {
+        "type": "atr",
+        "multiple": 3
+      },
+      "target": {
+        "type": "none"
+      },
+      "timeStopCandles": 10,
+      "risk": {
+        "riskPercent": 1
+      }
+    }
+  },
+  {
+    "id": "rsi2-index-pullback-calm",
+    "name": "RSI(2) index pullback (calm markets)",
+    "plan": "pro",
+    "summary": "Daily, long only, for stock indices. Same as the standard version, with one more rule: only enter while the market is calm (14-day ATR below its 100-day ATR). Buy when price is above its 200-day average and the 2-period RSI is below 10; sell once the 2-period RSI is above 70. Stop 3 ATR away, 10-day limit. Best on NAS100 and US500 (about 12 trades a year across both); GER40 is weaker, US30 marginal, UK100 lost. Own money: 2% risk earned about 5% a year in testing with a worst drop near 4%; 5% earned about 13% with a worst drop near 10%. Prop challenges: 4% risk with Max open positions 1 passed about 70 to 80% of simulated 2-step attempts, mostly failing on time, not on loss limits; above 4% the daily loss limit starts to bite. Small accounts: US500 only (about $3,500 for 1% risk at the 0.1 lot minimum, $700 for 5%); NAS100 needs about $3,700 for 5%. Tested 2017 to 2026.",
+    "historicalResult": {
+      "tested": true,
+      "period": "Daily Jan 2017 to Dec 2026, US500 and NAS100",
+      "outOfSampleTrades": 108,
+      "avgR": 0.212,
+      "ciLowR": 0.136,
+      "ciHighR": 0.287,
+      "winRatePct": 81.5,
+      "profitFactor": 3.7,
+      "passedGate": true
+    },
+    "definition": {
+      "meta": {
+        "name": "RSI(2) index pullback (calm markets)",
+        "description": "Daily, long only: above the 200-day average and only while volatility is calm (14-day ATR below 100-day ATR), buy when RSI(2) is below 10; exit when RSI(2) is above 70. 3 ATR stop, 10-day limit."
+      },
+      "entryTimeframe": "D1",
+      "series": {
+        "close": {
+          "type": "price",
+          "field": "close"
+        },
+        "sma200": {
+          "type": "sma",
+          "period": 200
+        },
+        "sma5": {
+          "type": "sma",
+          "period": 5
+        },
+        "rsi2": {
+          "type": "rsi",
+          "period": 2
+        },
+        "a14": {
+          "type": "atr",
+          "period": 14
+        },
+        "a100": {
+          "type": "atr",
+          "period": 100
+        }
+      },
+      "entry": {
+        "long": {
+          "all": [
+            {
+              "op": ">",
+              "left": "close",
+              "right": "sma200"
+            },
+            {
+              "op": "<",
+              "left": "rsi2",
+              "right": 10
+            },
+            {
+              "op": "<",
+              "left": "a14",
+              "right": "a100"
+            }
+          ]
+        }
+      },
+      "exits": {
+        "long": [
+          {
+            "op": ">",
+            "left": "rsi2",
+            "right": 70
+          }
+        ]
+      },
+      "stop": {
+        "type": "atr",
+        "multiple": 3
+      },
+      "target": {
+        "type": "none"
+      },
+      "timeStopCandles": 10,
+      "risk": {
+        "riskPercent": 1
+      }
+    }
   }
 ];
 
 /** @type {import("./presets.d.mts").StrategyPreset[]} */
-export const PRO_PRESETS = Object.freeze(RAW_PRO_PRESETS.map((preset) => ({ ...preset, markets: MARKETS[preset.id] ?? [], avoid: AVOID })));
+export const PRO_PRESETS = Object.freeze(RAW_PRO_PRESETS.map((preset) => ({ ...preset, markets: MARKETS[preset.id] ?? [], avoid: AVOID_BY_ID[preset.id] ?? AVOID })));
 
 /** A Pro-only preset by id, with its rules. */
 export function getProPreset(id) {

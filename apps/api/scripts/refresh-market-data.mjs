@@ -72,6 +72,8 @@ export function isForexMarketOpen(date) {
  * the Tiingo budget below; OANDA markets do not count towards it.
  */
 export function refreshSymbols(value = process.env.MARKET_DATA_SYMBOLS) {
+  // The signal-only bond markets (US10Y, DE10Y) can be listed here by name, but are not in the default list:
+  // OANDA's bond prices stopped updating on 2026-12-04, and a frozen feed would fail every freshness check.
   if (!value || !value.trim()) return [...INSTRUMENT_SYMBOLS];
   const symbols = [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
   const unknown = symbols.filter((symbol) => !getInstrument(symbol));
