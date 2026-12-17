@@ -4,11 +4,7 @@ import { handleResendEvent, verifyResendWebhook } from "@trademind/api/lib/mail/
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * Resend delivery events. Bounces and spam complaints add the address to the
- * suppression list. Configure in Resend: webhook URL /api/email/webhooks/resend,
- * events email.bounced and email.complained, secret in RESEND_WEBHOOK_SECRET.
- */
+
 export async function POST(request: NextRequest) {
   const secret = process.env.RESEND_WEBHOOK_SECRET;
   if (!secret) return NextResponse.json({ error: "RESEND_WEBHOOK_SECRET is not configured." }, { status: 503 });
