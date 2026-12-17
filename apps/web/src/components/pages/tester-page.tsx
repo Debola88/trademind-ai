@@ -706,6 +706,11 @@ export function TesterPage() {
       )}
       {outcome && outcomeDetails && (
         <>
+          {"notes" in outcome && outcome.notes && outcome.notes.length > 0 && (
+            <p role="status" className="rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">
+              {outcome.notes.join(" ")}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {/* Testing leads into forward testing: the same saved rules, run on live prices in paper money. */}
             {currentStrategyId ? (

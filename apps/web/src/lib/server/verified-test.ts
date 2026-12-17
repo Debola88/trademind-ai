@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { livePlanSql, type AuthUser } from "@trademind/api/lib/auth";
 import { billingEnabled } from "@trademind/api/lib/billing/config";
 import { getEntitlements } from "@trademind/api/lib/entitlements";
-import { getCandlesForTester, getPool, type MarketSymbol, type MarketTimeframe } from "@trademind/api/lib/market-data-store";
+import { readCandlesForTester, getPool, type MarketSymbol, type MarketTimeframe } from "@trademind/api/lib/market-data-store";
 import { hashDefinition } from "@trademind/api/lib/tester-store";
 import { decodeCandles, encodeCandles } from "@trademind/shared/tester/candle-codec";
 import { authorizeCandleRequest } from "@trademind/shared/tester/entitlements";
@@ -101,7 +101,7 @@ export async function runServerTestFull(user: Pick<AuthUser, "plan" | "role" | "
   const loadCandles: CandleLoader = async (symbol, timeframe) => {
     const decision = authorizeCandleRequest(limits, { symbol, timeframe, purpose: row.pairs.includes(symbol) ? "market" : "conversion" });
     if (!decision.ok) throw new Error(decision.message);
-    const candles = await getCandlesForTester({ symbol: symbol as MarketSymbol, timeframe: STORED[timeframe], sinceMs: decision.sinceMs });
+    const candles = await readCandlesForTester({ symbol: symbol as MarketSymbol, timeframe: STORED[timeframe], sinceMs: decision.sinceMs });
     // Through the same encoding the browser receives, so prices are rounded identically.
     return decodeCandles(encodeCandles(candles));
   };

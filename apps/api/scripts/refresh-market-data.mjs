@@ -124,6 +124,8 @@ function httpError(message, status) {
   return error;
 }
 
+/** Candles the freshness check reads per market and timeframe (the latest closed one is always among the newest two). */
+export const FRESHNESS_CANDLES = 5;
 export const REFRESH_CANDLES = Object.freeze({ "15min": 96, "1h": 48, "4h": 30, "1day": 10 });
 export const TIINGO_MAX_REQUESTS_PER_DAY = 1_000;
 const DEFAULT_DAILY_API_CALL_BUDGET = 800;
@@ -362,7 +364,8 @@ export async function refreshMarketData({
 
           // Reading the stored candles costs no provider request, so it may be retried for every market.
           const marketResult = await withRetry(`${symbol} ${timeframe} freshness`, true, async () => {
-            const params = new URLSearchParams({ symbol, timeframe });
+            // Only the newest few candles: the freshness check needs the latest closed one, not 500 rows.
+            const params = new URLSearchParams({ symbol, timeframe, limit: String(FRESHNESS_CANDLES) });
             const marketResponse = await fetch(`${apiBaseUrl}/api/market?${params}`, {
               headers: { authorization: `Bearer ${secret}` },
               cache: "no-store",

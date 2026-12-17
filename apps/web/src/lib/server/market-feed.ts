@@ -18,8 +18,9 @@ export class NoCandlesError extends Error {
 /** The latest stored candles (the last `days`, or the latest 500) and how fresh they are. */
 export type MarketFeed = MarketDataResponse & { updatedAt: string | null; current: number; serverTime: string };
 
-export async function loadMarketFeed(symbol: MarketSymbol, timeframe: MarketTimeframe, days?: number): Promise<MarketFeed> {
-  const limit = days ? Math.min(days * CANDLES_PER_DAY[timeframe] + 100, 20_000) : 500;
+/** `latest` asks for only that many of the newest candles (a freshness check needs just a few); without it the default window is read. */
+export async function loadMarketFeed(symbol: MarketSymbol, timeframe: MarketTimeframe, days?: number, latest?: number): Promise<MarketFeed> {
+  const limit = latest ?? (days ? Math.min(days * CANDLES_PER_DAY[timeframe] + 100, 20_000) : 500);
   const stored = await getCandles({ symbol, timeframe, days, limit });
   if (stored.candles.length === 0) throw new NoCandlesError(symbol, timeframe);
   return toFeed(symbol, timeframe, stored);

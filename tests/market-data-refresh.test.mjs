@@ -139,6 +139,7 @@ test("manual dispatch refreshes only the selected timeframe, including outside m
     }
     if (url.pathname === "/api/market") {
       freshnessChecks.push(url.searchParams.get("timeframe"));
+      assert.equal(url.searchParams.get("limit"), "5", "the freshness check reads only the newest few candles");
       return new Response(
         JSON.stringify({
           latestCandleAt: checkedAt.toISOString(),

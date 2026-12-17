@@ -9,6 +9,7 @@ import type { DslCandle } from "@trademind/shared/strategy-dsl/interpreter";
 import { assertValidStrategy, marketsUsed } from "@trademind/shared/strategy-dsl/schema";
 import {
   getInstrument,
+  isInstrumentSymbol,
   usdConversionSymbol,
   type Instrument,
 } from "@trademind/shared/instruments/registry";
@@ -95,7 +96,37 @@ export type CandleLoader = (symbol: string, timeframe: TestTimeframe) => Promise
 export type TestOutcome = {
   report: StrategyReport;
   results: StrategyWalkForwardResult[];
+  /** Things the person should know about how the test was run (for example a data gap). */
+  notes?: string[];
 };
+
+const DAY_MS = 86_400_000;
+/** A signal market whose prices end this long before the traded market's would otherwise be read as frozen. */
+const SIGNAL_GAP_MS = 3 * DAY_MS;
+
+/**
+ * Cuts the traded market's candles where another market's data stops, when it stops well before the traded
+ * market's: past that point the other market's last price would be reused as if it were still moving.
+ */
+export function trimToSignalData(
+  entry: DslCandle[],
+  daily: DslCandle[],
+  signalDaily: Record<string, DslCandle[]>,
+): { entry: DslCandle[]; daily: DslCandle[]; notes: string[] } {
+  const lastOf = (candles: DslCandle[]) => (candles.length ? Date.parse(candles[candles.length - 1].time) : 0);
+  const tradedEnd = lastOf(daily);
+  let cut = Number.POSITIVE_INFINITY;
+  const notes: string[] = [];
+  for (const [market, candles] of Object.entries(signalDaily)) {
+    const end = lastOf(candles);
+    if (tradedEnd - end > SIGNAL_GAP_MS) {
+      cut = Math.min(cut, end + DAY_MS);
+      notes.push(`${market} prices stop on ${new Date(end).toISOString().slice(0, 10)}, so this test ends there instead of running to ${new Date(tradedEnd).toISOString().slice(0, 10)}.`);
+    }
+  }
+  if (!Number.isFinite(cut)) return { entry, daily, notes };
+  return { entry: entry.filter((c) => Date.parse(c.time) < cut), daily: daily.filter((c) => Date.parse(c.time) < cut), notes };
+}
 
 export class TestCancelledError extends Error {
   constructor() {
@@ -129,7 +160,8 @@ export async function runStrategyTest({
   if (pairs.length === 0 || new Set(pairs).size !== pairs.length) {
     throw new Error("Choose at least one pair, each only once.");
   }
-  const unsupported = pairs.filter((pair) => !getInstrument(pair));
+  // Tradable markets only: the signal-only bond markets can be read by rules but never tested as a pair.
+  const unsupported = pairs.filter((pair) => !isInstrumentSymbol(pair));
   if (unsupported.length > 0) throw new Error(`Unsupported market: ${unsupported.join(", ")}.`);
   const testDays = request.testDays ?? 60;
   if (!Number.isFinite(testDays) || testDays < 7 || testDays > 365) {
@@ -137,13 +169,14 @@ export async function runStrategyTest({
   }
 
   const results: StrategyWalkForwardResult[] = [];
+  const notes = new Set<string>();
   for (let index = 0; index < pairs.length; index += 1) {
     const symbol = pairs[index];
     if (signal?.aborted) throw new TestCancelledError();
     onProgress?.({ stage: "loading", pair: symbol, done: index, total: pairs.length });
     const instrument = getInstrument(symbol)!;
     const conversionSymbol = usdConversionSymbol(instrument);
-    const [entryCandles, dailyCandles, conversionCandles] = await Promise.all([
+    const [loadedEntry, loadedDaily, conversionCandles] = await Promise.all([
       loadCandles(symbol, definition.entryTimeframe),
       loadCandles(symbol, "D1"),
       conversionSymbol ? loadCandles(conversionSymbol, "D1") : Promise.resolve([]),
@@ -162,6 +195,11 @@ export async function runStrategyTest({
       marketCandles[market] = { entry, daily };
     }
     if (signal?.aborted) throw new TestCancelledError();
+    // Where another market's data ends well before this one's, stop the test there rather than reuse its last price.
+    const trimmed = trimToSignalData(loadedEntry, loadedDaily, Object.fromEntries(Object.entries(marketCandles).map(([market, value]) => [market, value.daily])));
+    trimmed.notes.forEach((note) => notes.add(note));
+    const entryCandles = trimmed.entry;
+    const dailyCandles = trimmed.daily;
     if (entryCandles.length === 0 || dailyCandles.length === 0) {
       throw new Error(`No price history is stored for ${symbol} yet, so it cannot be tested. Choose another market or try again once its data has loaded.`);
     }
@@ -186,5 +224,5 @@ export async function runStrategyTest({
 
   if (signal?.aborted) throw new TestCancelledError();
   onProgress?.({ stage: "reporting", done: pairs.length, total: pairs.length });
-  return { report: buildReport(results), results };
+  return { report: buildReport(results), results, ...(notes.size > 0 ? { notes: [...notes] } : {}) };
 }

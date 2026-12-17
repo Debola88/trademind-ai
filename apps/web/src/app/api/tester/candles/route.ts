@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const symbol = searchParams.get("symbol") ?? "";
   const timeframe = searchParams.get("timeframe") ?? "";
-  if (!availableInstrument(symbol)) {
+  if (!availableInstrument(symbol, { allowReference: true })) {
     return NextResponse.json({ error: UNSUPPORTED_MARKET }, { status: 400 });
   }
   if (!Object.hasOwn(storedTimeframe, timeframe)) {

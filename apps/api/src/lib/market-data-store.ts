@@ -7,6 +7,7 @@ import {
   requireInstrument,
 } from "@trademind/shared/instruments/registry";
 import { fetchProviderCandles, providerLabel } from "./market-data/providers";
+import { cacheSince, cachedForTester } from "./market-data/tester-cache";
 
 /** Every market with stored candles: the instrument registry's symbols. */
 export const marketSymbols = INSTRUMENT_SYMBOLS;
@@ -243,7 +244,20 @@ function getBulkPool() {
  * All stored candles for a market and timeframe, from its own data source, from `sinceMs` on,
  * oldest first. Used by the strategy tester.
  */
-export async function getCandlesForTester(options: {
+export function getCandlesForTester(options: {
+  symbol: MarketSymbol;
+  timeframe: MarketTimeframe;
+  sinceMs?: number;
+}) {
+  // Repeated downloads of the same market within minutes are answered from memory (see tester-cache.ts).
+  const sinceMs = cacheSince(options.sinceMs);
+  return cachedForTester(`${options.symbol}|${options.timeframe}|${sinceMs ?? "all"}`, () =>
+    readCandlesForTester({ ...options, sinceMs }),
+  );
+}
+
+/** The same read straight from the database, never cached or rounded: for sealed, verified tests. */
+export async function readCandlesForTester(options: {
   symbol: MarketSymbol;
   timeframe: MarketTimeframe;
   sinceMs?: number;

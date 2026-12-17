@@ -143,3 +143,45 @@ test("the tester loads the other market's candles and runs the rules on them", a
     /No price history is stored for US10Y/,
   );
 });
+
+// ---- review fixes
+
+import { trimToSignalData } from "../apps/web/src/lib/tester/run-test.ts";
+import { availableInstrument } from "../apps/web/src/lib/server/markets.ts";
+
+test("a test stops where a signal market's prices stop, instead of reusing its last frozen price", () => {
+  const day = 86_400_000;
+  const start = Date.UTC(2026, 10, 1);
+  const make = (n) => Array.from({ length: n }, (_, i) => ({ time: new Date(start + i * day).toISOString(), open: 1, high: 1, low: 1, close: 1 }));
+  const traded = make(40);
+  const signal = make(24); // stops 16 days before the traded market
+  const out = trimToSignalData(traded, traded, { US10Y: signal });
+  assert.equal(out.daily.length, 24);
+  assert.equal(out.notes.length, 1);
+  assert.match(out.notes[0], /US10Y prices stop on 2026-11-24/);
+  // A small lag (weekend, one slow refresh) is not a gap.
+  const fine = trimToSignalData(traded, traded, { US10Y: make(38) });
+  assert.equal(fine.daily.length, 40);
+  assert.deepEqual(fine.notes, []);
+});
+
+test("signal-only bond markets are not viewable or tradable through the ordinary market routes", () => {
+  const before = process.env.NEXT_PUBLIC_CFD_ENABLED;
+  process.env.NEXT_PUBLIC_CFD_ENABLED = "true";
+  try {
+    assert.equal(availableInstrument("US10Y"), null);
+    assert.equal(availableInstrument("DE10Y"), null);
+    assert.equal(availableInstrument("US10Y", { allowReference: true })?.symbol, "US10Y");
+    assert.equal(availableInstrument("EUR/USD")?.symbol, "EUR/USD");
+    assert.equal(availableInstrument("US500")?.symbol, "US500");
+  } finally {
+    if (before === undefined) delete process.env.NEXT_PUBLIC_CFD_ENABLED;
+    else process.env.NEXT_PUBLIC_CFD_ENABLED = before;
+  }
+});
+
+test("a bond market cannot be chosen as the market to test", async () => {
+  const strategy = definition();
+  strategy.entryTimeframe = "D1";
+  await assert.rejects(runStrategyTest({ request: { definition: strategy, pairs: ["US10Y"], testDays: 60 }, loadCandles: async () => [] }), /Unsupported market: US10Y/);
+});
