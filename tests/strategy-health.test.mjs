@@ -51,3 +51,24 @@ test("a strategy on the low side of normal says so instead of 'like the test'", 
   assert.equal(low.level, "on_track");
   assert.match(low.reason, /Below the test so far, but within what bad luck can explain/);
 });
+
+test("a strategy that matches a test which lost money is not called on track", () => {
+  const losing = { avgR: -0.07, stdR: 1, ciLowR: -0.2, ciHighR: 0.06 };
+  const live = Array.from({ length: 20 }, (_, i) => (i % 2 ? 1 : -1.1));
+  const result = strategyHealth(losing, live, { mode: "paper" });
+  assert.equal(result.level, "losing_test");
+  assert.match(result.reason, /test itself lost money/);
+  // The same live results against a profitable test are still on track.
+  assert.equal(strategyHealth({ avgR: 0.1, stdR: 1, ciLowR: -0.1, ciHighR: 0.3 }, live, { mode: "paper" }).level, "on_track");
+});
+
+test("trades closed by hand are reported apart and not counted against the test", () => {
+  const test = { avgR: 0.3, stdR: 1, ciLowR: 0.1, ciHighR: 0.5 };
+  const rules = [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3];
+  const withManual = strategyHealth(test, rules, { mode: "broker" }, [1.5, 2]);
+  assert.equal(withManual.trades, 10);
+  assert.equal(withManual.manualTrades, 2);
+  assert.equal(withManual.manualTotalR, 3.5);
+  assert.match(withManual.reason, /2 other trades were closed by you or the kill switch \(\+3\.50R\)/);
+  assert.equal(strategyHealth(test, rules, { mode: "broker" }).manualTrades, 0);
+});

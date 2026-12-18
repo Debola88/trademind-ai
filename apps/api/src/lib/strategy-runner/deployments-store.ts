@@ -675,23 +675,28 @@ export async function listMarketChecks(userId: string, deploymentId: string, db:
  * trades, oldest first. An edited strategy starts a fresh comparison.
  */
 export async function forwardTestInputs(userId: string, deploymentId: string, db: Db = getPool()) {
-  const result = await db.query<{ pooled: Record<string, number | null> | null; live_r: string[] | null }>(
-    `SELECT test.report->'pooled' AS pooled,
-            ARRAY(
-              SELECT r::text FROM (
-                SELECT t.pnl_usd / NULLIF(t.risk_usd, 0) AS r, t.closed_at
-                  FROM paper_trades AS t
-                 WHERE t.deployment_id = d.id AND t.version_id = d.version_id AND t.status = 'CLOSED'
-                UNION ALL
-                SELECT o.realized_pnl / NULLIF(o.risk_amount, 0), o.closed_at
-                  FROM order_intents AS o
-                 WHERE o.deployment_id = d.id AND o.version_id = d.version_id AND o.state = 'closed' AND o.realized_pnl IS NOT NULL
-              ) AS trades WHERE r IS NOT NULL ORDER BY closed_at
-            ) AS live_r
+  const result = await db.query<{ pooled: Record<string, number | null> | null; live_r: string[] | null; manual_r: string[] | null }>(
+    // "By you" = closed by the person (or the kill switch), not by the strategy's own rules. A paper trade the
+    // rules closed always has an exit reason, so a paper trade without one was closed by hand.
+    `WITH trades AS (
+       SELECT t.pnl_usd / NULLIF(t.risk_usd, 0) AS r, t.closed_at,
+              (t.exit_reason IS NULL OR lower(t.exit_reason) LIKE 'closed by you%') AS by_you
+         FROM paper_trades AS t
+        WHERE t.deployment_id = $1 AND t.version_id = (SELECT version_id FROM strategy_deployments WHERE id = $1) AND t.status = 'CLOSED'
+       UNION ALL
+       SELECT o.realized_pnl / NULLIF(o.risk_amount, 0), o.closed_at,
+              (lower(coalesce(o.exit_reason, '')) IN ('closed by you', 'kill switch'))
+         FROM order_intents AS o
+        WHERE o.deployment_id = $1 AND o.version_id = (SELECT version_id FROM strategy_deployments WHERE id = $1) AND o.state = 'closed' AND o.realized_pnl IS NOT NULL
+     )
+     SELECT test.report->'pooled' AS pooled,
+            ARRAY(SELECT r::text FROM trades WHERE r IS NOT NULL AND NOT by_you ORDER BY closed_at) AS live_r,
+            ARRAY(SELECT r::text FROM trades WHERE r IS NOT NULL AND by_you ORDER BY closed_at) AS manual_r
        FROM strategy_deployments AS d
        LEFT JOIN LATERAL (
+         -- A real test of these rules: not a robustness check, and one that produced a result.
          SELECT report FROM tester_runs
-          WHERE version_id = d.version_id AND status = 'completed'
+          WHERE version_id = d.version_id AND status = 'completed' AND settings->>'check' IS NULL AND report ? 'pooled'
           ORDER BY created_at DESC LIMIT 1
        ) AS test ON true
       WHERE d.id = $1 AND d.user_id = $2`,
@@ -714,6 +719,8 @@ export async function forwardTestInputs(userId: string, deploymentId: string, db
         }
       : null,
     liveR: (row.live_r ?? []).map(Number).filter(Number.isFinite),
+    /** Closed by the person (or the kill switch) rather than by the rules: reported apart from the comparison. */
+    manualR: (row.manual_r ?? []).map(Number).filter(Number.isFinite),
   };
 }
 

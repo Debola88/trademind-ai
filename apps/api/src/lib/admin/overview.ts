@@ -70,8 +70,17 @@ export async function getOverview(db: Db = getPool()) {
     ),
   ]);
   const u = users.rows[0];
+  // Emails that gave up after their retries: the send-emails job itself still reports "succeeded".
+  const failedEmails = await db.query<{ count: number; reason: string | null }>(
+    `SELECT COUNT(*)::int AS count, (array_agg(last_error ORDER BY created_at DESC))[1] AS reason
+       FROM email_outbox WHERE status = 'failed' AND created_at >= now() - interval '7 days'`,
+  );
   const attention: Array<{ level: "warn" | "info"; text: string; link?: string }> = [];
   for (const job of jobs.rows) attention.push({ level: "warn", text: `The ${job.job} job failed${job.error ? `: ${job.error.slice(0, 140)}` : ""}.`, link: "/admin/system" });
+  if (failedEmails.rows[0]?.count) {
+    const { count, reason } = failedEmails.rows[0];
+    attention.push({ level: "warn", text: `${count} email${count === 1 ? "" : "s"} failed to send in the last 7 days${reason ? ` (latest reason: ${reason.slice(0, 100)})` : ""}.`, link: "/admin/system" });
+  }
   if (stale.rows.length) {
     attention.push({ level: "warn", text: `Market data is behind for ${stale.rows.length} market${stale.rows.length === 1 ? "" : "s"} (${stale.rows.slice(0, 4).map((row) => `${row.symbol} ${row.timeframe}`).join(", ")}).`, link: "/admin/system" });
   }

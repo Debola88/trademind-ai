@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPrice, PRO_PRICE } from "@/lib/launch/pricing";
 import { BRAND_NAME } from "@trademind/shared/brand";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
@@ -159,8 +160,8 @@ export function BillingPage() {
             <p className="micro-disclaimer">Paid plans are not available yet.</p>
           )}
           <p className="micro-disclaimer">
-            Payments are handled by Stripe and Paystack; {BRAND_NAME} never sees your card details. The price is shown at
-            checkout.
+            Pro is {formatPrice("usd", PRO_PRICE.usd.month)} a month or {formatPrice("usd", PRO_PRICE.usd.year)} a year by card (Stripe), or {formatPrice("ngn", PRO_PRICE.ngn.month)} a month or {formatPrice("ngn", PRO_PRICE.ngn.year)} a year in naira (Paystack). The final price is confirmed at checkout.
+            Payments are handled by Stripe and Paystack; {BRAND_NAME} never sees your card details.
           </p>
         </section>
       )}
@@ -214,7 +215,7 @@ export function BillingPage() {
       <section className="panel">
         <PanelTitle title="What each plan includes" />
         <div className="overflow-x-auto">
-          <StackTable className="w-full min-w-[420px] text-left text-xs text-zinc-300">
+          <table className="w-full text-left text-xs text-zinc-300">
             <thead className="text-zinc-500">
               <tr>
                 <th className="py-2 pr-3 font-medium" />
@@ -231,7 +232,7 @@ export function BillingPage() {
                 </tr>
               ))}
             </tbody>
-          </StackTable>
+          </table>
         </div>
         <p className="micro-disclaimer">
           {BRAND_NAME} is an educational tool. Test results describe the past and are not predictions or financial advice.

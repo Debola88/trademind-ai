@@ -272,7 +272,7 @@ export function PropChallenge({ tradeLog, access, subtitle }: { tradeLog: TradeL
           <h3 className="text-[12px] font-semibold text-zinc-200">Best risk per trade for this challenge</h3>
           <p className="mt-0.5 text-[11px] text-zinc-500">
             Risking more passes faster but breaks the loss limits more often. Best here: <strong className="text-zinc-200">{scan.best.riskPct}%</strong>{" "}
-            ({pct(scan.best.passPct)} pass).
+            ({pct(result && scan.best.riskPct === riskPct ? result.passPct : scan.best.passPct)} pass).
           </p>
           <div className="mt-2 space-y-1.5">
             {scan.rows.map((row) => (
@@ -286,7 +286,8 @@ export function PropChallenge({ tradeLog, access, subtitle }: { tradeLog: TradeL
                 <span className="h-2 overflow-hidden rounded-full bg-zinc-800">
                   <span className={cx("block h-full rounded-full", row.riskPct === scan.best.riskPct ? "bg-brand-300" : tone(row.passPct).bar)} style={{ width: `${Math.max(1, row.passPct)}%` }} />
                 </span>
-                <span className="text-right tabular-nums text-zinc-300">{pct(row.passPct)}</span>
+                {/* The row for the risk you chose shows the big (5,000-run) figure, so the page never gives two numbers for the same thing. */}
+                  <span className="text-right tabular-nums text-zinc-300">{pct(result && row.riskPct === riskPct ? result.passPct : row.passPct)}</span>
               </button>
             ))}
           </div>

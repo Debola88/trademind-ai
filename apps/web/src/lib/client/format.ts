@@ -37,3 +37,13 @@ export function price(value: number | null | undefined, decimals: number) {
   if (value === null || value === undefined) return "–";
   return value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
+
+/** "9 Dec 2026": one unambiguous date format, the same for every visitor (not the browser's 12/9/2026). */
+export function formatDate(iso: string | number | Date) {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** "9 Dec 2026, 14:05". */
+export function formatDateTime(iso: string | number | Date) {
+  return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}

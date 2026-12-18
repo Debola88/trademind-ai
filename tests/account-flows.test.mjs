@@ -9,6 +9,7 @@ import {
   resetPasswordFlow,
   signupFlow,
   verifyEmailFlow,
+  waitlistFlow,
 } from "../apps/web/src/lib/server/account-flows.ts";
 
 const GOOD_PASSWORD = "correct horse battery";
@@ -273,4 +274,18 @@ test("the account pages are public and everything else still needs a session", (
     assert.match(response.headers.get("location") ?? "", /\/login\?next=/, path);
     assert.equal(visit(path, "x".repeat(43)).headers.get("location"), null, `${path} with a session cookie`);
   }
+});
+
+test("the waitlist stores a valid address once, answers the same for repeats, and refuses bad input and floods", async () => {
+  const joined = [];
+  let attempts = 0;
+  const deps = { recordAttempt: async () => ++attempts, verifyHuman: async (token) => token === "human", join: async (email) => { joined.push(email); return true; } };
+  const ok = await waitlistFlow({ email: "  Person@Example.com ", botToken: "human" }, "1.2.3.4", deps);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(joined, ["person@example.com"]);
+  assert.equal((await waitlistFlow({ email: "not an email" }, "1.2.3.4", deps)).status, 400);
+  assert.equal((await waitlistFlow({ email: "a@example.com", botToken: "robot" }, "1.2.3.4", deps)).status, 400);
+  assert.equal(joined.length, 1, "refused requests store nothing");
+  attempts = 5;
+  assert.equal((await waitlistFlow({ email: "b@example.com", botToken: "human" }, "1.2.3.4", deps)).status, 429);
 });

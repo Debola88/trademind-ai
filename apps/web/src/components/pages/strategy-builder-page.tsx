@@ -235,11 +235,11 @@ export function StrategyBuilder({
             </div>
             <div className="summary-line">
               <span>Drawdown stop</span>
-              <strong className="red">Not implemented</strong>
+              <strong>Not available yet</strong>
             </div>
             <div className="summary-line">
               <span>Live execution</span>
-              <strong className="red">Disabled</strong>
+              <strong>Chosen when you deploy a strategy</strong>
             </div>
             <Button
               variant="secondary"

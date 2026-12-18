@@ -36,8 +36,8 @@ export function Topbar({ title, mobileNavOpen, onToggleMobileNav, onOpenSearch, 
           <Menu size={19} />
         </Button>
         <div className="breadcrumbs">
-          <span>Workspace</span>
-          <ChevronRight size={14} />
+          <span className="hidden sm:inline">Workspace</span>
+          <ChevronRight size={14} className="hidden sm:inline" />
           <strong>{title}</strong>
         </div>
       </div>
@@ -48,9 +48,9 @@ export function Topbar({ title, mobileNavOpen, onToggleMobileNav, onOpenSearch, 
         </Button>
         <KillSwitch />
         <NotificationBell />
-        <Button variant="ghost" className={`h-9 gap-2 px-3 ${control}`} aria-label="Sign out" disabled={signingOut} onClick={onSignOut}>
+        <Button variant="ghost" className={`h-9 gap-2 px-3 max-sm:hidden ${control}`} aria-label="Sign out" disabled={signingOut} onClick={onSignOut}>
           <LogOut size={16} />
-          <span className="hidden sm:inline">{signingOut ? "Signing out…" : "Sign out"}</span>
+          <span>{signingOut ? "Signing out…" : "Sign out"}</span>
         </Button>
         <div className="topbar-avatar" aria-hidden="true">{accountEmail ? initialsOf(accountEmail) : ""}</div>
       </div>

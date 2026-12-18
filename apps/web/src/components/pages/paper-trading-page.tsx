@@ -84,14 +84,14 @@ export function PaperTrading({
       <div className="metrics-grid">
         <MetricCard
           label="Paper trade ledger"
-          value="Database-backed"
+          value="Saved to your account"
           icon={Wallet}
           foot="Trades and notes are saved to your account"
           tone="blue"
         />
         <MetricCard
           label="Open positions"
-          value={String(positions.length).padStart(2, "0")}
+          value={String(positions.length)}
           icon={Activity}
           foot="No live exposure"
           tone="purple"

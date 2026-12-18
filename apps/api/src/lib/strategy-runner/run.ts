@@ -133,6 +133,23 @@ class PreparedCache {
     return this.compiled.get(hash)!;
   }
 
+  /**
+   * Why a strategy that reads daily or weekly series must not trade on this market now, or null. The daily
+   * candles are the trend filter; if the newest is older than a long weekend plus a holiday allows, the filter
+   * is describing a market that has moved on (UK100 daily candles once sat at 30 Nov for weeks).
+   */
+  async staleDailyReason(hash: string, definition: unknown, instrument: Instrument, nowMs: number) {
+    const compiled = this.compile(hash, definition);
+    if (!usesDailySeries(definition, compiled.entryTimeframe)) return null;
+    const daily = await this.load(instrument.symbol, "1day", DAILY_CANDLES);
+    const last = daily.length ? Date.parse(daily[daily.length - 1].time) : Number.NaN;
+    if (!Number.isFinite(last)) return `No daily prices are stored for ${instrument.symbol}, so its daily trend is unknown.`;
+    const ageDays = (nowMs - last) / 86_400_000;
+    return ageDays > STALE_DAILY_DAYS
+      ? `The daily prices for ${instrument.symbol} stop on ${new Date(last).toISOString().slice(0, 10)}, so its daily trend is out of date; nothing was done.`
+      : null;
+  }
+
   async prepare(hash: string, definition: unknown, instrument: Instrument) {
     const key = `${hash}|${instrument.symbol}`;
     if (!this.prepared.has(key)) {
@@ -145,6 +162,16 @@ class PreparedCache {
     }
     return this.prepared.get(key)!;
   }
+}
+
+/** A daily candle is stored with its opening time, so Friday\'s is 4 days old by Monday night; allow a holiday on top. */
+export const STALE_DAILY_DAYS = 5;
+
+/** Whether the rules read daily or weekly candles (an entry on the daily chart, or a daily/weekly indicator). */
+export function usesDailySeries(definition: unknown, entryTimeframe: string) {
+  if (entryTimeframe === "D1" || entryTimeframe === "W1") return true;
+  const series = (definition as { series?: Record<string, { timeframe?: string }> } | null)?.series ?? {};
+  return Object.values(series).some((item) => item?.timeframe === "D1" || item?.timeframe === "W1");
 }
 
 const formatPrice = (instrument: Instrument, value: number | null) =>
@@ -348,10 +375,10 @@ async function recordMarketCheck(db: Db, deploymentId: string, symbol: string, p
 async function handleEntry(
   db: Db,
   deps: RunnerDeps,
-  context: { deployment: ActiveDeployment; instrument: Instrument; prepared: PreparedStrategy; compiled: CompiledStrategy; now: Date; rates: Record<string, number> },
+  context: { deployment: ActiveDeployment; instrument: Instrument; prepared: PreparedStrategy; compiled: CompiledStrategy; now: Date; rates: Record<string, number>; dataIssue?: string | null },
   summary: RunSummary,
 ) {
-  const { deployment, instrument, prepared, compiled, now, rates } = context;
+  const { deployment, instrument, prepared, compiled, now, rates, dataIssue } = context;
   const latest = evaluateLatestSignal({ prepared, entryMs: compiled.entryMs, nowMs: now.getTime() });
   if (!latest.signal) return;
   const signal = latest.signal;
@@ -361,6 +388,10 @@ async function handleEntry(
   if (!latest.fresh) {
     status = "SKIPPED";
     reason = "The signal candle closed more than one candle ago; nothing was done on old data.";
+  } else if (dataIssue) {
+    // The rules read a daily trend whose prices have stopped updating: record the signal, trade nothing.
+    status = "SKIPPED";
+    reason = dataIssue;
   }
 
   const inserted = await db.query<{ id: string }>(
@@ -530,7 +561,8 @@ export async function runDeployments({ db, now = new Date(), deps = databaseRunn
         await manageOpenTrades(db, deps, { deployment, instrument, prepared, entryMs: compiled.entryMs, toIndex: latest.index, rates }, summary);
         if (deployment.status === "active") {
           await recordMarketCheck(db, deployment.id, instrument.symbol, prepared, latest.index, now);
-          await handleEntry(db, deps, { deployment, instrument, prepared, compiled, now, rates }, summary);
+          const dataIssue = await cache.staleDailyReason(deployment.definition_hash, deployment.definition, instrument, now.getTime());
+          await handleEntry(db, deps, { deployment, instrument, prepared, compiled, now, rates, dataIssue }, summary);
         }
       } catch (error) {
         summary.errors.push({ deploymentId: deployment.id, symbol, error: error instanceof Error ? error.message : String(error) });

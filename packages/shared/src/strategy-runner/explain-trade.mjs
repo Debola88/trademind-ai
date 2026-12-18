@@ -28,7 +28,7 @@ export function explainTrade(trade) {
   const reason = (trade.exitReason ?? "").toLowerCase();
   const pip = getInstrument(trade.symbol)?.pipSize ?? null;
   const stopDistance = Math.abs(trade.entry - trade.stop);
-  const stopText = pip ? `${(stopDistance / pip).toFixed(1)} ${trade.symbol.includes("/") ? "pips" : "points"}` : `${stopDistance}`;
+  const stopText = pip ? `${(stopDistance / pip).toFixed(1)} ${trade.symbol.includes("/") ? "pips" : "points"}` : `${Number(stopDistance.toPrecision(5))}`;
   const heldMs = trade.closedAt ? Date.parse(trade.closedAt) - Date.parse(trade.openedAt) : null;
 
   if (trade.pnl >= 0) {

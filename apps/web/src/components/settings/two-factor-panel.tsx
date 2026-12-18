@@ -203,7 +203,7 @@ export function TwoFactorPanel() {
           {view.status.enabledAt && (
             <div className="settings-info">
               <span>Turned on</span>
-              <strong>{new Date(view.status.enabledAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</strong>
+              <strong>{new Date(view.status.enabledAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</strong>
             </div>
           )}
           <div className="settings-info">

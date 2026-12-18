@@ -20,6 +20,13 @@ import { positionSize } from "../instruments/sizing.mjs";
  *   lossToday: number,
  * }} input
  */
+/** A price for a message: no more digits than a person can use (1.07599536 reads as 1.07600). */
+export function shortPrice(value) {
+  if (!Number.isFinite(value)) return String(value);
+  const size = Math.abs(value);
+  return value.toFixed(size >= 1000 ? 1 : size >= 100 ? 2 : size >= 10 ? 3 : 5);
+}
+
 export function planBrokerOrder(input) {
   const { instrument, signal, quote, balance, limits } = input;
   if (!(balance > 0)) return { ok: false, reason: "The broker account has no balance." };
@@ -40,7 +47,7 @@ export function planBrokerOrder(input) {
   // different scales, and no order may be sized from them.
   const scale = entry / stopLoss;
   if (!(scale > 0.5 && scale < 2)) {
-    return { ok: false, reason: `The broker's price (${entry}) is on a different scale from the strategy's stop (${stopLoss}). This market may be quoted in other units on this account, so no order was placed.` };
+    return { ok: false, reason: `The broker's price (${shortPrice(entry)}) is on a different scale from the strategy's stop (${shortPrice(stopLoss)}). This market may be quoted in other units on this account, so no order was placed.` };
   }
   const levelsValid = isLong
     ? stopLoss < entry && (takeProfit === null || takeProfit > entry)

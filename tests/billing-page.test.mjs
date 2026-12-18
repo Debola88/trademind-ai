@@ -56,7 +56,7 @@ test("the plan comparison is generated from the limits the server enforces", () 
   assert.equal(rows["Entry charts"].free, "1-hour, 4-hour, daily");
   assert.equal(rows["Entry charts"].pro, "15-minute, 1-hour, 4-hour, daily");
   assert.equal(rows["History for entry charts"].free, "12 months");
-  assert.equal(rows["History for entry charts"].pro, "10 years");
+  assert.match(rows["History for entry charts"].pro, /All stored prices/);
   assert.equal(rows["Tests per month"].free, String(PLAN_LIMITS.free.testsPerMonth));
   assert.equal(rows["Tests per month"].pro, "Unlimited");
   assert.equal(rows["Saved strategies"].free, String(PLAN_LIMITS.free.savedStrategies));

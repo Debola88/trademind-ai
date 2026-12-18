@@ -190,6 +190,10 @@
       "types": "./src/tester/entitlements.d.mts",
       "import": "./src/tester/entitlements.mjs"
     },
+    "./tester/coverage": {
+      "types": "./src/tester/coverage.d.mts",
+      "import": "./src/tester/coverage.mjs"
+    },
     "./tester/candle-codec": {
       "types": "./src/tester/candle-codec.d.mts",
       "import": "./src/tester/candle-codec.mjs"

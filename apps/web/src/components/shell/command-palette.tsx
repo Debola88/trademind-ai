@@ -149,6 +149,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </Command.Group>
           ))}
+          {/* Pages that share a menu entry (or were retired from the menu) can still be reached by search. */}
+          <Command.Group heading="more pages">
+            {(["market-analysis", "trade-history", "strategy-builder", "backtesting"] as const).map((id) => (
+              <Command.Item key={id} className={item} value={`page ${pageTitle[id]}`} onSelect={() => run(pageRouteMap[id])}>
+                {pageTitle[id]}
+              </Command.Item>
+            ))}
+          </Command.Group>
         </Command.List>
         <div className="flex items-center gap-3 border-t border-zinc-800 px-3 py-2 text-[10px] text-zinc-500">
           <span className="inline-flex items-center gap-1"><CornerDownLeft size={11} aria-hidden="true" /> open</span>

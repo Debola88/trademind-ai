@@ -271,10 +271,15 @@ async function healthByDeployment(user: AuthUser, deployments: Deployment[], wit
   if (!deps.forwardTestInputs) return health;
   for (const deployment of deployments) {
     if (deployment.status === "stopped") continue;
-    const inputs = await deps.forwardTestInputs(user.id, deployment.id);
+    // The health light is extra information: if it cannot be worked out, the page still loads without it.
+    const inputs = await deps.forwardTestInputs(user.id, deployment.id).catch((error) => {
+      console.error("Strategy health could not be calculated.", error);
+      return undefined;
+    });
+    if (inputs === undefined) continue;
     const backtest = inputs?.backtest ?? null;
     const liveR = inputs?.liveR ?? [];
-    health[deployment.id] = { ...strategyHealth(backtest, liveR, deployment), ...(withCurve ? { curve: healthCurve(backtest, liveR) } : {}) };
+    health[deployment.id] = { ...strategyHealth(backtest, liveR, deployment, inputs?.manualR ?? []), ...(withCurve ? { curve: healthCurve(backtest, liveR) } : {}) };
   }
   return health;
 }

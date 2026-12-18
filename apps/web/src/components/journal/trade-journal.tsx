@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMoney } from "@/lib/format/money";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BookOpenCheck, CheckCircle2, Info, Lock, PencilLine } from "lucide-react";
@@ -15,8 +16,8 @@ type JournalData = { trades: JournalTrade[]; reviewed: number; closed: number; i
 type Filter = "todo" | "reviewed" | "all";
 
 const labelOf = (list: readonly { id: string; label: string }[], id: string) => list.find((item) => item.id === id)?.label ?? id;
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const money = (value: number, currency: string) => `${value >= 0 ? "+" : "−"}${currency === "USD" ? "$" : `${currency} `}${Math.abs(value).toFixed(2)}`;
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const money = (value: number, currency: string) => formatMoney(value, currency);
 const rText = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(2)}R`;
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {

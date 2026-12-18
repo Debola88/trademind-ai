@@ -2,8 +2,8 @@
 // one-line description. Adding a page means adding it here (and to PageId).
 
 import {
-  BrainCircuit, CandlestickChart, ClipboardCheck, CreditCard, FileChartColumn, FlaskConical, History,
-  Gauge, Landmark, LayoutDashboard, Layers, MessagesSquare, PieChart, Settings, SlidersHorizontal, Wallet,
+  BrainCircuit, CandlestickChart, ClipboardCheck, CreditCard, FlaskConical, History,
+  Gauge, Landmark, LayoutDashboard, Layers, MessagesSquare, PieChart, Settings, Wallet,
 } from "lucide-react";
 import type { PageId } from "@trademind/shared/trademind-types";
 
@@ -42,13 +42,11 @@ export const navGroups = [
     label: "TRADE",
     items: [
       { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
-      { id: "ai-signals" as const, label: "Technical Signals", icon: BrainCircuit },
-      { id: "market-analysis" as const, label: "Market Analysis", icon: CandlestickChart },
+      { id: "ai-signals" as const, label: "Signals & Analysis", icon: BrainCircuit },
       { id: "approvals" as const, label: "Approvals", icon: ClipboardCheck },
-      { id: "positions" as const, label: "Positions", icon: Landmark },
+      { id: "positions" as const, label: "Positions & History", icon: Landmark },
       { id: "execution" as const, label: "Execution Quality", icon: Gauge },
       { id: "paper-trading" as const, label: "Paper Trading", icon: Wallet },
-      { id: "trade-history" as const, label: "Trade History", icon: History },
     ],
   },
   {
@@ -60,15 +58,8 @@ export const navGroups = [
       { id: "portfolio-lab" as const, label: "Portfolio Lab", icon: PieChart },
     ],
   },
-  {
-    // The original hand-coded tools, kept while their features move to the
-    // pages above. The official strategies are now presets in My Strategies.
-    label: "CLASSIC TOOLS",
-    items: [
-      { id: "strategy-builder" as const, label: "Official Signal Settings", icon: SlidersHorizontal },
-      { id: "backtesting" as const, label: "Classic Backtest", icon: FileChartColumn },
-    ],
-  },
+  // The classic tools (Official Signal Settings, Classic Backtest) are retired from the menu: their features live in
+  // My Strategies and the Strategy Tester. Their pages still open from direct links (the Overview points to one).
   {
     // Shown only while the community feature is switched on (see Sidebar).
     label: "COMMUNITY",
@@ -137,5 +128,11 @@ export const PAGES_WITHOUT_MARKET_FEED = new Set<PageId>([
 
 /** The nav entry to highlight: a page's own entry, or its parent's. */
 export function isNavItemActive(itemId: PageId, page: PageId) {
-  return page === itemId || (itemId === "strategies" && page === "strategy-new");
+  return (
+    page === itemId ||
+    (itemId === "strategies" && page === "strategy-new") ||
+    // Pages merged into one menu entry (their own pages still open; see RELATED_PAGES).
+    (itemId === "ai-signals" && page === "market-analysis") ||
+    (itemId === "positions" && page === "trade-history")
+  );
 }

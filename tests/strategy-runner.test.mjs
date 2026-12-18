@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runDeployments } from "../apps/api/src/lib/strategy-runner/run.ts";
+import { runDeployments, usesDailySeries } from "../apps/api/src/lib/strategy-runner/run.ts";
 import { hashDefinition } from "../apps/api/src/lib/tester-store.ts";
 import { evaluateLatestSignal, planPaperEntry, walkOpenTrade } from "../packages/shared/src/strategy-runner/live.mjs";
 import { compileStrategy } from "../packages/shared/src/strategy-dsl/interpreter.mjs";
@@ -239,4 +239,43 @@ test("walking a trade honours time stops counted from the fill candle", () => {
   });
   assert.equal(walked.closed?.reason, "Time stop");
   assert.equal(walked.closed?.index, 22);
+});
+
+test("a strategy that reads a daily trend does not trade when the daily prices have stopped updating", async () => {
+  const dailyDefinition = {
+    ...definition,
+    series: { close: { type: "price", field: "close" }, trend: { type: "sma", period: 3, timeframe: "D1" } },
+  };
+  assert.equal(usesDailySeries(dailyDefinition, "H1"), true);
+  assert.equal(usesDailySeries(definition, "H1"), false);
+  assert.equal(usesDailySeries(definition, "D1"), true);
+
+  const day = 86_400_000;
+  const stale = Array.from({ length: 30 }, (_, i) => ({ time: new Date(START - (40 - i) * day).toISOString(), open: 1.1, high: 1.11, low: 1.09, close: 1.1 }));
+  const fresh = Array.from({ length: 30 }, (_, i) => ({ time: new Date(START + 2 * day - (29 - i) * day).toISOString(), open: 1.1, high: 1.11, low: 1.09, close: 1.1 }));
+  const run = async (dailyCandles) => {
+    const db = fakeDatabase();
+    Object.assign(db, {});
+    const withDaily = deps(candles(60), firstNow);
+    withDaily.loadCandles = async (_symbol, timeframe) => (timeframe === "1day" ? dailyCandles : candles(60));
+    // The fake database serves the plain definition; swap in the daily one.
+    const original = db.query.bind(db);
+    db.query = async (sql, params) => {
+      const result = await original(sql, params);
+      if (sql.includes("FROM strategy_deployments AS d")) {
+        return { rows: [{ ...result.rows[0], definition: dailyDefinition, definition_hash: hashDefinition(dailyDefinition) }] };
+      }
+      return result;
+    };
+    const summary = await runDeployments({ db, now: firstNow, deps: withDaily });
+    return { db, summary };
+  };
+  const old = await run(stale);
+  assert.equal(old.db.state.trades.length, 0, "no trade on a stale daily trend");
+  if (old.db.state.signals.length > 0) {
+    assert.equal(old.db.state.signals[0].status, "SKIPPED");
+    assert.match(old.db.state.signals[0].reason, /daily prices for EUR\/USD stop on/);
+  }
+  const current = await run(fresh);
+  assert.ok(!current.db.state.signals.some((signal) => /daily prices/.test(signal.reason ?? "")), "current daily prices are not flagged");
 });

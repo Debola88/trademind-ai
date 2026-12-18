@@ -86,7 +86,7 @@ export function KillSwitch() {
         aria-label={state.halted ? "Trading is stopped. Resume trading" : "Stop all trading"}
       >
         <OctagonX size={14} aria-hidden="true" />
-        <span className="hidden sm:inline">{state.halted ? "Trading stopped" : "Stop trading"}</span>
+        <span>{state.halted ? "Stopped" : "Stop"}<span className="hidden sm:inline"> trading</span></span>
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-110">

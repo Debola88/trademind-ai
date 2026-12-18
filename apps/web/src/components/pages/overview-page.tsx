@@ -39,7 +39,7 @@ export function Dashboard({
       <div className="metrics-grid">
         <MetricCard
           label="Open paper positions"
-          value={String(positions.length).padStart(2, "0")}
+          value={String(positions.length)}
           change="Paper only"
           icon={Wallet}
           foot="Practice trades, no real money"
@@ -54,7 +54,7 @@ export function Dashboard({
         />
         <MetricCard
           label="Setups found"
-          value={String(actionableSignals).padStart(2, "0")}
+          value={String(actionableSignals)}
           icon={Target}
           foot="By the official strategy, on closed candles"
           tone="cyan"

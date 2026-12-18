@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate, formatDateTime } from "@/lib/client/format";
 import { BRAND_NAME } from "@trademind/shared/brand";
 import { getInstrument } from "@trademind/shared/instruments/registry";
 import { useEffect, useState } from "react";
@@ -223,6 +224,8 @@ export function CandlestickChartView({
           symbol: pair,
           timeframe,
         });
+        // On a phone a month of intraday candles is too dense to read: start with about ten days.
+        if (typeof window !== "undefined" && window.innerWidth < 640 && timeframe !== "1D" && timeframe !== "1day") params.set("days", "10");
 
         const response = await fetch(
           `/api/market?${params.toString()}`,
@@ -362,7 +365,7 @@ export function CandlestickChartView({
       return time;
     }
 
-    return parsed.toLocaleString(undefined, {
+    return parsed.toLocaleString("en-GB", {
       year: "numeric",
       month: "short",
       day: "2-digit",
@@ -646,7 +649,7 @@ export function PositionsTable({
             key={p.id}
             market={p.pair}
             side={p.side === "Long" ? "long" : "short"}
-            status={p.status === "OPEN" ? "Open" : `Closed${p.closedAt ? ` · ${new Date(p.closedAt).toLocaleDateString()}` : ""}`}
+            status={p.status === "OPEN" ? "Open" : `Closed${p.closedAt ? ` · ${formatDate(p.closedAt)}` : ""}`}
             fields={[
               { label: "Entry", value: p.entry },
               { label: "Current", value: p.current },
@@ -677,7 +680,7 @@ export function PositionsTable({
               <tr key={p.id}>
                 <td>
                   <strong className="table-pair">{p.pair}</strong>
-                  <small>{p.status === "OPEN" ? "Open paper trade" : `Closed · ${p.closedAt ? new Date(p.closedAt).toLocaleString() : ""}`}</small>
+                  <small>{p.status === "OPEN" ? "Open paper trade" : `Closed · ${p.closedAt ? formatDateTime(p.closedAt) : ""}`}</small>
                 </td>
                 <td>
                   <span className={cx("direction-pill", p.side.toLowerCase())}>

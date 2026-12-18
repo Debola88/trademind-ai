@@ -204,6 +204,8 @@ export function Sidebar({ page, collapsed, onToggleCollapsed, mobileOpen, onClos
                     <Link
                       key={item.id}
                       href={pageRouteMap[item.id]}
+                      // Menu pages load when opened, not all at once in the background.
+                      prefetch={false}
                       title={collapsed ? item.label : undefined}
                       onClick={() => onNavigate(item.id)}
                       className={cx("nav-item", active && "active")}
@@ -239,7 +241,8 @@ export function Sidebar({ page, collapsed, onToggleCollapsed, mobileOpen, onClos
               <Button variant="ghost" size="icon" className={iconButton} aria-label="Open settings" onClick={onOpenSettings}>
                 <Settings size={16} />
               </Button>
-              <Button variant="ghost" size="icon" className={iconButton} aria-label="Sign out" disabled={signingOut} onClick={onSignOut}>
+              {/* The top bar has Sign out from tablet width up; on a phone it lives here. */}
+              <Button variant="ghost" size="icon" className={`${iconButton} sm:hidden`} aria-label="Sign out" disabled={signingOut} onClick={onSignOut}>
                 <LogOut size={16} />
               </Button>
             </div>

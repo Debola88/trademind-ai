@@ -50,7 +50,7 @@ export function AccountStatusCard() {
 
   return (
     <div className="feed-card">
-      <div className="feed-heading">
+      <div className="feed-heading max-[760px]:hidden">
         <span className="status-dot" />
         <span>YOUR ACCOUNT</span>
       </div>
@@ -58,7 +58,8 @@ export function AccountStatusCard() {
         <span>Plan</span>
         <strong>{overview ? describePlan(overview) : "…"}</strong>
       </div>
-      <div className="feed-line">
+      {/* On a phone the card is one row (plan and trading state) so the menu keeps its height. */}
+      <div className="feed-line max-[760px]:hidden">
         <span>Brokers</span>
         <strong>{overview ? describeConnections(overview.connections) : "…"}</strong>
       </div>

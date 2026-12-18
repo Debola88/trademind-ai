@@ -91,8 +91,10 @@ export function comparisonRows(
     return cfds > 0 ? `${fx} FX pairs, ${cfds} CFD markets` : `${fx} FX pairs`;
   };
   const frames = (plan: PlanLimits) => plan.entryTimeframes.map((frame) => TIMEFRAME_WORDS[frame] ?? frame).join(", ");
+  // What is stored, not the plan ceiling: daily prices keep about 4 years (1,000 candles) and hourly about 1.5
+  // (10,000 candles), see marketCandleRetentionLimits. The ceiling only matters if more is ever stored.
   const history = (plan: PlanLimits) =>
-    plan.historyDays >= 365 * 2 ? `${Math.round(plan.historyDays / 365)} years` : `${Math.round(plan.historyDays / 30)} months`;
+    plan.historyDays >= 365 * 2 ? "All stored prices: about 4 years daily, 1.5 years hourly" : `${Math.round(plan.historyDays / 30)} months`;
   return [
     { label: "Markets", free: pairs(plans.free), pro: pairs(plans.pro) },
     { label: "Entry charts", free: frames(plans.free), pro: frames(plans.pro) },

@@ -628,6 +628,8 @@ export type LatestTest = {
   avgR: number | null;
   profitFactor: number | null;
   gatePassed: boolean | null;
+  /** How each market in the test did: the pass above is for these markets together, not for any other. */
+  byMarket: Array<{ market: string; avgR: number | null; trades: number }>;
 };
 
 /**
@@ -644,15 +646,18 @@ export async function latestTestsByStrategy(userId: string, db: Db = getPool()):
     avg_r: string | null;
     profit_factor: string | null;
     gate_passed: boolean | null;
+    by_pair: Array<{ key?: string; summary?: { trades?: number; avgR?: number | null } }> | null;
   }>(
     `SELECT DISTINCT ON (v.strategy_id)
             v.strategy_id, r.id, v.definition_hash, r.created_at,
             r.report->>'tradeCount' AS trade_count,
             r.report->'pooled'->>'avgR' AS avg_r,
             r.report->'pooled'->>'profitFactor' AS profit_factor,
-            (r.report->'gate'->>'passed')::boolean AS gate_passed
+            (r.report->'gate'->>'passed')::boolean AS gate_passed,
+            r.report->'byPair' AS by_pair
        FROM tester_runs r JOIN tester_strategy_versions v ON v.id = r.version_id
-      WHERE r.user_id = $1 AND r.status = 'completed' AND v.strategy_id IS NOT NULL
+      -- Robustness checks and the like are not the strategy's test.
+      WHERE r.user_id = $1 AND r.status = 'completed' AND v.strategy_id IS NOT NULL AND r.settings->>'check' IS NULL AND r.report ? 'pooled'
       ORDER BY v.strategy_id, r.created_at DESC`,
     [userId],
   );
@@ -668,6 +673,9 @@ export async function latestTestsByStrategy(userId: string, db: Db = getPool()):
         avgR: number(row.avg_r),
         profitFactor: number(row.profit_factor),
         gatePassed: row.gate_passed,
+        byMarket: (Array.isArray(row.by_pair) ? row.by_pair : []).flatMap((pair) =>
+          typeof pair?.key === "string" ? [{ market: pair.key, avgR: typeof pair.summary?.avgR === "number" ? pair.summary.avgR : null, trades: Number(pair.summary?.trades ?? 0) }] : [],
+        ),
       },
     ]),
   );

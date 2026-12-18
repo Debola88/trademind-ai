@@ -147,21 +147,21 @@ export function SignalsPage({
       <div className="metrics-grid compact-metrics">
         <MetricCard
           label="Markets analysed"
-          value={String(signals.length).padStart(2, "0")}
+          value={String(signals.length)}
           icon={Activity}
           foot={`${signals.filter((signal) => signal.marketOpen !== false).length} open now`}
           tone="blue"
         />
         <MetricCard
           label="Waiting for entry"
-          value={String(signals.filter((signal) => signal.entryStatus === "MONITORING" || signal.entryStatus === "UPCOMING").length).padStart(2, "0")}
+          value={String(signals.filter((signal) => signal.entryStatus === "MONITORING" || signal.entryStatus === "UPCOMING").length)}
           icon={Clock3}
           foot="Fresh monitor data; entry not yet confirmed"
           tone="amber"
         />
         <MetricCard
           label="Rule-qualified setups"
-          value={String(signals.filter((signal) => signal.entryStatus === "READY").length).padStart(2, "0")}
+          value={String(signals.filter((signal) => signal.entryStatus === "READY").length)}
           icon={ShieldCheck}
           foot="Rules met in a live entry zone; unproven, not advice"
           tone="green"

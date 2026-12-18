@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { refreshMarketData } from "../apps/api/scripts/refresh-market-data.mjs";
+import { refreshMarketData, weekdayHoursBetween } from "../apps/api/scripts/refresh-market-data.mjs";
 import { getInstrument } from "../packages/shared/src/instruments/registry.mjs";
 import { currentSession, openMinutesBetween } from "../packages/shared/src/instruments/trading-hours.mjs";
 
@@ -157,11 +157,11 @@ test("a one-off server error while reading the stored candles is retried, for an
   }
 });
 
-test("daily candles keep the clock-time limit; intraday alerts say how many hours were trading time", async () => {
-  // Wednesday 9 Dec 18:00 UTC, US market open: a daily candle 45 hours old is missing a day.
+test("daily candles are judged in weekday hours; intraday alerts say how many hours were trading time", async () => {
+  // Wednesday 9 Dec 18:00 UTC, US market open: a daily candle 60 hours old is missing two days.
   const wednesday = new Date("2026-12-09T18:00:00.000Z");
-  await withApi({ ingest: () => ok, latest: () => new Date(wednesday.getTime() - 45 * 3_600_000).toISOString() }, async () => {
-    await assert.rejects(refreshMarketData(options({ symbols: ["AAPL"], now: wednesday, schedule: "manual-1day" })), /AAPL 1day: Latest stored candle is 45\.0 hours old \(maximum 40\)/);
+  await withApi({ ingest: () => ok, latest: () => new Date(wednesday.getTime() - 60 * 3_600_000).toISOString() }, async () => {
+    await assert.rejects(refreshMarketData(options({ symbols: ["AAPL"], now: wednesday, schedule: "manual-1day" })), /AAPL 1day: Latest stored candle is 60\.0 hours old \(maximum 52\)/);
   });
   // A 4h stock candle three days old during trading: the message gives both numbers.
   await withApi({ ingest: () => ok, latest: () => new Date(wednesday.getTime() - 72 * 3_600_000).toISOString() }, async () => {
@@ -169,5 +169,32 @@ test("daily candles keep the clock-time limit; intraday alerts say how many hour
       refreshMarketData(options({ symbols: ["AAPL"], now: wednesday, schedule: "manual-4h" })),
       /AAPL 4h: Latest stored candle is 72\.0 hours old, \d+\.\d of them while the market was open \(maximum 10 open hours\)/,
     );
+  });
+});
+
+test("weekday hours skip Saturdays and Sundays", () => {
+  const at = (iso) => new Date(iso);
+  assert.equal(weekdayHoursBetween(at("2026-12-11T00:00:00Z"), at("2026-12-12T00:00:00Z")), 24, "all of Friday");
+  assert.equal(weekdayHoursBetween(at("2026-12-11T00:00:00Z"), at("2026-12-14T00:27:00Z")), 24 + 0.45, "Friday's candle on Monday just after midnight");
+  assert.equal(weekdayHoursBetween(at("2026-12-12T06:00:00Z"), at("2026-12-13T20:00:00Z")), 0, "a weekend alone");
+  assert.equal(weekdayHoursBetween(at("2026-12-14T00:00:00Z"), at("2026-12-14T00:00:00Z")), 0);
+});
+
+test("the daily run refreshes markets that are closed at 00:27 UTC, and a stale daily candle on one is reported", async () => {
+  // Tuesday 00:27 UTC: London and Frankfurt are closed, which used to skip them and leave their daily candles to go stale.
+  const tuesday = new Date("2026-12-15T00:27:00.000Z");
+  const seen = [];
+  await withApi({ ingest: (symbol) => { seen.push(symbol); return ok; }, latest: () => new Date(tuesday.getTime() - 24 * 3_600_000).toISOString() }, async () => {
+    await refreshMarketData(options({ symbols: ["UK100", "GER40", "BRENT", "AAPL"], now: tuesday, schedule: "27 0 * * *" }));
+  });
+  assert.deepEqual(seen.sort(), ["AAPL", "BRENT", "GER40", "UK100"]);
+  // The same market with a candle from 17 days ago is a failure, not a silent "succeeded".
+  await withApi({ ingest: () => ok, latest: () => "2026-11-30T00:00:00.000Z" }, async () => {
+    await assert.rejects(refreshMarketData(options({ symbols: ["UK100"], now: tuesday, schedule: "27 0 * * *" })), /UK100 1day: Latest stored candle is .* hours old/);
+  });
+  // Monday just after midnight with Friday's candle is on time.
+  const monday = new Date("2026-12-14T00:27:00.000Z");
+  await withApi({ ingest: () => ok, latest: () => "2026-12-11T00:00:00.000Z" }, async () => {
+    await refreshMarketData(options({ symbols: ["UK100"], now: monday, schedule: "27 0 * * *" }));
   });
 });

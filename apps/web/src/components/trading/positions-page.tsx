@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMoney } from "@/lib/format/money";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { getInstrument } from "@trademind/shared/instruments/registry";
 import { brokersApi, type OrderView } from "@/lib/client/brokers-api";
@@ -54,7 +55,7 @@ const td = "px-2 py-2 text-[11px] text-zinc-300";
 const tdNum = `${td} text-right font-mono tabular-nums`;
 
 const signed = (value: number | null, currency: string) =>
-  value === null ? "–" : `${value > 0 ? "+" : value < 0 ? "−" : ""}${currency} ${Math.abs(value).toFixed(2)}`;
+  value === null ? "–" : formatMoney(value, currency);
 
 const STATE_LABEL: Record<string, string> = {
   closed: "Closed", rejected: "Rejected", expired: "Expired", failed: "Failed", cancelled: "Cancelled", approved: "Placing", submitted: "Placing", open: "Open", pending_approval: "Awaiting approval",
@@ -69,6 +70,8 @@ export function PositionsPage() {
   useErrorToast(error);
   const [busy, setBusy] = useState<string | null>(null);
   const [chartFor, setChartFor] = useState<string | null>(null);
+  // The phone list shows ten orders at a time; the desktop table scrolls inside its own box.
+  const [recentShown, setRecentShown] = useState(10);
   const toggleChart = (id: string) => setChartFor((current) => (current === id ? null : id));
 
   const load = useCallback(async () => {
@@ -191,7 +194,7 @@ export function PositionsPage() {
           <>
             <ul className="mt-2 space-y-2 sm:hidden">
               {recent.length === 0 && <li className="py-8 text-center text-[11px] text-zinc-500">No orders yet.</li>}
-              {recent.map((order) => {
+              {recent.slice(0, recentShown).map((order) => {
                 const chart = chartOf(order);
                 const pnl = order.realizedPnl ?? 0;
                 return (
@@ -214,6 +217,11 @@ export function PositionsPage() {
                 );
               })}
             </ul>
+            {recent.length > recentShown && (
+              <div className="mt-2 text-center sm:hidden">
+                <Button size="sm" variant="secondary" onClick={() => setRecentShown((count) => count + 10)}>Show more ({recent.length - recentShown} left)</Button>
+              </div>
+            )}
             <div className="mt-2 hidden max-h-120 overflow-auto sm:block">
               <table className="w-full min-w-180">
                 <thead className="sticky top-0 bg-[var(--surface)]"><tr><th className={th}>Created</th><th className={th}>Market</th><th className={th}>Side</th><th className={thNum}>Fill</th><th className={thNum}>Exit</th><th className={thNum}>Result</th><th className={th}>Outcome</th><th className={th}><span className="sr-only">Chart</span></th></tr></thead>

@@ -41,6 +41,9 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
 
   return (
     <div className="settings-layout">
+      <NotificationsPanel />
+      <ConnectionsPanel />
+      <RiskCapsPanel />
       <section className="panel">
         <PanelTitle
           title="Data & safety"
@@ -72,9 +75,6 @@ export function SettingsPage({ accountEmail }: { accountEmail: string }) {
           </p>
         </div>
       </section>
-      <NotificationsPanel />
-      <ConnectionsPanel />
-      <RiskCapsPanel />
       <TeamPanel />
       <TwoFactorPanel />
       <MarketsPanel />

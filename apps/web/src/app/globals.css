@@ -2008,6 +2008,15 @@
   }
 
   /* Button-only and full-width cells (empty states, an opened chart) stand alone. */
+  /* A table marked .stack-title shows its first cell as the card's heading, without its column label. */
+  table.stack-table.stack-title tbody td:first-child[data-label]::before {
+    display: none;
+  }
+  table.stack-table.stack-title tbody td:first-child {
+    display: block;
+    font-size: 13px;
+  }
+
   table.stack-table tbody td[data-label=""] {
     display: block;
     text-align: left;
@@ -2173,5 +2182,22 @@
     textarea {
       font-size: 16px !important;
     }
+  }
+}
+
+/*
+ * Touch screens: controls are at least 40px tall (44px in the top bar) so they can be tapped reliably.
+ * Mouse and trackpad layouts are unchanged.
+ */
+@media (pointer: coarse) {
+  .topbar button,
+  .topbar [role="button"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  main button:not([data-compact]),
+  main select,
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+    min-height: 40px;
   }
 }

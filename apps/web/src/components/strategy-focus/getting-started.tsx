@@ -26,7 +26,7 @@ function stepsFor(overview: StrategiesOverview): Step[] {
     },
     {
       title: "Test it on history",
-      body: "See how the rules would have done on years of prices they were not shaped around, with spread, slippage and commission included.",
+      body: "See how the rules would have done on stored price history they were not shaped around, with spread, slippage and commission included.",
       done: Boolean(tested),
       // Their newest strategy, opened in the tester rather than the official default.
       href: strategies[0] ? `/tester?strategy=${strategies[0].id}` : "/tester",

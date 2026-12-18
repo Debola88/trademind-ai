@@ -295,7 +295,7 @@ export async function closePaperTrade(sessionId: string, id: string) {
       await client.query(
         `UPDATE paper_trades
          SET status = 'CLOSED', closed_at = now(), close_price = $1,
-             pnl_usd = $2
+             pnl_usd = $2, exit_reason = 'Closed by you'
          WHERE id = $3 AND status = 'OPEN'`,
         [closePrice, pnl, id],
       );

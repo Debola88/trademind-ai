@@ -13,13 +13,14 @@ const LIGHT: Record<HealthLevel, { dot: string; text: string }> = {
   on_track: { dot: "bg-emerald-400", text: "text-emerald-300" },
   watch: { dot: "bg-amber-400", text: "text-amber-300" },
   off_track: { dot: "bg-rose-400", text: "text-rose-300" },
+  losing_test: { dot: "bg-orange-400", text: "text-orange-300" },
   early: { dot: "bg-sky-400", text: "text-sky-300" },
   waiting: { dot: "bg-zinc-500", text: "text-zinc-400" },
   untested: { dot: "bg-zinc-500", text: "text-zinc-400" },
   signals: { dot: "bg-zinc-500", text: "text-zinc-400" },
 };
 // Problems first.
-const ORDER: HealthLevel[] = ["off_track", "watch", "early", "on_track", "waiting", "untested", "signals"];
+const ORDER: HealthLevel[] = ["off_track", "losing_test", "watch", "early", "on_track", "waiting", "untested", "signals"];
 const MODE: Record<Deployment["mode"], string> = { signals: "Signals", paper: "Paper", broker: "Broker" };
 const pct = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(Math.round(value * 10) / 10)}%`;
 
@@ -86,7 +87,7 @@ export function StrategyHealthCard() {
   }, []);
 
   if (!rows || rows.length === 0) return null;
-  const needsLook = rows.filter((row) => row.health.level === "watch" || row.health.level === "off_track").length;
+  const needsLook = rows.filter((row) => row.health.level === "watch" || row.health.level === "off_track" || row.health.level === "losing_test").length;
 
   return (
     <section className="panel" aria-label="Strategy health">

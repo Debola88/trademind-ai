@@ -95,6 +95,49 @@ function reportPdfDetails(
   };
 }
 
+type TesterStep = "choose" | "edit" | "test" | "results";
+
+const STEPS: Array<{ id: TesterStep; label: string }> = [
+  { id: "choose", label: "Choose" },
+  { id: "edit", label: "Edit" },
+  { id: "test", label: "Test" },
+  { id: "results", label: "Results" },
+];
+
+/** The four steps of the tester, always visible, so a long page never hides where you are. */
+function StepBar({ step, onStep, hasResults, running }: { step: TesterStep; onStep: (next: TesterStep) => void; hasResults: boolean; running: boolean }) {
+  return (
+    <nav aria-label="Tester steps" className="sticky top-0 z-20 -mx-1 flex gap-1 rounded-lg border border-zinc-800 bg-zinc-950/95 p-1 backdrop-blur">
+      {STEPS.map((item, index) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onStep(item.id)}
+          aria-current={step === item.id ? "step" : undefined}
+          className={cx(
+            "flex-1 rounded-md px-2 py-2 text-xs font-medium transition-colors",
+            step === item.id ? "bg-brand-400/15 text-brand-200" : "text-zinc-400 hover:text-zinc-200",
+          )}
+        >
+          <span className="mr-1 font-mono text-[10px] text-zinc-500">{index + 1}</span>
+          {item.label}
+          {item.id === "test" && running ? " …" : ""}
+          {item.id === "results" && hasResults && step !== "results" ? " ●" : ""}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function StepButtons({ back, next }: { back?: { label: string; onClick: () => void }; next?: { label: string; onClick: () => void } }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      {back ? <Button variant="outline" size="sm" onClick={back.onClick}>{back.label}</Button> : <span />}
+      {next ? <Button size="sm" onClick={next.onClick}>{next.label}</Button> : null}
+    </div>
+  );
+}
+
 export function TesterPage() {
   const [presetId, setPresetId] = useState<string | null>(STRATEGY_PRESETS[0].id);
   // Pro presets load from the server; the newest choice wins, and its error shows under the presets.
@@ -107,6 +150,8 @@ export function TesterPage() {
   const [definitionText, setDefinitionText] = useState(() => toJson(STRATEGY_PRESETS[0]));
   const [syntaxError, setSyntaxError] = useState<string | null>(null);
   const [tab, setTab] = useState<"builder" | "json">("builder");
+  // The page is long, so it is shown one step at a time: choose a starting point, edit the rules, run the test, read the results.
+  const [step, setStep] = useState<TesterStep>("choose");
   const [pairs, setPairs] = useState<string[]>(["EUR/USD"]);
   // Slippage the user's own broker fills showed; offered when the chosen markets have enough fills.
   const ownCosts = useOwnCosts();
@@ -337,6 +382,7 @@ export function TesterPage() {
         onResult: (result) => {
           setOutcome(result);
           setRunning(false);
+          setStep("results");
           const stored: StoredReport = {
             ...result.report,
             curve: downsampleCurve(cumulativeR(result.results)),
@@ -415,6 +461,7 @@ export function TesterPage() {
     setOutcome(null);
     setViewing(null);
     setStrategyError(null);
+    setStep("edit");
   }
 
   const removeStrategy = (strategy: SavedStrategy) =>
@@ -436,6 +483,7 @@ export function TesterPage() {
       if (!stored.report.gate) throw new Error("This test's stored report is incomplete, so it cannot be shown. Use its rules to run the test again.");
       setOutcome(null);
       setViewing(stored);
+      setStep("results");
     } catch (cause) {
       setHistoryError(messageOf(cause));
     } finally {
@@ -455,6 +503,7 @@ export function TesterPage() {
       applyDefinition(structuredClone(stored.definition));
       setOutcome(null);
       setViewing(null);
+      setStep("edit");
       setReusedLog(stored.report?.tradeLog ? { rules: JSON.stringify(stored.definition), log: stored.report.tradeLog } : null);
     } catch (cause) {
       setHistoryError(messageOf(cause));
@@ -465,6 +514,8 @@ export function TesterPage() {
 
   return (
     <div className="dashboard-stack">
+      <StepBar step={step} onStep={setStep} hasResults={Boolean(outcome || viewing)} running={running} />
+      <div className={step === "choose" ? "contents" : "hidden"}>
       <section className="panel">
         <PanelTitle
           title="Strategy Tester"
@@ -547,7 +598,10 @@ export function TesterPage() {
         onLoad={openStrategy}
         onDelete={(strategy) => void removeStrategy(strategy)}
       />
+      <StepButtons next={{ label: "Next: edit the rules", onClick: () => setStep("edit") }} />
+      </div>
 
+      <div className={step === "edit" ? "contents" : "hidden"}>
       <section className="panel">
         <PanelTitle
           title="Your strategy"
@@ -603,7 +657,11 @@ export function TesterPage() {
         </section>
       )}
 
-      <section className="panel">
+      <StepButtons back={{ label: "Back", onClick: () => setStep("choose") }} next={{ label: "Next: run the test", onClick: () => setStep("test") }} />
+      </div>
+
+      <div className={step === "test" ? "contents" : "hidden"}>
+      <section className="panel max-md:mb-16">
         <PanelTitle title="Run" subtitle="Each run uses unseen windows of the length below; nothing is tuned." />
         <div className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           {markets.status.name === "ready" ? (
@@ -643,15 +701,18 @@ export function TesterPage() {
               </span>
             </label>
           )}
-          {!running ? (
-            <Button onClick={() => void run()} disabled={!canRun}>
-              Run test
-            </Button>
-          ) : (
-            <Button variant="outline" onClick={cancel}>
-              Cancel
-            </Button>
-          )}
+          {/* On a phone the button stays at the bottom of the screen: the page is many screens long. */}
+          <div className="max-md:fixed max-md:inset-x-0 max-md:bottom-14 max-md:z-30 max-md:border-t max-md:border-zinc-800 max-md:bg-zinc-950/95 max-md:p-3 max-md:backdrop-blur max-md:[&>button]:h-11 max-md:[&>button]:w-full">
+            {!running ? (
+              <Button onClick={() => void run()} disabled={!canRun}>
+                Run test
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={cancel}>
+                Cancel
+              </Button>
+            )}
+          </div>
         </div>
         {/* The strategy check sits right under the button, where it explains why a run is blocked. */}
         <div className="mt-3">
@@ -691,7 +752,15 @@ export function TesterPage() {
           </p>
         )}
       </section>
+      {!running && <StepButtons back={{ label: "Back to the rules", onClick: () => setStep("edit") }} />}
+      </div>
 
+      <div className={step === "results" ? "contents" : "hidden"}>
+      {!outcome && !viewing && (
+        <section className="panel">
+          <p className="text-xs text-zinc-400">No report yet. Run a test, or open a past one below.</p>
+        </section>
+      )}
       {outcome && reportRules !== null && reportRules !== currentRules && (
         <p role="status" className="micro-disclaimer red">
           This report is for the previous version of your rules. Run the test again to see the effect of your changes.
@@ -808,6 +877,7 @@ export function TesterPage() {
         onView={(summary) => void viewRun(summary)}
         onReuseRules={(summary) => void reuseRules(summary)}
       />
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import type { ComparisonRow } from "@/lib/billing/format";
 import { formatPrice, PRO_PRICE, yearlySavingMonths, type Currency, type Interval } from "@/lib/launch/pricing";
+import { WaitlistForm } from "../waitlist-form";
 import styles from "./landing.module.css";
 
 type Props = {
@@ -56,7 +57,6 @@ export function PricingView({ currencies, signupOpen, billingOn, trialDays, rows
   const [interval, setInterval] = useState<Interval>("month");
   const price = PRO_PRICE[currency][interval];
   const saving = yearlySavingMonths(currency);
-  const start = signupOpen ? "/signup" : "/login";
 
   return (
     <>
@@ -85,8 +85,8 @@ export function PricingView({ currencies, signupOpen, billingOn, trialDays, rows
             <span className="text-[13px] text-[var(--dim)]">forever</span>
           </p>
           <p className="mt-2 h-4" aria-hidden="true" />
-          <Link href={start} className="mt-4 flex h-11 items-center justify-center rounded-lg border border-[var(--line-strong)] text-[14px] font-medium transition-colors hover:bg-white/[0.05]">
-            {signupOpen ? "Start free" : "Sign in"}
+          <Link href={signupOpen ? "/signup" : "#waitlist"} className="mt-4 flex h-11 items-center justify-center rounded-lg border border-[var(--line-strong)] text-[14px] font-medium transition-colors hover:bg-white/[0.05]">
+            {signupOpen ? "Start free" : "Join the waitlist"}
           </Link>
           <Bullets items={freeHighlights} />
         </article>
@@ -99,12 +99,20 @@ export function PricingView({ currencies, signupOpen, billingOn, trialDays, rows
             <span className="text-[13px] text-[var(--dim)]">/ {interval === "month" ? "month" : "year"}</span>
           </p>
           <p className="mt-2 h-4 text-[12px] text-[var(--lime)]">{interval === "year" ? `Save ${saving} months compared with monthly` : ""}</p>
-          <Link href={start} className="mt-4 flex h-11 items-center justify-center rounded-lg bg-[var(--lime)] text-[14px] font-semibold text-[#0b0d07] transition-opacity hover:opacity-90">
-            {signupOpen ? `Try Pro free for ${trialDays} days` : "Sign in"}
+          <Link href={signupOpen ? "/signup" : "#waitlist"} className="mt-4 flex h-11 items-center justify-center rounded-lg bg-[var(--lime)] text-[14px] font-semibold text-[#0b0d07] transition-opacity hover:opacity-90">
+            {signupOpen ? `Try Pro free for ${trialDays} days` : "Join the waitlist"}
           </Link>
           <Bullets items={proHighlights} />
         </article>
       </section>
+
+      {signupOpen ? null : (
+        <div id="waitlist" className="mx-auto mt-8 max-w-[920px] px-5 text-center sm:px-8">
+          <p className="mb-3 text-[13.5px] text-[var(--muted)]">Registration is closed for now. Leave your email and we will tell you when it opens.</p>
+          <WaitlistForm />
+          <p className="mt-3 text-[12.5px] text-[var(--dim)]">Already have an account? <Link href="/login" className="underline">Sign in</Link></p>
+        </div>
+      )}
 
       <p className="mx-auto mt-6 max-w-[920px] px-5 text-center text-[12.5px] text-[var(--dim)] sm:px-8">
         {billingOn ? "Cancel any time. You keep Pro until the period you paid for ends." : "Subscriptions open soon. Until then every new account gets the Pro trial."} {currency === "ngn" ? "Pay by card or bank transfer through Paystack." : "Card payments by Stripe."}

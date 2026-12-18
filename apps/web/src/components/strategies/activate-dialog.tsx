@@ -15,6 +15,8 @@ import { InstrumentPicker } from "../markets/instrument-picker";
 import { DEFAULT_BROKER_LIMITS, LimitsFields, type BrokerLimits } from "./limits-fields";
 import { GraduationPanel } from "./graduation-panel";
 import { useErrorToast } from "@/lib/client/use-error-toast";
+import { toast } from "sonner";
+import { describeCoverage, testCoverage } from "@trademind/shared/tester/coverage";
 
 type Mode = "signals" | "paper" | "broker";
 
@@ -42,11 +44,14 @@ export function ActivateDialog({
   const [instruments, setInstruments] = useState<string[]>(["EUR/USD"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [conflicts, setConflicts] = useState<Array<{ id: string; name: string; markets: string[] }>>([]);
   useErrorToast(error);
   const [connections, setConnections] = useState<ConnectionView[] | null>(null);
   const [connectionId, setConnectionId] = useState("");
   const [limits, setLimits] = useState<BrokerLimits>(DEFAULT_BROKER_LIMITS);
   const [agreed, setAgreed] = useState(false);
+  // A different choice of markets, mode or account may no longer clash: ask again on the next start.
+  useEffect(() => setConflicts([]), [instruments, mode, connectionId]);
   // Rules that have not graduated can only risk a small amount per trade on a live account.
   const [probationBlocked, setProbationBlocked] = useState(false);
 
@@ -65,11 +70,43 @@ export function ActivateDialog({
   const wantsCfds = instruments.some((symbol) => isCfd(symbol));
   const cfdBlocked = wantsCfds && (markets.status.name !== "ready" || !cfdAccessReady(markets.status.data));
   const untested = strategy.status === "draft";
+  // A test covers the markets it ran on. Markets it did not cover (or lost on) are a guess, and a broker acts on guesses with money.
+  const testByMarket = strategy.latestTest?.byMarket ?? [];
+  const coverage = testCoverage(testByMarket, instruments);
+  const coverageGap = !untested && testByMarket.length > 0 && (coverage.untested.length > 0 || coverage.losing.length > 0);
+  const [gapAccepted, setGapAccepted] = useState(false);
+  useEffect(() => setGapAccepted(false), [instruments, mode]);
 
-  async function start() {
+  /** Running strategies that already use one of these markets on the same place (paper, signals or this broker account). */
+  async function findConflicts() {
+    const { strategies, orphanedDeployments } = await strategiesApi.overview();
+    return [...strategies.map((row) => row.deployment), ...orphanedDeployments.map((row) => row.deployment)]
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .filter(
+        (item) =>
+          item.status !== "stopped" &&
+          item.strategyId !== strategy.id &&
+          item.mode === mode &&
+          (mode !== "broker" || item.brokerConnectionId === connectionId) &&
+          item.instruments.some((symbol) => instruments.includes(symbol)),
+      );
+  }
+
+  async function start(replace: boolean = false) {
     setBusy(true);
     setError("");
+    let endedNames: string[] = [];
     try {
+      const conflicts = await findConflicts();
+      if (conflicts.length > 0 && !replace) {
+        setConflicts(conflicts.map((item) => ({ id: item.id, name: item.name, markets: item.instruments.filter((symbol) => instruments.includes(symbol)) })));
+        toast.warning(`${conflicts[0].name} is already running on ${conflicts[0].instruments.filter((symbol) => instruments.includes(symbol)).join(", ")}.`, { id: "market-in-use" });
+        return;
+      }
+      // Stopping keeps any trade that is already open managed to its exit; only new entries stop.
+      for (const item of conflicts) await strategiesApi.change(item.id, { action: "stop" });
+      setConflicts([]);
+      endedNames = conflicts.map((item) => item.name);
       await strategiesApi.activate({
         strategyId: strategy.id,
         instruments,
@@ -78,7 +115,9 @@ export function ActivateDialog({
       });
       onActivated();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The strategy could not be started.");
+      const message = cause instanceof Error ? cause.message : "The strategy could not be started.";
+      // Ending the old strategy cannot be undone, so say plainly if the new one then failed to start.
+      setError(endedNames.length > 0 ? `${endedNames.map((name) => `“${name}”`).join(", ")} was ended, but this strategy could not start: ${message}` : message);
     } finally {
       setBusy(false);
     }
@@ -171,12 +210,40 @@ export function ActivateDialog({
         )}
 
 
+        {coverageGap && mode !== "signals" && (
+          <div role="alert" className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3 text-[12px] leading-5 text-amber-100">
+            <p>
+              The test of these rules covered {testByMarket.map((item) => item.market).join(", ")}. {describeCoverage(coverage, { passed: strategy.latestTest?.gatePassed ?? null })} Passing the check on other markets says nothing about these ones.
+            </p>
+            {mode === "broker" && (
+              <label className="mt-2 flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={gapAccepted} onChange={(event) => setGapAccepted(event.target.checked)} />
+                <span>I understand these markets were not proven by the test and want to trade them anyway.</span>
+              </label>
+            )}
+            <p className="mt-1 text-amber-100/80">Test these markets in the Strategy Tester first, or start in Forward test (paper) to watch it with no money at risk.</p>
+          </div>
+        )}
+
+        {conflicts.length > 0 && (
+          <div role="alert" className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.06] p-3 text-[12px] leading-5 text-amber-100">
+            <p>
+              {conflicts.map((item) => `“${item.name}” is already running on ${item.markets.join(", ")}`).join("; ")}. A market can only run one strategy at a time here.
+            </p>
+            <p className="mt-1 text-amber-100/80">Ending it stops new entries and cancels orders still waiting for your approval. Trades it already has open stay open and are managed to their exit. Ending cannot be undone; you would start it again from Strategies.</p>
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void start(true)}>End it and start this one</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConflicts([])}>Keep it, choose other markets</Button>
+            </div>
+          </div>
+        )}
+
         <DialogFooter className="mt-5">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button
             size="sm"
             onClick={() => void start()}
-            disabled={busy || instruments.length === 0 || cfdBlocked || (mode === "broker" && (!connectionId || (live && (!agreed || probationBlocked))))}
+            disabled={busy || instruments.length === 0 || cfdBlocked || (mode === "broker" && (!connectionId || (coverageGap && !gapAccepted) || (live && (!agreed || probationBlocked))))}
           >
             {busy ? "Starting…" : mode === "paper" ? "Start forward test" : mode === "broker" ? (limits.approval === "auto" ? "Start trading" : "Start with approvals") : "Start signals"}
           </Button>

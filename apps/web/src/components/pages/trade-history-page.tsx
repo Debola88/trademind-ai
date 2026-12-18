@@ -15,6 +15,7 @@ export function TradeHistory({
   onJournal: (id: string, journal: string) => void;
 }) {
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "CLOSED">("ALL");
+  const [shown, setShown] = useState(10);
   const openPositions = positions.filter((position) => position.status === "OPEN");
   const closedPositions = positions.filter((position) => position.status === "CLOSED");
   const visiblePositions =
@@ -28,21 +29,21 @@ export function TradeHistory({
       <div className="metrics-grid">
         <MetricCard
           label="Trades logged"
-          value={String(positions.length).padStart(2, "0")}
+          value={String(positions.length)}
           icon={History}
-          foot="Persisted paper trades"
+          foot="Saved paper trades"
           tone="blue"
         />
         <MetricCard
           label="Open positions"
-          value={String(openPositions.length).padStart(2, "0")}
+          value={String(openPositions.length)}
           icon={Activity}
           foot="Not yet closed"
           tone="purple"
         />
         <MetricCard
           label="Closed trades"
-          value={String(closedPositions.length).padStart(2, "0")}
+          value={String(closedPositions.length)}
           icon={CheckCircle2}
           foot="Manually or automatically closed"
           tone="green"
@@ -59,18 +60,27 @@ export function TradeHistory({
       <section className="panel">
         <PanelTitle
           title="Paper trades"
-          subtitle="Every paper trade with its note. Notes are saved to your account."
+          subtitle="Paper trades only, with your notes. Trades on a broker account are in the journal above."
           action={
             <ChoiceSwitch
               label="Trade history filter"
               value={filter}
-              onChange={setFilter}
+              onChange={(next) => { setFilter(next); setShown(10); }}
               options={[["ALL", "All"], ["OPEN", "Open"], ["CLOSED", "Closed"]]}
             />
           }
         />
         {visiblePositions.length ? (
-          <PositionsTable positions={visiblePositions} onJournal={onJournal} />
+          <>
+            <PositionsTable positions={visiblePositions.slice(0, shown)} onJournal={onJournal} />
+            {visiblePositions.length > shown && (
+              <div className="mt-3 text-center">
+                <Button variant="secondary" size="sm" onClick={() => setShown((count) => count + 10)}>
+                  Show more ({visiblePositions.length - shown} left)
+                </Button>
+              </div>
+            )}
+          </>
         ) : (
           <div className="empty-state">
             {filter === "CLOSED" ? (

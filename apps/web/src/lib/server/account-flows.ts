@@ -14,6 +14,7 @@ import {
 } from "@trademind/api/lib/account-store";
 import { isDisposableEmail } from "@trademind/api/lib/disposable-email";
 import { checkSignup, isFingerprint, recordSignup, type DeviceSignals } from "@trademind/api/lib/signup-guard";
+import { joinWaitlist } from "@trademind/api/lib/waitlist-store";
 import { verifyHuman } from "./bot-check";
 import {
   buildLink,
@@ -226,6 +227,28 @@ export async function forgotPasswordFlow(body: unknown, ip: string, deps: Accoun
     "reset_password",
     GENERIC_FORGOT,
   );
+}
+
+const WAITLIST_THANKS = "You are on the list. We will email you when registration opens.";
+
+/** Puts an address on the waitlist while registration is closed. The answer is the same for a new and a repeated address. */
+export async function waitlistFlow(
+  body: unknown,
+  ip: string,
+  deps: { recordAttempt: (key: string) => Promise<number>; verifyHuman?: AccountDeps["verifyHuman"]; join: (email: string) => Promise<boolean> } = {
+    recordAttempt: recordLoginAttempt,
+    verifyHuman,
+    join: joinWaitlist,
+  },
+): Promise<FlowResult> {
+  const input = asObject(body);
+  const email = normalizeEmail(input.email);
+  if (!email) return { status: 400, body: { error: "Enter a valid email address." } };
+  if ((await deps.recordAttempt(rateLimitKey("waitlist", ip))) > 5) return tooMany();
+  if (deps.verifyHuman && !(await deps.verifyHuman(input.botToken, ip))) return NOT_HUMAN;
+  if (isDisposableEmail(email)) return { status: 400, body: { error: "Use an email address you read regularly." } };
+  await deps.join(email);
+  return { status: 200, body: { success: true, message: WAITLIST_THANKS } };
 }
 
 export async function resetPasswordFlow(body: unknown, ip: string, deps: AccountDeps = realAccountDeps): Promise<FlowResult> {

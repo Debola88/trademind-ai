@@ -298,7 +298,7 @@ export function SignalModal({
                   {quoteIsFresh ? "Fresh" : "Unavailable or stale"} · Bid{" "}
                   {formatPrice(signal.pair, quote.bid)} / Ask{" "}
                   {formatPrice(signal.pair, quote.ask)} ·{" "}
-                  {new Date(quote.quoteTimestamp).toLocaleTimeString()}
+                  {new Date(quote.quoteTimestamp).toLocaleTimeString("en-GB")}
                 </p>
               ) : (
                 <p className="micro-disclaimer" role="status">

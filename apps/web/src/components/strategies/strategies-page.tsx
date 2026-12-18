@@ -1,5 +1,6 @@
 "use client";
 
+import { describeCoverage, testCoverage } from "@trademind/shared/tester/coverage";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { FlaskConical, MessageSquareText, Play, Plus, SlidersHorizontal } from "lucide-react";
@@ -25,15 +26,21 @@ const tdNum = `${td} text-right font-mono tabular-nums`;
 function TestSummary({ row }: { row: StrategyRow }) {
   const test = row.latestTest;
   if (!test) return <span className="text-zinc-500">Not tested</span>;
+  const byMarket = test.byMarket ?? [];
+  const markets = byMarket.map((item) => item.market);
+  // A pass is for the markets tested together. Warn about running markets the test did not cover or lost on.
+  const coverage = testCoverage(byMarket, row.deployment?.instruments ?? []);
+  const coverageNote = row.deployment && byMarket.length > 0 ? describeCoverage(coverage, { passed: test.gatePassed }).replace(/^The test covers every market it runs on\.$/, "") : "";
   return (
     <span className="flex flex-col items-end gap-0.5">
       <span className="font-mono tabular-nums text-zinc-200">
         {test.tradeCount ?? 0} trades · {signedR(test.avgR)} · PF {ratio(test.profitFactor)}
       </span>
       <span className="text-[10px] text-zinc-500">
-        {test.gatePassed ? "Passed the go-live check" : "Did not pass the go-live check"}
+        {test.gatePassed ? `Passed the go-live check${markets.length > 0 ? ` on ${markets.join(" + ")}` : ""}` : "Did not pass the go-live check"}
         {row.testOutdated ? " · older rules" : ""}
       </span>
+      {coverageNote ? <span className="max-w-64 text-right text-[10px] text-amber-300">{coverageNote}</span> : null}
     </span>
   );
 }
@@ -160,7 +167,7 @@ export function StrategiesPage() {
 
         {overview && overview.strategies.length > 0 && (
           <div className="mt-3 overflow-x-auto">
-            <StackTable className="w-full min-w-180">
+            <StackTable className="stack-title w-full min-w-180">
               <thead className="border-b border-zinc-800">
                 <tr>
                   <th className={th}>Strategy</th>

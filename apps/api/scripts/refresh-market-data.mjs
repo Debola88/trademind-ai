@@ -96,6 +96,25 @@ export function timeframesForSymbol(symbol, timeframes = ["15min", "1h", "4h", "
 export const TIINGO_MAX_REQUESTS_PER_HOUR = 50;
 
 /**
+ * Hours between two moments that fall on a weekday (UTC), skipping Saturdays and
+ * Sundays. A daily candle is not late because of a weekend, so its age is judged in
+ * these hours.
+ */
+export function weekdayHoursBetween(from, to) {
+  const start = from.getTime();
+  const end = to.getTime();
+  if (!(end > start)) return 0;
+  let total = 0;
+  for (let cursor = start; cursor < end; ) {
+    const next = Math.min(end, Date.UTC(new Date(cursor).getUTCFullYear(), new Date(cursor).getUTCMonth(), new Date(cursor).getUTCDate() + 1));
+    const day = new Date(cursor).getUTCDay();
+    if (day !== 0 && day !== 6) total += next - cursor;
+    cursor = next;
+  }
+  return total / 3_600_000;
+}
+
+/**
  * Candles each routine refresh asks for: the last day of 15-minute candles,
  * two days of hourly, five of 4-hour and ten daily. Still one provider request
  * per market, and any run that was missed is filled in by the next one.
@@ -234,7 +253,8 @@ export async function refreshMarketData({
     { timeframe: "15min", maxAgeHours: 1 },
     { timeframe: "1h", maxAgeHours },
     { timeframe: "4h", maxAgeHours: 10 },
-    { timeframe: "1day", maxAgeHours: 40 },
+    // Judged in weekday hours (see weekdayHoursBetween): allows one closed weekday (a holiday) but not two missed days.
+    { timeframe: "1day", maxAgeHours: 52 },
   ];
   const selectedTimeframes = getTimeframesForSchedule(schedule).map((timeframe) =>
     allTimeframeConfigs.find((item) => item.timeframe === timeframe),
@@ -304,8 +324,11 @@ export async function refreshMarketData({
     return !instrument || instrument.assetClass === "fx" ? marketOpen : isMarketOpen(instrument, checkedAt);
   };
   const isManualRefresh = schedule.startsWith("manual-");
+  // The daily candle of the day that just ended is final whether or not the market is open right now, so the
+  // daily run refreshes every market (it used to skip markets closed at 00:27 UTC: UK100, GER40, Brent, US stocks).
+  const refreshesDaily = selectedTimeframes.some((item) => item.timeframe === "1day");
   const shouldIngest =
-    selectedTimeframes.length > 0 && (symbols.some(symbolIsOpen) || forceRefresh || isManualRefresh);
+    selectedTimeframes.length > 0 && (symbols.some(symbolIsOpen) || forceRefresh || isManualRefresh || refreshesDaily);
 
   console.log(
     `Market refresh schedule: ${schedule || "manual maintenance"}. ` +
@@ -324,13 +347,15 @@ export async function refreshMarketData({
     // The hourly and daily schedules each make one provider request per symbol.
     for (const symbol of symbols) {
       const symbolOpen = symbolIsOpen(symbol);
-      if (!symbolOpen && !forceRefresh && !isManualRefresh) {
+      if (!symbolOpen && !forceRefresh && !isManualRefresh && !refreshesDaily) {
         console.log(`${symbol}: market closed; skipping.`);
         continue;
       }
       const symbolTimeframes = timeframesForSymbol(symbol);
       for (const { timeframe, maxAgeHours: timeframeMaxAgeHours } of selectedTimeframes) {
         if (!symbolTimeframes.includes(timeframe)) continue;
+        // A closed market only has its daily candle brought up to date (the intraday ones would just repeat).
+        if (!symbolOpen && !forceRefresh && !isManualRefresh && timeframe !== "1day") continue;
         // The delay spaces out Tiingo requests; OANDA has no matching limit.
         if (usesTiingo(symbol) && ingestionRequests > 0 && requestDelayMs > 0) {
           await sleep(requestDelayMs);
@@ -396,16 +421,20 @@ export async function refreshMarketData({
           // hours a missing daily candle on a stock would go unnoticed for days.
           const instrument = getInstrument(symbol);
           const intraday = timeframe !== "1day" && Boolean(instrument?.tradingHours);
-          const openAgeHours = intraday ? openMinutesBetween(instrument, new Date(latestTime), checkedAt) / 60 : ageHours;
+          const daily = timeframe === "1day";
+          const openAgeHours = intraday ? openMinutesBetween(instrument, new Date(latestTime), checkedAt) / 60 : daily ? weekdayHoursBetween(new Date(latestTime), checkedAt) : ageHours;
           const session = intraday ? currentSession(instrument, checkedAt) : null;
           const warmingUp = session !== null && session.closedBefore >= LONG_CLOSE_MINUTES && session.openFor < WARM_UP_MINUTES;
           if (symbolOpen && warmingUp && openAgeHours > timeframeMaxAgeHours) {
             console.log(`${symbol} ${timeframe}: the market opened ${session.openFor} minutes ago; freshness is checked once trading has settled.`);
           }
-          if (symbolOpen && !warmingUp && openAgeHours > timeframeMaxAgeHours) {
+          // Daily candles are checked whether or not the market is open this minute (a closed market can still be stale).
+          if ((symbolOpen || daily) && !warmingUp && openAgeHours > timeframeMaxAgeHours) {
             // Say how much of the gap was trading time when it differs from the clock time.
             throw new Error(
-              Math.abs(openAgeHours - ageHours) >= 0.1
+              daily && Math.abs(openAgeHours - ageHours) >= 0.1
+                ? `Latest stored candle is ${ageHours.toFixed(1)} hours old, ${openAgeHours.toFixed(1)} of them on weekdays (maximum ${timeframeMaxAgeHours} weekday hours).`
+                : Math.abs(openAgeHours - ageHours) >= 0.1
                 ? `Latest stored candle is ${ageHours.toFixed(1)} hours old, ${openAgeHours.toFixed(1)} of them while the market was open (maximum ${timeframeMaxAgeHours} open hours).`
                 : `Latest stored candle is ${ageHours.toFixed(1)} hours old (maximum ${timeframeMaxAgeHours}).`,
             );

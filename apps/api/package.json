@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./lib/auth": "./src/lib/auth.ts",
+    "./lib/waitlist-store": "./src/lib/waitlist-store.ts",
     "./lib/auth-password.mjs": "./src/lib/auth-password.mjs",
     "./lib/market-data-store": "./src/lib/market-data-store.ts",
     "./lib/tiingo-market-data.mjs": "./src/lib/tiingo-market-data.mjs",

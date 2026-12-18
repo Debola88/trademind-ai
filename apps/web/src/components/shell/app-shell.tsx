@@ -19,6 +19,7 @@ import { AppFooter, PageAlert, PageHeading, Toast } from "./page-frame";
 import { Sidebar, useMobileNav } from "./sidebar";
 import { TermsGate } from "./terms-gate";
 import { Topbar } from "./topbar";
+import { BottomBar } from "./bottom-bar";
 
 /**
  * The frame around every signed-in page, rendered once by app/(app)/layout.tsx:
@@ -107,7 +108,7 @@ function Frame({ children }: { children: ReactNode }) {
           signingOut={account.signingOut}
           onSignOut={account.signOut}
         />
-        <main className="content-area">
+        <main className="content-area max-[760px]:pb-20">
           <PageHeading page={page} />
           {app.notice && <Toast message={app.notice} onDismiss={app.dismissNotice} />}
           {official.storageError && ["overview", "strategy-builder", "backtesting"].includes(page) && <PageAlert message={official.storageError} />}
@@ -118,6 +119,8 @@ function Frame({ children }: { children: ReactNode }) {
         </main>
         <AppFooter />
       </div>
+
+      <BottomBar page={page} onMore={() => setMobileNav(true)} />
 
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
 

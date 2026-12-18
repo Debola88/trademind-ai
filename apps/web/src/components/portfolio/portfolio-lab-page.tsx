@@ -12,7 +12,7 @@ import { PropChallenge } from "../tester/prop-challenge";
 import { StackTable } from "../ui/stack-table";
 import { StatusPill } from "../ui/status-pill";
 
-type TestedRun = { runId: string; pairs: string[]; testedAt: string; tradeCount: number; tradeLog: unknown };
+type TestedRun = { runId: string; pairs: string[]; testedAt: string; tradeCount: number; gatePassed?: boolean | null; tradeLog: unknown };
 
 export type TestedStrategy = {
   strategyId: string;
@@ -263,7 +263,12 @@ export function PortfolioLabView({ strategies }: { strategies: TestedStrategy[] 
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[13px] font-medium text-zinc-100">{strategy.name}</span>
-                        {strategy.gatePassed && <StatusPill tone="positive">Gate passed</StatusPill>}
+                        {strategy.runs.some((run) => run.gatePassed) && (
+                          <StatusPill tone="positive">{`Gate passed on ${strategy.runs.filter((run) => run.gatePassed).flatMap((run) => run.pairs).join(", ")}`}</StatusPill>
+                        )}
+                        {strategy.runs.some((run) => run.gatePassed === false) && (
+                          <StatusPill tone="warning">{`Not passed on ${strategy.runs.filter((run) => run.gatePassed === false).flatMap((run) => run.pairs).join(", ")}`}</StatusPill>
+                        )}
                         {!strategy.current && <StatusPill tone="warning">Older rules</StatusPill>}
                       </span>
                       <span className="mt-1 block text-[11px] leading-4 text-zinc-500">
@@ -324,7 +329,7 @@ export function PortfolioLabView({ strategies }: { strategies: TestedStrategy[] 
               </p>
             )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
-              <Stat label="Per year" value={pct(replay.perYearPct)} tone={replay.perYearPct >= 0 ? "good" : "bad"} foot={`${pct(replay.totalReturnPct)} in total`} />
+              <Stat label="Per year" value={pct(replay.perYearPct)} tone={replay.perYearPct >= 0 ? "good" : "bad"} foot={`${pct(replay.totalReturnPct)} in total · fell ${loss(replay.maxDrawdownPct)} at worst, against your ${drawdownLimit}% limit`} />
               <Stat label="Balance" value={money(replay.endingBalance)} foot={`from ${money(replay.startingBalance)}`} />
               <Stat label="Deepest fall" value={loss(replay.maxDrawdownPct)} tone="bad" foot="peak to low, closed trades" />
               <Stat label="Worst day" value={loss(replay.worstDayPct)} tone="bad" />
@@ -366,19 +371,20 @@ export function PortfolioLabView({ strategies }: { strategies: TestedStrategy[] 
               <table className="w-full min-w-[640px] border-separate border-spacing-1 text-center font-mono text-[11px] tabular-nums">
                 <thead>
                   <tr>
-                    <th className="px-1 text-left font-sans text-[10px] font-medium text-zinc-500">Year</th>
+                    <th className="px-1 text-left font-sans text-[10px] font-medium text-zinc-500">Year (total)</th>
                     {MONTHS.map((month) => <th key={month} className="px-1 font-sans text-[10px] font-medium text-zinc-500">{month}</th>)}
-                    <th className="px-1 font-sans text-[10px] font-medium text-zinc-500">Year</th>
                   </tr>
                 </thead>
                 <tbody>
                   {monthGrid.map((row) => (
                     <tr key={row.year}>
-                      <td className="px-1 text-left text-zinc-400">{row.year}</td>
+                      {/* The year's total sits beside the year, so it is visible without scrolling sideways. */}
+                      <td className="px-1 text-left text-zinc-400">
+                        {row.year} <span className={cx("font-semibold", row.total >= 0 ? "text-emerald-300" : "text-rose-300")}>{pct(row.total)}</span>
+                      </td>
                       {row.values.map((value, index) => (
                         <td key={index} className={cx("rounded px-1 py-1.5", monthTone(value))}>{value === undefined ? "·" : Math.abs(value) < 0.05 ? "0.0" : value.toFixed(1)}</td>
                       ))}
-                      <td className={cx("rounded px-1 py-1.5 font-semibold", row.total >= 0 ? "text-emerald-300" : "text-rose-300")}>{pct(row.total)}</td>
                     </tr>
                   ))}
                 </tbody>

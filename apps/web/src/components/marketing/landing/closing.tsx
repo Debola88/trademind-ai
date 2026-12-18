@@ -1,3 +1,4 @@
+import { WaitlistForm } from "../waitlist-form";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Quote } from "lucide-react";
@@ -101,15 +102,22 @@ export function FinalCall({ signupOpen }: { signupOpen: boolean }) {
             <p className="mx-auto mt-8 max-w-md text-[14px] leading-relaxed text-[var(--muted)]">
               Free to describe, test and paper trade. Connect your broker when your strategy has earned it.
             </p>
-            <Link
-              href={signupOpen ? "/signup" : "/login"}
-              className={`${styles.primaryButton} mt-8 inline-flex h-12 items-center gap-3 rounded-full pl-6 pr-1.5 text-[14px] font-semibold`}
-            >
-              {signupOpen ? "Create your free account" : "Sign in"}
-              <span className={`${styles.arrow} grid h-9 w-9 place-items-center rounded-full bg-[#0b0d07] text-[var(--lime)]`}>
-                <ArrowRight size={16} />
-              </span>
-            </Link>
+            {signupOpen ? (
+              <Link
+                href="/signup"
+                className={`${styles.primaryButton} mt-8 inline-flex h-12 items-center gap-3 rounded-full pl-6 pr-1.5 text-[14px] font-semibold`}
+              >
+                Create your free account
+                <span className={`${styles.arrow} grid h-9 w-9 place-items-center rounded-full bg-[#0b0d07] text-[var(--lime)]`}>
+                  <ArrowRight size={16} />
+                </span>
+              </Link>
+            ) : (
+              <div id="waitlist">
+                <WaitlistForm className="mt-8" />
+                <p className="mt-3 text-[12.5px] text-[var(--dim)]">Already have an account? <Link href="/login" className="underline">Sign in</Link></p>
+              </div>
+            )}
             <ul className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] text-[var(--dim)]">
               {["Paper trading included", "Broker logins encrypted", "You approve every order, or set limits"].map((item) => (
                 <li key={item} className="flex items-center gap-1.5"><Check size={13} className="text-[var(--lime)]" /> {item}</li>

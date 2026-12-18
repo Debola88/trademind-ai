@@ -60,10 +60,10 @@ export function Hero({ signupOpen }: { signupOpen: boolean }) {
 
         <div className={`${styles.enter} mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row`} style={{ "--delay": "880ms" } as CSSProperties}>
           <Link
-            href={signupOpen ? "/signup" : "/login"}
+            href={signupOpen ? "/signup" : "#waitlist"}
             className={`${styles.primaryButton} inline-flex h-12 items-center gap-3 rounded-full pl-6 pr-1.5 text-[14px] font-semibold`}
           >
-            {signupOpen ? "Start building — it's free" : "Sign in to your workspace"}
+            {signupOpen ? "Start building — it's free" : "Join the waitlist"}
             <span className={`${styles.arrow} grid h-9 w-9 place-items-center rounded-full bg-[#0b0d07] text-[var(--lime)]`}>
               <ArrowRight size={16} />
             </span>

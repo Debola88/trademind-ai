@@ -9,6 +9,9 @@ import { StackTable } from "../ui/stack-table";
 
 type Load = { name: "loading" } | { name: "locked" } | { name: "error"; message: string } | { name: "ready"; report: ExecutionQuality };
 
+/** The hour-of-day table needs enough fills to spread across the day. */
+const HOURLY_MIN_FILLS = 100;
+
 /** Below this many fills an average swings too much to judge a broker by. */
 const FEW_FILLS = 10;
 
@@ -161,7 +164,13 @@ export function ExecutionQualityView({ report }: { report: ExecutionQuality }) {
         </section>
         <section className="panel">
           <PanelTitle title="By hour (UTC)" subtitle="Fills around the open, the close and news hours often cost more." />
-          <SummaryTable first="Hour" rows={report.hours.map((hour) => ({ ...hour, key: String(hour.hour), label: `${String(hour.hour).padStart(2, "0")}:00` }))} />
+          {overall.fills < HOURLY_MIN_FILLS ? (
+            <p className="px-1 py-3 text-[12px] text-zinc-400">
+              Shown once you have {HOURLY_MIN_FILLS} fills ({overall.fills} so far). With only one or two fills in an hour, an average says nothing about the hour.
+            </p>
+          ) : (
+            <SummaryTable first="Hour" rows={report.hours.map((hour) => ({ ...hour, key: String(hour.hour), label: `${String(hour.hour).padStart(2, "0")}:00` }))} />
+          )}
         </section>
       </div>
 
